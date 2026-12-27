@@ -327,7 +327,7 @@ pnpm run format
 - React Hooks + 函数式组件；样式优先 Tailwind，其次 CSS Modules。
 - 组件匹配 `web/frontend/src/components/memory/` 现有写法；页面文案必须与当前 schema/行为一致（迁移页不得再写 v1/v2→v3）。
 - API 客户端集中在 `web/frontend/src/lib/memory-api.ts`；新增接口先补类型与方法，再改页面。
-- 修改前端代码、依赖或构建配置时，提交前必须 `pnpm run lint` 与 `pnpm run build` 通过；lint 既有 warning 可以保留，但不能新增 error。仅工程指令/Markdown 改动按第 2.3 节验证，不自动执行前端构建。
+- 修改前端代码、依赖或构建配置时，提交前必须通过 `pnpm --dir web/frontend check:i18n`、`pnpm --dir web/frontend exec tsc -b --noEmit`、`pnpm --dir web/frontend lint`、`pnpm --dir web/frontend format` 与 `pnpm --dir web/frontend test`（在允许构建的环境中同时执行 `pnpm --dir web/frontend build`）；lint 既有 warning 可以保留，但不能新增 error。仅工程指令/Markdown 改动按第 2.3 节验证，不自动执行前端构建。
 
 ### 5.1 本地化（强制）
 
@@ -349,6 +349,18 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 ### 5.3 工具库卡片同步（强制）
 
 新增或删除模型工具时，必须同步 `web/backend/api/tools.go` 的 `toolCatalog`、`ToolsConfig` 的 `tools.<name>.enabled`、`IsToolEnabled`、`applyToolState` 与 `computeConfigSignature`，确保后台「工具」页出现可启停卡片。只注册到 Agent、只写提示词或只补文档都不算完成；没有卡片和启停状态的工具不得交付。MCP 发现类工具 `tool_search_tool_regex`/`tool_search_tool_bm25` 是显式例外：`IsToolEnabled` 没有单独分支（落到默认 `true`），状态由 `resolveDiscoveryToolSupport` 计算，启停与作用域映射到 `Tools.MCP.Discovery.UseRegex`/`UseBM25` 及 `Tools.MCP.Enabled`/`Discovery.Enabled`。
+
+### 5.4 前后端功能接线同步（强制）
+
+- 后端新增或修改配置字段、API 接口、渠道能力或管理页时，必须同步完成 Dashboard 前端接线（API 客户端、表单/页面组件、TanStack 路由与侧边栏导航、`web/backend/api/gateway.go` 重启签名核查）；仅在明确属于内部/CLI 专用接口时才可豁免，并在设计文档与交付说明中显式标注。
+- **多实例渠道兼容**：渠道通用配置表单（如 `group_trigger`、`dm_policy` 等）除专属渠道表单外，必须覆盖 `channel-config-page.tsx` 的 `GenericForm` 分支并按 `channel.type || channel.name` 判断能力，不得只匹配 `channel.name` 导致多实例机器人漏渲染。
+- **RFC 7396 Merge Patch 清空语义**：经 `PATCH /api/config` 提交嵌套配置对象时，清空已有可选字段（可选数字、字符串、数组）必须显式提交 `null`（删键）或显式空值，禁止省略键名导致后端 `mergeMap` 静默保留旧值。
+- **请求客户端、安全与表单约定**：所有 API 请求统一经 `web/frontend/src/api/http.ts`（`requestJson` / `launcherFetch`，记忆页经 `src/lib/memory-api.ts`），禁止裸用 `fetch` 绕过 401 鉴权与统一错误处理；外部/媒体链接经 `src/lib/safe-url.ts` 校验防 XSS；TypeScript 禁止使用 `any`；数组类字段使用 `ChannelArrayListField` + `registerFlusher` 防止未失焦草稿丢失；下拉候选项优先复用 `useQuery`（如 `getModels`、`getSkills`）。
+
+### 5.5 前端校验与零依赖单测门禁（强制）
+
+- 新增或修改纯逻辑模块（`*-model.ts`、`*-utils.ts`、`api/*.ts`）时，必须在 `web/frontend/tests/*.test.ts` 补齐零新依赖的 Node 原生单测（`pnpm --dir web/frontend test`）。
+- 修改前端代码后必须全量通过：`pnpm --dir web/frontend check:i18n`（5 语言 0 缺失/0 孤儿）、`pnpm --dir web/frontend exec tsc -b --noEmit`（0 错误）、`pnpm --dir web/frontend lint`（0 错误且不新增 warning）、`pnpm --dir web/frontend format`（Prettier 全仓通过）、`pnpm --dir web/frontend test`（全部通过）。
 
 ---
 
