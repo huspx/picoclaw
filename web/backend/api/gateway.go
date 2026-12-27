@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -552,6 +554,18 @@ func computeConfigSignature(cfg *config.Config) string {
 	channelSignatures := computeChannelSignatures(cfg.Channels)
 	if len(channelSignatures) > 0 {
 		parts = append(parts, "channels:"+strings.Join(channelSignatures, ","))
+	}
+	if len(cfg.Agents.List) > 0 {
+		if raw, err := json.Marshal(cfg.Agents.List); err == nil {
+			sum := sha256.Sum256(raw)
+			parts = append(parts, "agents_list:"+hex.EncodeToString(sum[:8]))
+		}
+	}
+	if cfg.Agents.Dispatch != nil && len(cfg.Agents.Dispatch.Rules) > 0 {
+		if raw, err := json.Marshal(cfg.Agents.Dispatch.Rules); err == nil {
+			sum := sha256.Sum256(raw)
+			parts = append(parts, "agents_dispatch:"+hex.EncodeToString(sum[:8]))
+		}
 	}
 	return strings.Join(parts, ";")
 }

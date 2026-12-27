@@ -108,3 +108,59 @@ func TestValidate_ExecSecurityRejectsGroup(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestValidate_MultiAgentAndDispatch(t *testing.T) {
+	cfg := DefaultConfig()
+	mentioned := true
+	cfg.Agents.List = []AgentConfig{
+		{
+			ID:        "main",
+			Default:   true,
+			Name:      "Main",
+			Subagents: &SubagentsConfig{AllowAgents: []string{"*"}},
+		},
+		{
+			ID:        "support-bot",
+			Name:      "Support",
+			Subagents: &SubagentsConfig{AllowAgents: []string{"main"}},
+		},
+	}
+	cfg.Agents.Dispatch = &DispatchConfig{
+		Rules: []DispatchRule{
+			{
+				Name:  "support-tg",
+				Agent: "support-bot",
+				When:  DispatchSelector{Channel: "telegram", Mentioned: &mentioned},
+			},
+		},
+	}
+	if errs := ValidateAll(cfg); len(errs) != 0 {
+		t.Fatalf("expected valid multi-agent config, got: %v", errs)
+	}
+
+	bad := DefaultConfig()
+	bad.Agents.List = []AgentConfig{
+		{ID: "", Default: true},
+		{ID: "Support Bot", Default: true},
+		{ID: "support-bot", Subagents: &SubagentsConfig{AllowAgents: []string{"ghost"}}},
+	}
+	bad.Agents.Dispatch = &DispatchConfig{
+		Rules: []DispatchRule{
+			{Name: "empty-when", Agent: "unknown-agent"},
+		},
+	}
+	errs := ValidateAll(bad)
+	joined := strings.Join(errs, "\n")
+	for _, want := range []string{
+		"agents.list[0].id is required",
+		"duplicates",
+		"multiple default agents",
+		"references unknown agent \"ghost\"",
+		"agents.dispatch.rules[0].agent \"unknown-agent\"",
+		"agents.dispatch.rules[0].when must specify at least one condition",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected error containing %q, got:\n%s", want, joined)
+		}
+	}
+}

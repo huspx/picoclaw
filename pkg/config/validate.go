@@ -68,9 +68,73 @@ func ValidateAll(cfg *Config) []string {
 	if len(cfg.Agents.List) == 0 {
 		agentIDs["main"] = struct{}{}
 	} else {
-		for _, agentCfg := range cfg.Agents.List {
-			if id := strings.ToLower(strings.TrimSpace(agentCfg.ID)); id != "" {
-				agentIDs[id] = struct{}{}
+		seenNorm := make(map[string]string, len(cfg.Agents.List))
+		defaultCount := 0
+		for i, agentCfg := range cfg.Agents.List {
+			rawID := strings.TrimSpace(agentCfg.ID)
+			if rawID == "" {
+				errs = append(errs, fmt.Sprintf("agents.list[%d].id is required", i))
+				continue
+			}
+			normID := normalizeAgentID(rawID)
+			if prev, exists := seenNorm[normID]; exists {
+				errs = append(errs, fmt.Sprintf(
+					"agents.list[%d].id %q duplicates %q (normalized %q)",
+					i, rawID, prev, normID,
+				))
+			} else {
+				seenNorm[normID] = rawID
+			}
+			agentIDs[strings.ToLower(rawID)] = struct{}{}
+			agentIDs[normID] = struct{}{}
+			if agentCfg.Default {
+				defaultCount++
+			}
+		}
+		if defaultCount > 1 {
+			errs = append(errs, "agents.list has multiple default agents")
+		}
+		for i, agentCfg := range cfg.Agents.List {
+			if agentCfg.Subagents == nil {
+				continue
+			}
+			for _, allow := range agentCfg.Subagents.AllowAgents {
+				target := strings.TrimSpace(allow)
+				if target == "" || target == "*" {
+					continue
+				}
+				if _, ok := agentIDs[normalizeAgentID(target)]; !ok {
+					if _, rawOK := agentIDs[strings.ToLower(target)]; !rawOK {
+						errs = append(errs, fmt.Sprintf(
+							"agents.list[%d].subagents.allow_agents references unknown agent %q",
+							i, target,
+						))
+					}
+				}
+			}
+		}
+	}
+	if cfg.Agents.Dispatch != nil {
+		for i, rule := range cfg.Agents.Dispatch.Rules {
+			target := strings.TrimSpace(rule.Agent)
+			if target == "" {
+				errs = append(errs, fmt.Sprintf("agents.dispatch.rules[%d].agent is required", i))
+			} else {
+				normTarget := normalizeAgentID(target)
+				if _, ok := agentIDs[normTarget]; !ok {
+					if _, rawOK := agentIDs[strings.ToLower(target)]; !rawOK {
+						errs = append(errs, fmt.Sprintf(
+							"agents.dispatch.rules[%d].agent %q does not match a configured agent",
+							i, target,
+						))
+					}
+				}
+			}
+			if !dispatchSelectorHasConstraint(rule.When) {
+				errs = append(errs, fmt.Sprintf(
+					"agents.dispatch.rules[%d].when must specify at least one condition",
+					i,
+				))
 			}
 		}
 	}
@@ -79,12 +143,15 @@ func ValidateAll(cfg *Config) []string {
 			continue
 		}
 		if agentID := strings.TrimSpace(bc.AgentID); agentID != "" {
+			normID := normalizeAgentID(agentID)
 			if _, ok := agentIDs[strings.ToLower(agentID)]; !ok {
-				errs = append(errs, fmt.Sprintf(
-					"channel %q agent_id %q does not match a configured agent",
-					name,
-					agentID,
-				))
+				if _, normOK := agentIDs[normID]; !normOK {
+					errs = append(errs, fmt.Sprintf(
+						"channel %q agent_id %q does not match a configured agent",
+						name,
+						agentID,
+					))
+				}
 			}
 		}
 		if alias := bc.DisplayName; len([]rune(alias)) > 64 {
@@ -236,4 +303,44 @@ func extractChannelStreamingConfig(bc *Channel) (StreamingConfig, bool) {
 	}
 	streaming, ok := field.Interface().(StreamingConfig)
 	return streaming, ok
+}
+
+var (
+	agentIDValidRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	agentIDInvalidCharsRe = regexp.MustCompile(`[^a-z0-9_-]+`)
+	agentIDLeadingDashRe  = regexp.MustCompile(`^-+`)
+	agentIDTrailingDashRe = regexp.MustCompile(`-+$`)
+)
+
+// normalizeAgentID mirrors pkg/routing.NormalizeAgentID without introducing a
+// package import cycle.
+func normalizeAgentID(id string) string {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" {
+		return "main"
+	}
+	lower := strings.ToLower(trimmed)
+	if agentIDValidRe.MatchString(lower) {
+		return lower
+	}
+	result := agentIDInvalidCharsRe.ReplaceAllString(lower, "-")
+	result = agentIDLeadingDashRe.ReplaceAllString(result, "")
+	result = agentIDTrailingDashRe.ReplaceAllString(result, "")
+	if len(result) > 64 {
+		result = result[:64]
+	}
+	if result == "" {
+		return "main"
+	}
+	return result
+}
+
+func dispatchSelectorHasConstraint(s DispatchSelector) bool {
+	return strings.TrimSpace(s.Channel) != "" ||
+		strings.TrimSpace(s.Account) != "" ||
+		strings.TrimSpace(s.Space) != "" ||
+		strings.TrimSpace(s.Chat) != "" ||
+		strings.TrimSpace(s.Topic) != "" ||
+		strings.TrimSpace(s.Sender) != "" ||
+		s.Mentioned != nil
 }
