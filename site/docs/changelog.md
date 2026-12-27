@@ -7,7 +7,7 @@ title: Changelog
 
 ## 1.3.6 — current stable
 
-1.3.6 completes the **1.3.5 Web dashboard wiring** and delivers two **Wave 4.3** features: the **multi-agent visual editor (`/agent/agents`)** and **context-aware group auto-reply (`group_trigger.auto_reply`)**. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, no migration is required, and **0 new dependencies** were added.
+1.3.6 completes the **1.3.5 Web dashboard wiring** and delivers two **Wave 4.3** features: the **multi-agent visual editor (`/agent/agents`)** and **context-aware group auto-reply (`group_trigger.auto_reply`)**.
 
 - **Web dashboard wiring**: backend adds `InspectResult.UsedIn`, `Store.Update` temporal fields, `LedgerHealth` origin retractions summary (with `nilerr` annotation), and owner-only `POST /api/memory/ledger/rotate-key`; frontend adds Timeline tab, cluster suggestions/approvals, capsule preview, multi-domain relationship switching, temporal edits/`used_in`, ledger key rotation UI, filtered NDJSON export, `proactive_anniversary_advance_days`, SSE events card, MCP refresh button, and 5 core config forms.
 - **Multi-agent visual editor**: adds `agents.list` / `agents.dispatch.rules` validation, `GET/PUT /api/agents`, Gateway restart signatures, and the 2-tab `/agent/agents` Dashboard page with 5-locale copy and tests.

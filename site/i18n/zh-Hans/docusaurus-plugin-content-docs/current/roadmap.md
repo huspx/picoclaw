@@ -12,7 +12,6 @@ title: 路线图与边界
 - **1.3.5 Web 后台全量接线补齐**：时间线 Tab、主题聚类建议/审批、Capsule 预览、多域关系切换、事件时间编辑与 `used_in` 依赖、账本密钥轮换与撤回明细、筛选导出与 `proactive_anniversary_advance_days`、SSE 运行事件面板、MCP 手动刷新按钮及 5 组核心配置表单。
 - **多 Agent 可视化编辑页（Wave 4.3）**：`/agent/agents` 两 Tab 页面与 `GET/PUT /api/agents` 接口，含完整校验、渠道引用保护与 Gateway 重启签名。
 - **上下文感知群聊自动回复（Wave 4.3）**：可选 `group_trigger.auto_reply`，内置三层限频退避、`heartbeat.quiet_hours` 勿扰静音与轻量 JSON 置信度裁决；覆盖 7 大主流群聊渠道及多实例机器人并修复 RFC 7396 `null` 清空语义。
-- 主库 Schema **v4**、配置 Schema **v3** 不变；无需迁移，**0 新增依赖**。
 
 ## 1.3.5 已交付
 

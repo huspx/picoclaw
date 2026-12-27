@@ -7,7 +7,7 @@ title: 更新日志
 
 ## 1.3.6（当前稳定版）
 
-1.3.6 补齐 **1.3.5 Web 后台全量接线**，并交付两项 **Wave 4.3** 特性：**多 Agent 可视化编辑页（`/agent/agents`）** 与 **上下文感知群聊自动回复（`group_trigger.auto_reply`）**。主库 Schema 保持 **v4**、配置 Schema 保持 **v3**，旧 `config.json` 可直接加载，无需数据库迁移，**0 新增依赖**。
+1.3.6 补齐 **1.3.5 Web 后台全量接线**，并交付两项 **Wave 4.3** 特性：**多 Agent 可视化编辑页（`/agent/agents`）** 与 **上下文感知群聊自动回复（`group_trigger.auto_reply`）**。
 
 - **Web 后台全量接线**：后端补齐 `InspectResult.UsedIn`、`Store.Update` 事件时间字段、`LedgerHealth` 来源撤回明细（修正 `nilerr` 告警）与 owner-only `POST /api/memory/ledger/rotate-key`；前端补齐时间线 Tab、主题聚类建议/审批、Capsule 预览、多域关系切换、事件时间编辑/`used_in`、账本密钥轮换 UI、NDJSON 筛选导出、`proactive_anniversary_advance_days`、SSE 运行事件面板、MCP 刷新按钮与 5 组核心配置表单。
 - **多 Agent 可视化编辑页**：补齐 `agents.list` / `agents.dispatch.rules` 校验、`GET/PUT /api/agents`、Gateway 重启签名及 `/agent/agents` 两 Tab 后台页面（5 语言文案与单测）。

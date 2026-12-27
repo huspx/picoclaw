@@ -38,7 +38,7 @@ system and add the dsh-im IM capability surface:
 
 ## What's new in 1.3.6
 
-1.3.6 completes the **1.3.5 Web dashboard wiring** and ships two **Wave 4.3** features (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly, **0 new dependencies**).
+1.3.6 completes the **1.3.5 Web dashboard wiring** and ships two **Wave 4.3** features.
 
 - **Web dashboard complete wiring** — adds the Timeline tab, topic cluster suggestions/approvals, Capsule preview, multi-domain relationship switching, entry temporal editing with `used_in` dependencies, ledger key rotation/retraction details, filtered NDJSON export, `proactive_anniversary_advance_days`, authenticated SSE Gateway events card, MCP refresh button, and 5 structured core config forms.
 - **Multi-agent visual editor (`/agent/agents`)** — backed by `GET/PUT /api/agents` with config validation, channel reference protection, Gateway restart signatures, 5-locale UI, and unit tests.

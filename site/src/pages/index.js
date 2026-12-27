@@ -198,7 +198,7 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.6: completes 1.3.5 Web dashboard wiring and ships Wave 4.3 multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply). Schema v4 and config schema v3 unchanged, 0 new dependencies."
+      description="PicoClaw 1.3.6: completes 1.3.5 Web dashboard wiring and ships Wave 4.3 multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply)."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
@@ -257,7 +257,6 @@ function Home() {
                 <Translate id="release.subtitle">
                   1.3.6 completes the 1.3.5 Web dashboard wiring and ships two Wave 4.3 features:
                   the multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply).
-                  Memory schema v4 and config schema v3 are unchanged; no migration and 0 new dependencies.
                 </Translate>
               </p>
             </div>

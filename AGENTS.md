@@ -368,6 +368,7 @@ Dashboard 前端支持 **5 种 UI 语言**：`en`、`zh`、`pt-BR`、`bn-IN`、`
 
 - `/docs` 只保留英文与中文两种语言；新增普通中文文档用 `.zh.md` 后缀。译文与英文源并列，项目入口译文放 `docs/project/`；文档按类型组织，遵循 `docs/README.md`，不要新增语言分桶或根目录散落文档。
 - 中文版本发布说明使用既有 `docs/releases/v<version>.md` 约定。已有历史设计文件不因命名规则顺手批量改名；模块文档可按现有结构就近维护。
+- 对外发布信息（`docs/releases/v<version>.md`、`CHANGELOG.md`、`README.md`、`docs/project/README.zh.md` 及 `site/` 新版本发布摘要）面向用户，只聚焦本次新增功能、修复、必要升级步骤与使用边界，**不要重复添加**“主库 `memory.db` 保持 Schema v4、配置保持 Schema v3，无需数据库迁移；未删除或重命名任何已发布 JSON 配置字段，旧 `config.json` 可直接加载；0 新增依赖；继续严禁 SILK 出站；严守 S-4 不重加更新器签名校验”等内部开发约束套话（仅在实际发生破坏性 Schema/配置变更或必须执行的迁移步骤时才单独说明）。
 - 记忆行为变更至少同步：
   - `docs/guides/memory.md` / `memory.zh.md`
   - `docs/reference/memory-schema-v4.md` / `.zh.md`（迁移相关）

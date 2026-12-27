@@ -34,7 +34,7 @@ IM 能力面：
 
 ## 1.3.6 新特性
 
-1.3.6 补齐 **1.3.5 全部 Web 后台接线**，并交付两项 **Wave 4.3** 特性（主库 Schema **v4**、配置 Schema **v3**，无需迁移，旧 `config.json` 可直接加载，**0 新增依赖**）。
+1.3.6 补齐 **1.3.5 全部 Web 后台接线**，并交付两项 **Wave 4.3** 特性。
 
 - **Web 后台全量接线补齐**：新增时间线 Tab、自动主题聚类建议/审批、Capsule 预览、多域关系状态切换、条目事件时间编辑与 `used_in` 依赖、账本密钥环/来源撤回明细与密钥轮换、筛选导出与 `proactive_anniversary_advance_days`、日志页认证 SSE 运行事件面板、MCP 手动刷新按钮，以及 5 组核心配置表单。
 - **多 Agent 可视化编辑页（`/agent/agents`）**：配合 `GET/PUT /api/agents` 接口提供 Agent 列表与分发规则可视化编辑、引用保护、Gateway 重启签名、5 套 locale 文案与单测。
