@@ -114,7 +114,14 @@ func (s *Store) ExtractTurnAt(
 ) ([]AddResult, error) {
 	// Compatibility path for maintenance/tests. Production auto-extraction uses
 	// ExtractTurnWithSource so every source has a stable host-generated origin.
-	return s.extractTurnWithSource(ctx, ExtractSource{SessionKey: sessionKey}, userText, assistantText, turnAt, reviewRequired)
+	return s.extractTurnWithSource(
+		ctx,
+		ExtractSource{SessionKey: sessionKey},
+		userText,
+		assistantText,
+		turnAt,
+		reviewRequired,
+	)
 }
 
 // IsMoodOnlyText reports whether a message is a bare emotional one-liner that
@@ -510,8 +517,10 @@ func (s *Store) extractTurnWithSource(
 	if idx := nicknamePat.FindStringSubmatchIndex(text); len(idx) == 4 {
 		name := strings.TrimSpace(text[idx[2]:idx[3]])
 		if validNickname(name) && !insideQuote(text, idx[0]) {
-			r := add(AddInput{Text: "用户希望被称为「" + name + "」", Subject: "user", Predicate: "nickname",
-				Facet: "称呼", Value: name, Importance: 0.95, SourceType: SourceExplicit})
+			r := add(AddInput{
+				Text: "用户希望被称为「" + name + "」", Subject: "user", Predicate: "nickname",
+				Facet: "称呼", Value: name, Importance: 0.95, SourceType: SourceExplicit,
+			})
 			if r != nil && r.Entry != nil {
 				_ = s.SetRelationshipFull(ctx, RelationshipUpdate{
 					Key: "user_name", Value: name, Confidence: 0.9,
@@ -523,8 +532,10 @@ func (s *Store) extractTurnWithSource(
 	if idx := aiNicknamePat.FindStringSubmatchIndex(text); len(idx) == 4 {
 		name := strings.TrimSpace(text[idx[2]:idx[3]])
 		if validNickname(name) && !insideQuote(text, idx[0]) {
-			r := add(AddInput{Text: "用户希望 AI 被称为「" + name + "」", Subject: "ai", Predicate: "nickname",
-				Facet: "称呼", Value: name, Importance: 0.95, SourceType: SourceExplicit})
+			r := add(AddInput{
+				Text: "用户希望 AI 被称为「" + name + "」", Subject: "ai", Predicate: "nickname",
+				Facet: "称呼", Value: name, Importance: 0.95, SourceType: SourceExplicit,
+			})
 			if r != nil && r.Entry != nil {
 				_ = s.SetRelationshipFull(ctx, RelationshipUpdate{
 					Key: "ai_name", Value: name, Confidence: 0.9,
@@ -536,8 +547,10 @@ func (s *Store) extractTurnWithSource(
 
 	// 5. Preferences and allergies.
 	if preferencePat.MatchString(text) {
-		add(AddInput{Text: text, Layer: LayerProfile, Predicate: "偏好", Facet: "日常偏好",
-			Importance: 0.9, SourceType: SourceExplicit})
+		add(AddInput{
+			Text: text, Layer: LayerProfile, Predicate: "偏好", Facet: "日常偏好",
+			Importance: 0.9, SourceType: SourceExplicit,
+		})
 	}
 
 	// 6. Birthdays / anniversaries.
@@ -546,8 +559,10 @@ func (s *Store) extractTurnWithSource(
 		if strings.Contains(text, "纪念日") {
 			key = "anniversary"
 		}
-		r := add(AddInput{Text: text, Layer: LayerRelationship, Predicate: key, Facet: "日期",
-			Importance: 0.9, SourceType: SourceExplicit})
+		r := add(AddInput{
+			Text: text, Layer: LayerRelationship, Predicate: key, Facet: "日期",
+			Importance: 0.9, SourceType: SourceExplicit,
+		})
 		if r != nil && r.Entry != nil {
 			_ = s.SetRelationshipFull(ctx, RelationshipUpdate{
 				Key: key, Value: text, Confidence: 0.9,

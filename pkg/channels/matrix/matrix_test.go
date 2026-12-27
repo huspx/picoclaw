@@ -22,7 +22,11 @@ import (
 	"github.com/sipeed/picoclaw/pkg/media"
 )
 
-func newTestChannel(t *testing.T, homeserver string, mutate func(*config.MatrixSettings)) (*MatrixChannel, *bus.MessageBus) {
+func newTestChannel(
+	t *testing.T,
+	homeserver string,
+	mutate func(*config.MatrixSettings),
+) (*MatrixChannel, *bus.MessageBus) {
 	t.Helper()
 	messageBus := bus.NewMessageBus()
 	t.Cleanup(messageBus.Close)
@@ -484,7 +488,11 @@ func TestGroupTriggerOnReplyAny(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/joined_members") {
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"joined": map[string]any{"@bot:test": map[string]any{}, "@alice:test": map[string]any{}, "@carol:test": map[string]any{}},
+				"joined": map[string]any{
+					"@bot:test":   map[string]any{},
+					"@alice:test": map[string]any{},
+					"@carol:test": map[string]any{},
+				},
 			})
 			return
 		}
@@ -528,7 +536,11 @@ func TestGroupTriggerOnReplyBotOnly(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/joined_members"):
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"joined": map[string]any{"@bot:test": map[string]any{}, "@alice:test": map[string]any{}, "@carol:test": map[string]any{}},
+				"joined": map[string]any{
+					"@bot:test":   map[string]any{},
+					"@alice:test": map[string]any{},
+					"@carol:test": map[string]any{},
+				},
 			})
 		case strings.HasSuffix(r.URL.Path, "/event/$botmsg"):
 			_ = json.NewEncoder(w).Encode(map[string]string{"sender": "@bot:test"})

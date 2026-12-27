@@ -90,7 +90,6 @@ func printStatusFancy(r StatusReport) {
 			fmt.Println(providerTablePanel(r, inner))
 		}
 	}
-
 }
 
 func pathStatusPanel(r StatusReport, inner int) string {

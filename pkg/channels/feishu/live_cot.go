@@ -428,5 +428,7 @@ func (s *liveCotStreamer) UpdateReasoningLocked(ctx context.Context, content str
 	return nil
 }
 
-var _ channels.Streamer = (*liveCotStreamer)(nil)
-var _ bus.ReasoningStreamer = (*liveCotStreamer)(nil)
+var (
+	_ channels.Streamer     = (*liveCotStreamer)(nil)
+	_ bus.ReasoningStreamer = (*liveCotStreamer)(nil)
+)

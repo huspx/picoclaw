@@ -7,7 +7,8 @@ import (
 )
 
 func recordReplayIntent(t *testing.T, s *Store, requestID string, manifest ForgetTargetManifest,
-	scope string, digest string, keyID string) ForgetIntent {
+	scope string, digest string, keyID string,
+) ForgetIntent {
 	t.Helper()
 	intent, err := s.ledger.RecordIntent(context.Background(), ForgetIntent{
 		RequestID: requestID, DomainID: DomainLegacyUnassigned,

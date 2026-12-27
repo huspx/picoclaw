@@ -30,7 +30,10 @@ func TestExecPolicy_PrivateAllowedGroupAndPublicDenied(t *testing.T) {
 
 	privateCtx := WithToolContext(context.Background(), "pico", "session-1")
 	privateCtx = WithToolChatKind(privateCtx, "private")
-	if result := tool.Execute(privateCtx, map[string]any{"action": "run", "command": "printf private-ok"}); result.IsError {
+	if result := tool.Execute(
+		privateCtx,
+		map[string]any{"action": "run", "command": "printf private-ok"},
+	); result.IsError {
 		t.Fatalf("private exec rejected: %s", result.ForLLM)
 	}
 
@@ -42,7 +45,10 @@ func TestExecPolicy_PrivateAllowedGroupAndPublicDenied(t *testing.T) {
 		{name: "public", ctx: WithToolChatKind(WithToolContext(context.Background(), "discord", "channel-1"), "public")},
 		{name: "missing external kind", ctx: WithToolContext(context.Background(), "telegram", "chat-1")},
 	} {
-		if result := tool.Execute(tc.ctx, map[string]any{"action": "run", "command": "printf should-not-run"}); !result.IsError {
+		if result := tool.Execute(
+			tc.ctx,
+			map[string]any{"action": "run", "command": "printf should-not-run"},
+		); !result.IsError {
 			t.Fatalf("%s exec was not rejected", tc.name)
 		}
 	}

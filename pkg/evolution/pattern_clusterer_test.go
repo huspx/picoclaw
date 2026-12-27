@@ -67,7 +67,12 @@ func TestHeuristicPatternClusterer_GroupsChineseSummariesWithoutLLM(t *testing.T
 		},
 	}
 
-	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", externalRecords(tasks), nil)
+	patterns, clusteredIDs, err := clusterer.BuildPatterns(
+		context.Background(),
+		"workspace",
+		externalRecords(tasks),
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
@@ -121,7 +126,12 @@ func TestLLMPatternClusterer_FallsBackWhenLLMReturnsNoUsableClusters(t *testing.
 		},
 	}
 
-	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace", externalRecords(tasks), nil)
+	patterns, clusteredIDs, err := clusterer.BuildPatterns(
+		context.Background(),
+		"workspace",
+		externalRecords(tasks),
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
@@ -174,7 +184,12 @@ func TestLLMPatternClusterer_PromptFiltersExistingPatternsByWorkspace(t *testing
 		},
 	}
 
-	if _, _, err := clusterer.BuildPatterns(context.Background(), "workspace-a", externalRecords(tasks), externalRecords(existing)); err != nil {
+	if _, _, err := clusterer.BuildPatterns(
+		context.Background(),
+		"workspace-a",
+		externalRecords(tasks),
+		externalRecords(existing),
+	); err != nil {
 		t.Fatalf("BuildPatterns: %v", err)
 	}
 	if len(provider.messages) != 2 {

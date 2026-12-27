@@ -27,7 +27,13 @@ func buildTestArchive(t *testing.T, path string, manifest Manifest, entries map[
 		t.Fatal(err)
 	}
 	write := func(name string, data []byte) {
-		hdr := &tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg, ModTime: time.Now().UTC()}
+		hdr := &tar.Header{
+			Name:     name,
+			Mode:     0o600,
+			Size:     int64(len(data)),
+			Typeflag: tar.TypeReg,
+			ModTime:  time.Now().UTC(),
+		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			t.Fatal(err)
 		}

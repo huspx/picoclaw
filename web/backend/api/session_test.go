@@ -1812,21 +1812,24 @@ func TestHandleGetSession_PaginatesWithStableCursor(t *testing.T) {
 	}
 
 	first := fetch("/api/sessions/paged-jsonl?limit=2")
-	if len(first.Messages) != 2 || first.Messages[0].Content != "message-3" || first.Messages[1].Content != "message-4" {
+	if len(first.Messages) != 2 || first.Messages[0].Content != "message-3" ||
+		first.Messages[1].Content != "message-4" {
 		t.Fatalf("first page = %#v", first.Messages)
 	}
 	if !first.HasMore || first.NextCursor == nil || *first.NextCursor != "3" {
 		t.Fatalf("first pagination = hasMore=%v cursor=%v", first.HasMore, first.NextCursor)
 	}
 	second := fetch("/api/sessions/paged-jsonl?limit=2&before=" + *first.NextCursor)
-	if len(second.Messages) != 2 || second.Messages[0].Content != "message-1" || second.Messages[1].Content != "message-2" {
+	if len(second.Messages) != 2 || second.Messages[0].Content != "message-1" ||
+		second.Messages[1].Content != "message-2" {
 		t.Fatalf("second page = %#v", second.Messages)
 	}
 	if !second.HasMore || second.NextCursor == nil || *second.NextCursor != "1" {
 		t.Fatalf("second pagination = hasMore=%v cursor=%v", second.HasMore, second.NextCursor)
 	}
 	third := fetch("/api/sessions/paged-jsonl?limit=2&before=" + *second.NextCursor)
-	if len(third.Messages) != 1 || third.Messages[0].Content != "message-0" || third.HasMore || third.NextCursor != nil {
+	if len(third.Messages) != 1 || third.Messages[0].Content != "message-0" || third.HasMore ||
+		third.NextCursor != nil {
 		t.Fatalf("third page = %#v hasMore=%v cursor=%v", third.Messages, third.HasMore, third.NextCursor)
 	}
 

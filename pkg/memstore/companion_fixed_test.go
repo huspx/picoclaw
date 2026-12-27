@@ -70,8 +70,10 @@ func TestFixedContextFiltersCompanionKeysAndInjectsState(t *testing.T) {
 	if !strings.Contains(out, "user_name") {
 		t.Fatalf("fixed context missing user fact:\n%s", out)
 	}
-	for _, key := range []string{RelationshipKeyCompanionMood, RelationshipKeyEvidence,
-		RelationshipKeyStage, RelationshipKeyStageCandidate} {
+	for _, key := range []string{
+		RelationshipKeyCompanionMood, RelationshipKeyEvidence,
+		RelationshipKeyStage, RelationshipKeyStageCandidate,
+	} {
 		if strings.Contains(out, key) {
 			t.Fatalf("fixed context leaked internal key %q:\n%s", key, out)
 		}

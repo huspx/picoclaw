@@ -177,7 +177,12 @@ func TestExtractZipFileContextRejectsTraversalAndSymlink(t *testing.T) {
 	t.Run("nested traversal", func(t *testing.T) {
 		zipPath := writeTestZip(t, testZipEntry{name: "a/../../evil.txt", content: "bad"})
 		target := filepath.Join(t.TempDir(), "target")
-		if err := ExtractZipFileContext(context.Background(), zipPath, target, DefaultZipExtractOptions()); err == nil ||
+		if err := ExtractZipFileContext(
+			context.Background(),
+			zipPath,
+			target,
+			DefaultZipExtractOptions(),
+		); err == nil ||
 			!strings.Contains(err.Error(), "unsafe path") {
 			t.Fatalf("error = %v, want unsafe path", err)
 		}
@@ -190,7 +195,12 @@ func TestExtractZipFileContextRejectsTraversalAndSymlink(t *testing.T) {
 			mode:    os.ModeSymlink | 0o777,
 		})
 		target := filepath.Join(t.TempDir(), "target")
-		if err := ExtractZipFileContext(context.Background(), zipPath, target, DefaultZipExtractOptions()); err == nil ||
+		if err := ExtractZipFileContext(
+			context.Background(),
+			zipPath,
+			target,
+			DefaultZipExtractOptions(),
+		); err == nil ||
 			!strings.Contains(err.Error(), "symlink") {
 			t.Fatalf("error = %v, want symlink rejection", err)
 		}

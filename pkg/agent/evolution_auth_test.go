@@ -65,7 +65,13 @@ func TestEvolutionColdPathRequiresExplicitReceiverAuthorization(t *testing.T) {
 				t.Fatalf("RunColdPathOnce: %v", err)
 			}
 			if provider.calls < tc.wantMinCalls || provider.calls > tc.wantMaxCalls {
-				t.Fatalf("provider calls = %d models=%v, want [%d,%d]", provider.calls, provider.models, tc.wantMinCalls, tc.wantMaxCalls)
+				t.Fatalf(
+					"provider calls = %d models=%v, want [%d,%d]",
+					provider.calls,
+					provider.models,
+					tc.wantMinCalls,
+					tc.wantMaxCalls,
+				)
 			}
 		})
 	}

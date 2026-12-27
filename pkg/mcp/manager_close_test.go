@@ -171,7 +171,15 @@ func TestCallTool_ConcurrentCloseNoRace(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("CloseWithContext did not finish")
 			}
-			if _, err := mgr.CallTool(context.Background(), "blocking", "echo", nil); !errors.Is(err, ErrManagerClosed) {
+			if _, err := mgr.CallTool(
+				context.Background(),
+				"blocking",
+				"echo",
+				nil,
+			); !errors.Is(
+				err,
+				ErrManagerClosed,
+			) {
 				t.Fatalf("post-close CallTool error = %v, want ErrManagerClosed", err)
 			}
 		})

@@ -48,10 +48,20 @@ func TestTTSHTTPErrorSanitizesUpstreamBodiesAcrossProviders(t *testing.T) {
 				case "mimo":
 					profile = newVoiceProfile(server.URL+"/v1", "mimo-v2.5-tts", "mimo_default", "key")
 				case "qwen":
-					profile = newVoiceProfile(server.URL+"/compatible-mode/v1", "qwen-audio-3.1-tts-flash", "longanhuan_v3.1", "key")
+					profile = newVoiceProfile(
+						server.URL+"/compatible-mode/v1",
+						"qwen-audio-3.1-tts-flash",
+						"longanhuan_v3.1",
+						"key",
+					)
 					profile.SampleRate = 24000
 				case "voice-studio":
-					profile = newVoiceProfile(server.URL, "cosyvoice-v3-flash", "55150124-5f83-4587-8090-ee33e0f0545d", "key")
+					profile = newVoiceProfile(
+						server.URL,
+						"cosyvoice-v3-flash",
+						"55150124-5f83-4587-8090-ee33e0f0545d",
+						"key",
+					)
 				}
 				providerID := kind
 				if kind == "qwen" {

@@ -241,6 +241,9 @@ func TestMemoryAPI_RecoveryAndRequeueBlockedCleanup(t *testing.T) {
 
 type apiFakeCleaner struct{}
 
-func (c *apiFakeCleaner) CleanLocators(_ context.Context, locators []memstore.SourceLocator) (memstore.CleanupOutcome, error) {
+func (c *apiFakeCleaner) CleanLocators(
+	_ context.Context,
+	locators []memstore.SourceLocator,
+) (memstore.CleanupOutcome, error) {
 	return memstore.CleanupOutcome{}, nil
 }

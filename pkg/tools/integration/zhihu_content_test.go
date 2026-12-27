@@ -19,7 +19,10 @@ func TestZhihuSiteSearchParametersAndResult(t *testing.T) {
 			r.URL.Query().Get("SortBy") != "VoteUpCount:desc" {
 			t.Errorf("query = %s", r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"HasMore":false,"SearchHashId":"h1","Items":[{"Title":"RAG 评测","ContentType":"Article","ContentID":"1","ContentText":"<em>RAG</em> 摘要","Url":"https://zhuanlan.zhihu.com/p/1","CommentCount":3,"VoteUpCount":20,"AuthorName":"张三"}]}}`)
+		fmt.Fprint(
+			w,
+			`{"Code":0,"Message":"success","Data":{"HasMore":false,"SearchHashId":"h1","Items":[{"Title":"RAG 评测","ContentType":"Article","ContentID":"1","ContentText":"<em>RAG</em> 摘要","Url":"https://zhuanlan.zhihu.com/p/1","CommentCount":3,"VoteUpCount":20,"AuthorName":"张三"}]}}`,
+		)
 	}))
 	defer server.Close()
 
@@ -41,7 +44,10 @@ func TestZhihuHotlistLimitAndResult(t *testing.T) {
 		if r.URL.Path != "/api/v1/content/hot_list" || r.URL.Query().Get("Limit") != "5" {
 			t.Errorf("request = %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"Total":1,"Items":[{"Title":"热点问题","Url":"https://www.zhihu.com/question/1","ThumbnailUrl":"","Summary":"摘要"}]}}`)
+		fmt.Fprint(
+			w,
+			`{"Code":0,"Message":"success","Data":{"Total":1,"Items":[{"Title":"热点问题","Url":"https://www.zhihu.com/question/1","ThumbnailUrl":"","Summary":"摘要"}]}}`,
+		)
 	}))
 	defer server.Close()
 
@@ -77,7 +83,10 @@ func TestZhihuZhidaRequestAndAnswer(t *testing.T) {
 		if len(body.Messages) != 2 || body.Messages[0].Role != "system" || body.Messages[1].Content != "什么是 RAG？" {
 			t.Errorf("messages = %+v", body.Messages)
 		}
-		fmt.Fprint(w, `{"id":"chatcmpl-1","object":"chat.completion","model":"zhida-thinking-1p5","choices":[{"index":0,"message":{"role":"assistant","reasoning_content":"think","content":"RAG 是检索增强生成。"},"finish_reason":"stop"}]}`)
+		fmt.Fprint(
+			w,
+			`{"id":"chatcmpl-1","object":"chat.completion","model":"zhida-thinking-1p5","choices":[{"index":0,"message":{"role":"assistant","reasoning_content":"think","content":"RAG 是检索增强生成。"},"finish_reason":"stop"}]}`,
+		)
 	}))
 	defer server.Close()
 
@@ -96,7 +105,10 @@ func TestZhihuZhidaRequestAndAnswer(t *testing.T) {
 func TestZhihuZhidaError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		fmt.Fprint(w, `{"error":{"message":"model not allowed","type":"invalid_request_error","param":"model","code":"model_not_found"}}`)
+		fmt.Fprint(
+			w,
+			`{"error":{"message":"model not allowed","type":"invalid_request_error","param":"model","code":"model_not_found"}}`,
+		)
 	}))
 	defer server.Close()
 	tool := &ZhihuZhidaTool{client: zhihuTestClient(server)}

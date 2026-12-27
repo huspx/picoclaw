@@ -78,7 +78,10 @@ func TestHandleInboundRejectsUntrustedAuthentication(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := passwordSettings("")
 			ch, messageBus := newTestChannelWithBus(t, settings)
-			if err := ch.handleInbound(context.Background(), rawEmailWithHeaders(tc.from, tc.header, "hello")); err != nil {
+			if err := ch.handleInbound(
+				context.Background(),
+				rawEmailWithHeaders(tc.from, tc.header, "hello"),
+			); err != nil {
 				t.Fatalf("handleInbound() error = %v", err)
 			}
 			noInbound(t, messageBus)
@@ -91,7 +94,10 @@ func TestHandleInboundRejectsWhenAuthservIDMissing(t *testing.T) {
 	settings.AuthservID = ""
 	ch, messageBus := newTestChannelWithBus(t, settings)
 	header := "mx.example.com; dmarc=pass header.from=example.com; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com"
-	if err := ch.handleInbound(context.Background(), rawEmailWithHeaders("alice@example.com", header, "hello")); err != nil {
+	if err := ch.handleInbound(
+		context.Background(),
+		rawEmailWithHeaders("alice@example.com", header, "hello"),
+	); err != nil {
 		t.Fatalf("handleInbound() error = %v", err)
 	}
 	noInbound(t, messageBus)
@@ -101,7 +107,10 @@ func TestHandleInboundAuthenticatedSenderAndAllowList(t *testing.T) {
 	settings := passwordSettings("")
 	ch, messageBus := newTestChannelWithBus(t, settings)
 	header := "mx.example.com; dmarc=pass header.from=example.com; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com"
-	if err := ch.handleInbound(context.Background(), rawEmailWithHeaders("Alice Example <Alice@Example.com>", header, "hello")); err != nil {
+	if err := ch.handleInbound(
+		context.Background(),
+		rawEmailWithHeaders("Alice Example <Alice@Example.com>", header, "hello"),
+	); err != nil {
 		t.Fatalf("handleInbound() error = %v", err)
 	}
 	msg := readInbound(t, messageBus)
@@ -159,7 +168,10 @@ func TestHandleInboundAuthenticatedAllowListedSender(t *testing.T) {
 		t.Fatalf("newEmailChannel: %v", err)
 	}
 	header := "mx.example.com; dmarc=pass header.from=example.com; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=alice@example.com"
-	if err := ch.handleInbound(context.Background(), rawEmailWithHeaders("alice@example.com", header, "allowed")); err != nil {
+	if err := ch.handleInbound(
+		context.Background(),
+		rawEmailWithHeaders("alice@example.com", header, "allowed"),
+	); err != nil {
 		t.Fatalf("handleInbound() error = %v", err)
 	}
 	msg := readInbound(t, messageBus)
@@ -176,7 +188,10 @@ func TestHandleInboundUnauthenticatedAllowListedSenderRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newEmailChannel: %v", err)
 	}
-	if err := ch.handleInbound(context.Background(), rawEmailWithHeaders("alice@example.com", "", "forged")); err != nil {
+	if err := ch.handleInbound(
+		context.Background(),
+		rawEmailWithHeaders("alice@example.com", "", "forged"),
+	); err != nil {
 		t.Fatalf("handleInbound() error = %v", err)
 	}
 	select {

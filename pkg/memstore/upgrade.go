@@ -126,7 +126,8 @@ func (s *Store) PreviewUpgrade(ctx context.Context) (UpgradePreview, error) {
 	}
 	if len(jobs) > 0 {
 		preview.Steps = append(preview.Steps, UpgradeStep{
-			Code: "legacy_cleanup", Title: "Close pre-upgrade cleanup obligations",
+			Code:   "legacy_cleanup",
+			Title:  "Close pre-upgrade cleanup obligations",
 			Detail: "Mark cancelled, blocked or failed legacy cleanup jobs as legacy_closed with an audit record. This does not claim their unverifiable copies were deleted.",
 		})
 	}

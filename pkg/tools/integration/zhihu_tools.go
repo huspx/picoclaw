@@ -297,7 +297,11 @@ func (t *ZhihuToolsTool) finishPDFTask(ctx context.Context, task *zhihuTask) *To
 	if !strings.EqualFold(task.TaskStatus, "succeeded") || task.Result == nil || task.Result.URL == "" {
 		return SilentResult(fmt.Sprintf(
 			"PDF task %s is still %s (progress %.0f%%). Call zhihu_tools action=task_status with task_kind=pdf and task_id=%s to resume.",
-			task.TaskID, task.TaskStatus, task.Progress*100, task.TaskID))
+			task.TaskID,
+			task.TaskStatus,
+			task.Progress*100,
+			task.TaskID,
+		))
 	}
 	dir := media.WorkspaceMediaDir(t.workspace)
 	rawPath, err := t.client.download(ctx, task.Result.URL, dir, "zhihu-pdf-raw", zhihuMaxPDFBytes)
@@ -316,7 +320,10 @@ func (t *ZhihuToolsTool) finishPDFTask(ctx context.Context, task *zhihuTask) *To
 			return ErrorResult("Zhihu PDF parse succeeded but returned no text")
 		}
 	}
-	fullPath := filepath.Join(dir, fmt.Sprintf("zhihu-pdf-%s-%d.txt", sanitizeFileStem(task.TaskID), time.Now().UnixNano()))
+	fullPath := filepath.Join(
+		dir,
+		fmt.Sprintf("zhihu-pdf-%s-%d.txt", sanitizeFileStem(task.TaskID), time.Now().UnixNano()),
+	)
 	if err := os.WriteFile(fullPath, []byte(text), 0o600); err != nil {
 		return ErrorResult(fmt.Sprintf("PDF parsed but saving text failed: %v", err))
 	}
@@ -342,7 +349,11 @@ func (t *ZhihuToolsTool) finishPPTTask(ctx context.Context, task *zhihuTask) *To
 	if !strings.EqualFold(task.TaskStatus, "succeeded") || task.Result == nil || task.Result.URL == "" {
 		return SilentResult(fmt.Sprintf(
 			"PPT task %s is still %s (progress %.0f%%). Call zhihu_tools action=task_status with task_kind=ppt and task_id=%s to resume.",
-			task.TaskID, task.TaskStatus, task.Progress*100, task.TaskID))
+			task.TaskID,
+			task.TaskStatus,
+			task.Progress*100,
+			task.TaskID,
+		))
 	}
 	if channel := strings.TrimSpace(ToolChannel(ctx)); channel != "" && t.channelGate != nil {
 		if err := t.channelGate(channel); err != nil {

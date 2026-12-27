@@ -310,7 +310,12 @@ func TestMQTTClientCertificateFields(t *testing.T) {
 	dir := t.TempDir()
 	caFile := writeFile(t, dir, "ca.pem", caPEM)
 	certFile := writeFile(t, dir, "client.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-	keyFile := writeFile(t, dir, "client.key", pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: clientKeyDER}))
+	keyFile := writeFile(
+		t,
+		dir,
+		"client.key",
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: clientKeyDER}),
+	)
 
 	clientCAs := x509.NewCertPool()
 	if !clientCAs.AppendCertsFromPEM(caPEM) {
@@ -356,7 +361,10 @@ func TestMQTTTLSConfigValidation(t *testing.T) {
 		t.Fatalf("unexpected TLS config: %+v", tlsCfg)
 	}
 
-	bad := &config.MQTTSettings{Broker: "ssl://broker.example:8883", TLSCAFile: filepath.Join(t.TempDir(), "missing.pem")}
+	bad := &config.MQTTSettings{
+		Broker:    "ssl://broker.example:8883",
+		TLSCAFile: filepath.Join(t.TempDir(), "missing.pem"),
+	}
 	if _, err := tlsConfigForBroker(bad); err == nil {
 		t.Fatal("missing CA file should return an error")
 	}

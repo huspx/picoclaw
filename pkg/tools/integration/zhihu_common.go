@@ -78,7 +78,9 @@ func newZhihuAPIClient(baseURL, secret, proxy string) (*zhihuAPIClient, error) {
 
 func (c *zhihuAPIClient) requireSecret() error {
 	if c == nil || strings.TrimSpace(c.secret) == "" {
-		return errors.New("Zhihu Access Secret is not configured; set tools.web.zhihu_search.access_secret in .security.yml")
+		return errors.New(
+			"Zhihu Access Secret is not configured; set tools.web.zhihu_search.access_secret in .security.yml",
+		)
 	}
 	return nil
 }

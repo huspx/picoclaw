@@ -267,7 +267,15 @@ func (t *ZhihuKnowledgeTool) search(ctx context.Context, args map[string]any) *T
 	var data struct {
 		Items []zhihuKnowledgeSearchItem `json:"Items"`
 	}
-	if err := t.client.doJSON(ctx, "knowledge search", "POST", "/api/v1/knowledge/search", nil, body, &data); err != nil {
+	if err := t.client.doJSON(
+		ctx,
+		"knowledge search",
+		"POST",
+		"/api/v1/knowledge/search",
+		nil,
+		body,
+		&data,
+	); err != nil {
 		return ErrorResult(err.Error())
 	}
 	if len(data.Items) == 0 {

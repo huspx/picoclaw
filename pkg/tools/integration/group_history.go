@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
-
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 // GroupHistoryTool reads the current group's local archive.

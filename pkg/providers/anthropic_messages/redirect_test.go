@@ -11,7 +11,11 @@ import (
 
 func anthropicMessagesOKResponse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	_, _ = w.Write(
+		[]byte(
+			`{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`,
+		),
+	)
 }
 
 func TestProviderRedirect_CrossOriginRejectedAndSameOriginAllowed(t *testing.T) {
@@ -31,7 +35,13 @@ func TestProviderRedirect_CrossOriginRejectedAndSameOriginAllowed(t *testing.T) 
 		defer first.Close()
 
 		p := NewProvider("secret-key", first.URL, "")
-		_, err := p.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, "test", map[string]any{"max_tokens": 10})
+		_, err := p.Chat(
+			context.Background(),
+			[]Message{{Role: "user", Content: "hi"}},
+			nil,
+			"test",
+			map[string]any{"max_tokens": 10},
+		)
 		if err == nil {
 			t.Fatal("expected cross-origin redirect to be rejected")
 		}
@@ -52,7 +62,13 @@ func TestProviderRedirect_CrossOriginRejectedAndSameOriginAllowed(t *testing.T) 
 		defer first.Close()
 
 		p := NewProvider("secret-key", first.URL, "")
-		_, err := p.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, "test", map[string]any{"max_tokens": 10})
+		_, err := p.Chat(
+			context.Background(),
+			[]Message{{Role: "user", Content: "hi"}},
+			nil,
+			"test",
+			map[string]any{"max_tokens": 10},
+		)
 		if err == nil {
 			t.Fatal("expected multi-hop cross-origin redirect to be rejected")
 		}
@@ -75,7 +91,13 @@ func TestProviderRedirect_CrossOriginRejectedAndSameOriginAllowed(t *testing.T) 
 		defer server.Close()
 
 		p := NewProvider("secret-key", server.URL, "")
-		resp, err := p.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}, nil, "test", map[string]any{"max_tokens": 10})
+		resp, err := p.Chat(
+			context.Background(),
+			[]Message{{Role: "user", Content: "hi"}},
+			nil,
+			"test",
+			map[string]any{"max_tokens": 10},
+		)
 		if err != nil {
 			t.Fatalf("same-origin redirect error = %v", err)
 		}

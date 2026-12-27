@@ -58,7 +58,13 @@ func TestUnavailableOnNonDarwin(t *testing.T) {
 		t.Fatal("IsRunning() = true, want false for unavailable channel")
 	}
 
-	if _, err := ch.Send(ctx, bus.OutboundMessage{ChatID: "alice@example.com", Content: "hello"}); !errors.Is(err, ErrUnavailable) {
+	if _, err := ch.Send(
+		ctx,
+		bus.OutboundMessage{ChatID: "alice@example.com", Content: "hello"},
+	); !errors.Is(
+		err,
+		ErrUnavailable,
+	) {
 		t.Fatalf("Send() error = %v, want ErrUnavailable", err)
 	} else if err.Error() != ErrUnavailable.Error() {
 		t.Fatalf("Send() error = %q, want %q", err.Error(), ErrUnavailable.Error())

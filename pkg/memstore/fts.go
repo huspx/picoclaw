@@ -45,7 +45,13 @@ func (s *Store) ftsTableExists(ctx context.Context) bool {
 
 // searchFTS runs one MATCH query and returns rowid-aligned hits. filter is an
 // extra SQL predicate applied inside the query, so LIMIT counts visible rows.
-func (s *Store) searchFTS(ctx context.Context, query string, limit int, filter string, filterArgs []any) ([]ftsHit, error) {
+func (s *Store) searchFTS(
+	ctx context.Context,
+	query string,
+	limit int,
+	filter string,
+	filterArgs []any,
+) ([]ftsHit, error) {
 	match, _ := buildFTSQuery(query)
 	if match == "" {
 		return nil, nil
@@ -91,7 +97,13 @@ func escapeLikePattern(term string) string {
 // searchLike is the fallback channel for short queries and for FTS builds
 // where the tokenizer degrades to whole-word matching. filter is applied in
 // SQL so the LIMIT cannot be consumed by invisible rows (B07).
-func (s *Store) searchLike(ctx context.Context, term string, limit int, filter string, filterArgs []any) ([]string, error) {
+func (s *Store) searchLike(
+	ctx context.Context,
+	term string,
+	limit int,
+	filter string,
+	filterArgs []any,
+) ([]string, error) {
 	term = strings.TrimSpace(term)
 	if term == "" {
 		return nil, nil

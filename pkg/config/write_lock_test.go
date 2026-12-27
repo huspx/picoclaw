@@ -98,7 +98,11 @@ func TestSaveConfigPairRollsBackWhenConfigRenameFails(t *testing.T) {
 	gotCfg, _ := os.ReadFile(path)
 	gotSec, _ := os.ReadFile(secPath)
 	if string(gotCfg) != string(oldCfg) || string(gotSec) != string(oldSec) {
-		t.Fatalf("partial commit: config changed=%v security changed=%v", string(gotCfg) != string(oldCfg), string(gotSec) != string(oldSec))
+		t.Fatalf(
+			"partial commit: config changed=%v security changed=%v",
+			string(gotCfg) != string(oldCfg),
+			string(gotSec) != string(oldSec),
+		)
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, ".*tmp"))
 	if len(matches) != 0 {

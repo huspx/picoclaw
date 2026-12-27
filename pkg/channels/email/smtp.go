@@ -302,7 +302,12 @@ func generateMessageID(from string) string {
 			domain = address.Address[at+1:]
 		}
 	}
-	return fmt.Sprintf("<%s.%s@%s>", strconv.FormatInt(time.Now().UnixNano(), 10), hex.EncodeToString(random[:]), domain)
+	return fmt.Sprintf(
+		"<%s.%s@%s>",
+		strconv.FormatInt(time.Now().UnixNano(), 10),
+		hex.EncodeToString(random[:]),
+		domain,
+	)
 }
 
 func attachmentExtension(filename, contentType string) string {

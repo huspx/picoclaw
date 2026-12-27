@@ -16,11 +16,15 @@ import (
 
 func TestSpeechAccumulatorByteLimitTruncatesAndCloses(t *testing.T) {
 	acc := &speechAccumulator{sampleRate: 48000}
-	if err := acc.Push(bus.AudioChunk{Sequence: 1, Timestamp: 0, SampleRate: 48000, Data: make([]byte, 1024)}); err != nil {
+	if err := acc.Push(
+		bus.AudioChunk{Sequence: 1, Timestamp: 0, SampleRate: 48000, Data: make([]byte, 1024)},
+	); err != nil {
 		t.Fatalf("first Push: %v", err)
 	}
 	remaining := maxVoiceSegmentBytes - 1024
-	if err := acc.Push(bus.AudioChunk{Sequence: 2, Timestamp: 960, SampleRate: 48000, Data: make([]byte, remaining)}); err != nil {
+	if err := acc.Push(
+		bus.AudioChunk{Sequence: 2, Timestamp: 960, SampleRate: 48000, Data: make([]byte, remaining)},
+	); err != nil {
 		t.Fatalf("boundary Push: %v", err)
 	}
 	err := acc.Push(bus.AudioChunk{Sequence: 3, Timestamp: 1920, SampleRate: 48000, Data: []byte{1}})

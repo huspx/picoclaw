@@ -54,7 +54,13 @@ func TestEntryEmbeddingChunks_CreatedSearchAndDelete(t *testing.T) {
 	entry := added.Entry
 	query := []float32{1, 0, 0, 0}
 	chunks := []EntryEmbeddingChunk{
-		{EntryID: entry.ID, ChunkIndex: 0, ChunkHash: "a", ContentHash: entry.ContentHash, Vector: []float32{0, 1, 0, 0}},
+		{
+			EntryID:     entry.ID,
+			ChunkIndex:  0,
+			ChunkHash:   "a",
+			ContentHash: entry.ContentHash,
+			Vector:      []float32{0, 1, 0, 0},
+		},
 		{EntryID: entry.ID, ChunkIndex: 1, ChunkHash: "b", ContentHash: entry.ContentHash, Vector: query},
 	}
 	if err := s.UpsertEmbeddingChunks(ctx, "test-embed", entry.ID, entry.ContentHash, chunks); err != nil {

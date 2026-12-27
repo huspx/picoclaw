@@ -17,7 +17,16 @@ func TestPersonaVersioningAndChannelFilter(t *testing.T) {
 	if p1.Version != 1 || p1.Realm != RealmFictional || p1.Audience != "private" {
 		t.Fatalf("unexpected persona: %+v", p1)
 	}
-	if _, err := s.UpsertPersonaScoped(ctx, "companion", "姐姐", "私密人设 v2", true, RealmFictional, "private", "user"); err != nil {
+	if _, err := s.UpsertPersonaScoped(
+		ctx,
+		"companion",
+		"姐姐",
+		"私密人设 v2",
+		true,
+		RealmFictional,
+		"private",
+		"user",
+	); err != nil {
 		t.Fatal(err)
 	}
 

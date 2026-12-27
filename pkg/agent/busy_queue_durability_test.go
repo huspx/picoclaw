@@ -28,7 +28,11 @@ func TestBusyQueuePersistFailureDoesNotAcknowledge(t *testing.T) {
 func TestBusyQueueAckByIDPreservesNewMessages(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pending-inbound.json")
 	q := newBusyQueue(path)
-	if ok, err := q.push("sk_v1_test", bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "old"}); !ok || err != nil {
+	if ok, err := q.push(
+		"sk_v1_test",
+		bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "old"},
+	); !ok ||
+		err != nil {
 		t.Fatalf("push old: ok=%v err=%v", ok, err)
 	}
 	claimed := q.claimAll()["sk_v1_test"]
@@ -36,7 +40,11 @@ func TestBusyQueueAckByIDPreservesNewMessages(t *testing.T) {
 		t.Fatalf("claimed = %+v", claimed)
 	}
 	// A new message arrives while the restored one is being republished.
-	if ok, err := q.push("sk_v1_test", bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "new"}); !ok || err != nil {
+	if ok, err := q.push(
+		"sk_v1_test",
+		bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "new"},
+	); !ok ||
+		err != nil {
 		t.Fatalf("push new: ok=%v err=%v", ok, err)
 	}
 	if err := q.ack("sk_v1_test", claimed[0].ID); err != nil {
@@ -51,7 +59,11 @@ func TestBusyQueueAckByIDPreservesNewMessages(t *testing.T) {
 func TestBusyQueueRepublishFailureKeepsEntry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pending-inbound.json")
 	first := newBusyQueue(path)
-	if ok, err := first.push("sk_v1_test", bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "queued"}); !ok || err != nil {
+	if ok, err := first.push(
+		"sk_v1_test",
+		bus.InboundMessage{Channel: "telegram", ChatID: "1", Content: "queued"},
+	); !ok ||
+		err != nil {
 		t.Fatalf("push: ok=%v err=%v", ok, err)
 	}
 	msgBus := bus.NewMessageBus()

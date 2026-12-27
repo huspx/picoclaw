@@ -172,7 +172,8 @@ func buildExtractionMessagesAt(text string, refTime time.Time, tz string) []prov
 	refISO := refTime.In(loc).Format(time.RFC3339)
 
 	//nolint:golines // prompt template stays readable verbatim
-	system := fmt.Sprintf(`You extract durable memories from one user message for a personal AI companion's long-term memory.
+	system := fmt.Sprintf(
+		`You extract durable memories from one user message for a personal AI companion's long-term memory.
 
 Return ONLY a JSON object with this exact shape:
 {"candidates":[{"text":"...","subject":"user|ai","predicate":"...","facet":"...","layer":"profile|episodic","importance":0.0,"confidence":0.0,"milestone_kind":"first_meet|first_deep_talk|first_help|first_conflict_repair|anniversary","milestone_at":0,"event_at_iso":"","event_start_iso":"","event_end_iso":"","event_time_precision":"","event_timezone":""}],"mood_concern":"none|low|high","user_valence":0.0,"user_arousal":0.0}
@@ -193,7 +194,11 @@ Rules:
 - mood_concern: "low" or "high" only when the message clearly signals the user is upset, distressed or unusually low; otherwise "none". Do not explain the mood.
 - milestone_kind is optional. Use it only when the user explicitly describes a first or shared experience (first meeting, first late-night talk, first time asking for help, first reconciliation, anniversary). Set layer to "episodic" for that candidate. Never invent a milestone.
 - milestone_at is optional Unix milliseconds for that experience; use 0 when unknown.
-- user_valence is the user's expressed emotion in [-1,1] (negative to positive); user_arousal is intensity in [0,1]. Use 0 when unsure. Do not infer personality or judge the user.`, refISO, tz, tz)
+- user_valence is the user's expressed emotion in [-1,1] (negative to positive); user_arousal is intensity in [0,1]. Use 0 when unsure. Do not infer personality or judge the user.`,
+		refISO,
+		tz,
+		tz,
+	)
 	return []providers.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: "Extract memories from this message:\n\n" + text},

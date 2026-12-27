@@ -39,12 +39,14 @@ func (t *countingTestTool) Name() string { return "counting_test_tool" }
 func (t *countingTestTool) Description() string {
 	return "Counts tool executions in truncation regression tests"
 }
+
 func (t *countingTestTool) Parameters() map[string]any {
 	return map[string]any{
 		"type":       "object",
 		"properties": map[string]any{"value": map[string]any{"type": "string"}},
 	}
 }
+
 func (t *countingTestTool) Execute(ctx context.Context, args map[string]any) *tools.ToolResult {
 	t.calls.Add(1)
 	return tools.SilentResult("ok")

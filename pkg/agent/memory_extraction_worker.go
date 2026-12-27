@@ -66,7 +66,14 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 			}
 		}
 		if sourceText == "" {
-			_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction source message unavailable", 30*time.Second, 5)
+			_ = store.FailJob(
+				ctx,
+				job.JobID,
+				job.LeaseToken,
+				"extraction source message unavailable",
+				30*time.Second,
+				5,
+			)
 			continue
 		}
 		eventAt := payload.EventAt
@@ -138,7 +145,14 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 			}
 		}
 		if !usedLLM {
-			results, err = store.ExtractTurnWithSource(ctx, source, sourceText, "", time.UnixMilli(eventAt), al.cfg.Memory.ReviewRequired)
+			results, err = store.ExtractTurnWithSource(
+				ctx,
+				source,
+				sourceText,
+				"",
+				time.UnixMilli(eventAt),
+				al.cfg.Memory.ReviewRequired,
+			)
 		}
 		if err != nil {
 			if errors.Is(err, memstore.ErrMemoryNotReady) {

@@ -339,7 +339,12 @@ func (s *Store) RecordRecallFeedback(ctx context.Context, recallID, feedback str
 // recorded reaction. Callers decide whether an entry counts as answered
 // (within 48h) or ignored (older), and must not treat "sent" as success by
 // itself.
-func (s *Store) ListSentRecallsWithoutFeedback(ctx context.Context, domainID string, sinceMS int64, limit int) ([]Recall, error) {
+func (s *Store) ListSentRecallsWithoutFeedback(
+	ctx context.Context,
+	domainID string,
+	sinceMS int64,
+	limit int,
+) ([]Recall, error) {
 	if strings.TrimSpace(domainID) == "" {
 		domainID = DomainLegacyUnassigned
 	}

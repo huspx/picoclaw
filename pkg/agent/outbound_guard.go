@@ -10,7 +10,9 @@ import (
 // toolMarkupPattern matches the textual tool protocol that providers
 // occasionally leak into assistant prose. Incomplete opening tags are included
 // on purpose: streaming previews can reach a chat before the closing tag.
-var toolMarkupPattern = regexp.MustCompile(`(?i)</?(?:antml:|(?:run_code|function_calls|invoke|parameter|tool_calls?)\b)|\bantml:(?:function_calls|invoke|parameter)\b`)
+var toolMarkupPattern = regexp.MustCompile(
+	`(?i)</?(?:antml:|(?:run_code|function_calls|invoke|parameter|tool_calls?)\b)|\bantml:(?:function_calls|invoke|parameter)\b`,
+)
 
 // quotedToolTagPattern allows inline code that intentionally documents a tag.
 var quotedToolTagPattern = regexp.MustCompile("`</?(?:run_code|function_calls|invoke|parameter|tool_calls?)>`")

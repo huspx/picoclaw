@@ -13,10 +13,30 @@ func TestPersonaDomainIsolationAndLegacyFallback(t *testing.T) {
 	if _, err := s.UpsertPersonaScoped(ctx, "legacy", "旧人设", "全局语气", true, RealmReal, "private", "user"); err != nil {
 		t.Fatalf("legacy persona: %v", err)
 	}
-	if _, err := s.UpsertPersonaScopedDomain(ctx, "lover", "恋人", "恋人语气", true, RealmReal, "private", "user", "dom_lover"); err != nil {
+	if _, err := s.UpsertPersonaScopedDomain(
+		ctx,
+		"lover",
+		"恋人",
+		"恋人语气",
+		true,
+		RealmReal,
+		"private",
+		"user",
+		"dom_lover",
+	); err != nil {
 		t.Fatalf("lover persona: %v", err)
 	}
-	if _, err := s.UpsertPersonaScopedDomain(ctx, "friend", "朋友", "朋友语气", true, RealmReal, "private", "user", "dom_friends"); err != nil {
+	if _, err := s.UpsertPersonaScopedDomain(
+		ctx,
+		"friend",
+		"朋友",
+		"朋友语气",
+		true,
+		RealmReal,
+		"private",
+		"user",
+		"dom_friends",
+	); err != nil {
 		t.Fatalf("friend persona: %v", err)
 	}
 
@@ -35,7 +55,17 @@ func TestPersonaDomainIsolationAndLegacyFallback(t *testing.T) {
 	}
 
 	// Activating a new lover version must not deactivate the friends persona.
-	if _, err := s.UpsertPersonaScopedDomain(ctx, "lover", "恋人2", "新恋人语气", true, RealmReal, "private", "user", "dom_lover"); err != nil {
+	if _, err := s.UpsertPersonaScopedDomain(
+		ctx,
+		"lover",
+		"恋人2",
+		"新恋人语气",
+		true,
+		RealmReal,
+		"private",
+		"user",
+		"dom_lover",
+	); err != nil {
 		t.Fatalf("second lover version: %v", err)
 	}
 	got, err = s.GetActivePersonaForChatDomain(ctx, "dom_friends", "pico", "private", nil, false)

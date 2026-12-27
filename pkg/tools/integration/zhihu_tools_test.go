@@ -38,7 +38,10 @@ func TestZhihuKnowledgeListAuthAndResult(t *testing.T) {
 		if r.URL.Path != "/api/v1/knowledge/bases" || r.URL.Query().Get("Scope") != "created" {
 			t.Errorf("unexpected request %s?%s", r.URL.Path, r.URL.RawQuery)
 		}
-		fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"Items":[{"KnowledgeBaseID":"kb1","Name":"产品资料","Relation":"created","Visibility":"private","ContentCount":12,"IsDefault":true}]}}`)
+		fmt.Fprint(
+			w,
+			`{"Code":0,"Message":"success","Data":{"Items":[{"KnowledgeBaseID":"kb1","Name":"产品资料","Relation":"created","Visibility":"private","ContentCount":12,"IsDefault":true}]}}`,
+		)
 	}))
 	defer server.Close()
 
@@ -68,7 +71,10 @@ func TestZhihuKnowledgeSearchBody(t *testing.T) {
 		if len(ids) != 1 || ids[0] != "kb1" {
 			t.Errorf("ids = %#v", body["KnowledgeBaseIDs"])
 		}
-		fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"Items":[{"Content":["退款需在七天内提交"],"KnowledgeBaseID":"kb1","DocName":"退款规则","OriginUrl":"https://example.com/refund"}]}}`)
+		fmt.Fprint(
+			w,
+			`{"Code":0,"Message":"success","Data":{"Items":[{"Content":["退款需在七天内提交"],"KnowledgeBaseID":"kb1","DocName":"退款规则","OriginUrl":"https://example.com/refund"}]}}`,
+		)
 	}))
 	defer server.Close()
 
@@ -109,7 +115,10 @@ func TestZhihuKnowledgeUploadMultipart(t *testing.T) {
 		if !strings.Contains(string(data), "标题") {
 			t.Errorf("file content = %q", string(data))
 		}
-		fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"KnowledgeBaseID":"kb1","RecallContentID":"c1","FileName":"doc.md","FileSize":10}}`)
+		fmt.Fprint(
+			w,
+			`{"Code":0,"Message":"success","Data":{"KnowledgeBaseID":"kb1","RecallContentID":"c1","FileName":"doc.md","FileSize":10}}`,
+		)
 	}))
 	defer server.Close()
 
@@ -169,13 +178,23 @@ func TestZhihuPDFParseFlow(t *testing.T) {
 		case r.URL.Path == zhihuPDFTaskPath+"/pdf_1":
 			polls++
 			if polls == 1 {
-				fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"task_id":"pdf_1","task_status":"running","progress":0.5}}`)
+				fmt.Fprint(
+					w,
+					`{"Code":0,"Message":"success","Data":{"task_id":"pdf_1","task_status":"running","progress":0.5}}`,
+				)
 				return
 			}
 			url := "http://" + r.Host + "/result/pdf"
-			fmt.Fprintf(w, `{"Code":0,"Message":"success","Data":{"task_id":"pdf_1","task_status":"succeeded","progress":1,"result":{"url":%q,"summary":"退款规则"}}}`, url)
+			fmt.Fprintf(
+				w,
+				`{"Code":0,"Message":"success","Data":{"task_id":"pdf_1","task_status":"succeeded","progress":1,"result":{"url":%q,"summary":"退款规则"}}}`,
+				url,
+			)
 		case r.URL.Path == "/result/pdf":
-			fmt.Fprint(w, `{"schema_version":"v1","pages":[{"page":0,"blocks":[{"type":"title","content":"退款规则"},{"type":"text","content":"退款申请需要在购买后七天内提交。"},{"type":"figure","content":""}]}]}`)
+			fmt.Fprint(
+				w,
+				`{"schema_version":"v1","pages":[{"page":0,"blocks":[{"type":"title","content":"退款规则"},{"type":"text","content":"退款申请需要在购买后七天内提交。"},{"type":"figure","content":""}]}]}`,
+			)
 		default:
 			http.NotFound(w, r)
 		}
@@ -211,7 +230,10 @@ func TestZhihuPDFTaskPendingReturnsID(t *testing.T) {
 		case zhihuPDFTaskPath:
 			fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"task_id":"pdf_wait","task_status":"pending"}}`)
 		case zhihuPDFTaskPath + "/pdf_wait":
-			fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"task_id":"pdf_wait","task_status":"running","progress":0.2}}`)
+			fmt.Fprint(
+				w,
+				`{"Code":0,"Message":"success","Data":{"task_id":"pdf_wait","task_status":"running","progress":0.2}}`,
+			)
 		}
 	}))
 	defer server.Close()
@@ -245,7 +267,11 @@ func TestZhihuPPTGenerateDownloadsAndAttaches(t *testing.T) {
 			fmt.Fprint(w, `{"Code":0,"Message":"success","Data":{"task_id":"ppt_1","task_status":"pending"}}`)
 		case r.URL.Path == zhihuPPTTaskPath+"/ppt_1":
 			url := "http://" + r.Host + "/result/ppt"
-			fmt.Fprintf(w, `{"Code":0,"Message":"success","Data":{"task_id":"ppt_1","task_status":"succeeded","progress":1,"result":{"url":%q}}}`, url)
+			fmt.Fprintf(
+				w,
+				`{"Code":0,"Message":"success","Data":{"task_id":"ppt_1","task_status":"succeeded","progress":1,"result":{"url":%q}}}`,
+				url,
+			)
 		case r.URL.Path == "/result/ppt":
 			_, _ = w.Write([]byte("PK\x03\x04test-pptx"))
 		default:

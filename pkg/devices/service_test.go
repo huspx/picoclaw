@@ -72,7 +72,8 @@ func TestDeviceNotificationRequiresExplicitPrivateTarget(t *testing.T) {
 	if strings.Contains(msg.Content, "SERIAL-RAW-1234") {
 		t.Fatalf("default notification leaked raw serial: %q", msg.Content)
 	}
-	if !strings.Contains(msg.Content, "****-1234") && !strings.Contains(msg.Content, "***4") && !strings.Contains(msg.Content, "34\n") {
+	if !strings.Contains(msg.Content, "****-1234") && !strings.Contains(msg.Content, "***4") &&
+		!strings.Contains(msg.Content, "34\n") {
 		t.Fatalf("masked serial missing: %q", msg.Content)
 	}
 }

@@ -236,7 +236,11 @@ func TestFullRestoreMutualExclusionWithSharedRuntimeLock(t *testing.T) {
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "sessions", "chat.jsonl"), []byte("original\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(workspace, "sessions", "chat.jsonl"),
+		[]byte("original\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	info, err := CreateFullBackup(ctx, BackupOptions{
@@ -264,7 +268,10 @@ func TestFullRestoreMutualExclusionWithSharedRuntimeLock(t *testing.T) {
 	if _, err := ApplyPendingFullRestore(shortCtx, home, configPath); err == nil {
 		t.Fatal("apply must be rejected while shared runtime lock is held")
 	}
-	if data, err := os.ReadFile(filepath.Join(workspace, "sessions", "chat.jsonl")); err != nil || string(data) != "original\n" {
+	if data, err := os.ReadFile(
+		filepath.Join(workspace, "sessions", "chat.jsonl"),
+	); err != nil ||
+		string(data) != "original\n" {
 		t.Fatalf("workspace changed while apply was blocked: %q err=%v", data, err)
 	}
 	gatewayLock.Release()
@@ -304,7 +311,9 @@ func TestFullRestoreFailureRollsBackCustomPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string][]byte{
-		"home/config.json":              []byte(`{"agents":{"defaults":{"workspace":"workspace"}},"unknown_restore_failure_field":true}`),
+		"home/config.json": []byte(
+			`{"agents":{"defaults":{"workspace":"workspace"}},"unknown_restore_failure_field":true}`,
+		),
 		"workspace/sessions/chat.jsonl": []byte("restored-content\n"),
 	}
 	archiveName := backupPrefix + "20260102-000000" + backupSuffix

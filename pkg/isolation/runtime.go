@@ -422,9 +422,11 @@ func StartExec(cmd *exec.Cmd, opts ExecStartOptions) error {
 	err := prepareExecPlatform(cmd, opts)
 	if err != nil {
 		if mode == "preferred" && errors.Is(err, ErrExecIsolationUnavailable) {
-			logger.WarnCF("isolation",
+			logger.WarnCF(
+				"isolation",
 				"strict exec isolation is unavailable; running without isolation because tools.exec.isolation=preferred",
-				map[string]any{"error": err.Error()})
+				map[string]any{"error": err.Error()},
+			)
 			return cmd.Start()
 		}
 		return err

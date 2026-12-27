@@ -16,7 +16,9 @@ func historyCommand() Definition {
 				return req.Reply(tr(req, "unavailable"))
 			}
 			limit := 3
-			if arg := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.Text), nthToken(req.Text, 0))); arg != "" {
+			if arg := strings.TrimSpace(
+				strings.TrimPrefix(strings.TrimSpace(req.Text), nthToken(req.Text, 0)),
+			); arg != "" {
 				n, err := strconv.Atoi(arg)
 				if err != nil || n <= 0 {
 					return req.Reply(tr(req, "history.usage"))

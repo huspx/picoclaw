@@ -103,7 +103,8 @@ func TestRecordIntentIsIdempotentByRequestID(t *testing.T) {
 		t.Fatal("reusing request_id with different content must conflict")
 	}
 	var count int
-	if err := ledger.db.QueryRow(`SELECT COUNT(*) FROM forget_journal WHERE request_id='request-1'`).Scan(&count); err != nil {
+	if err := ledger.db.QueryRow(`SELECT COUNT(*) FROM forget_journal WHERE request_id='request-1'`).
+		Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {

@@ -15,7 +15,11 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
-func newTestMaixCamChannel(t *testing.T, allowFrom []string, devices ...config.MaixCamDeviceSettings) (*MaixCamChannel, *bus.MessageBus) {
+func newTestMaixCamChannel(
+	t *testing.T,
+	allowFrom []string,
+	devices ...config.MaixCamDeviceSettings,
+) (*MaixCamChannel, *bus.MessageBus) {
 	t.Helper()
 	messageBus := bus.NewMessageBus()
 	t.Cleanup(messageBus.Close)
@@ -179,7 +183,10 @@ func TestMaixCamDualDeviceIsolationAndDirectedSend(t *testing.T) {
 		t.Fatalf("cam-b reply = %+v", replyB)
 	}
 
-	if _, err := ch.Send(context.Background(), bus.OutboundMessage{ChatID: "cam-unknown", Content: "nope"}); err == nil {
+	if _, err := ch.Send(
+		context.Background(),
+		bus.OutboundMessage{ChatID: "cam-unknown", Content: "nope"},
+	); err == nil {
 		t.Fatal("Send to missing device returned nil error")
 	}
 

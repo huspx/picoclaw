@@ -171,6 +171,7 @@ func TestApplyMigration_CreatesEmbeddingTableIdempotently(t *testing.T) {
 		t.Fatal("entry_embeddings missing after migration")
 	}
 }
+
 func TestDomainRoutedWritesStayIsolated(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

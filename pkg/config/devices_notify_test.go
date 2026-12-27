@@ -9,7 +9,11 @@ import (
 func TestLoadConfig_DevicesNotificationFieldsAndLegacyCompat(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "legacy.json")
-	if err := os.WriteFile(legacy, []byte(`{"version":3,"devices":{"enabled":true,"monitor_usb":true}}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		legacy,
+		[]byte(`{"version":3,"devices":{"enabled":true,"monitor_usb":true}}`),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := LoadConfig(legacy)

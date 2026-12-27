@@ -191,7 +191,11 @@ func TestSearchReturnsMatchedChunkSnippet(t *testing.T) {
 		t.Fatalf("snippet does not contain matched chunk: %q", got[0].MatchedChunk)
 	}
 	if len([]rune(got[0].MatchedChunk)) >= len([]rune(fullText)) {
-		t.Fatalf("snippet returned the full entry: snippet=%d full=%d", len([]rune(got[0].MatchedChunk)), len([]rune(fullText)))
+		t.Fatalf(
+			"snippet returned the full entry: snippet=%d full=%d",
+			len([]rune(got[0].MatchedChunk)),
+			len([]rune(fullText)),
+		)
 	}
 }
 
@@ -220,9 +224,18 @@ func TestWholeEntryVectorDoesNotOutrankChunkVector(t *testing.T) {
 	}
 	rows := make([]EntryEmbeddingChunk, 0, len(chunks))
 	for i := range chunks {
-		rows = append(rows, EntryEmbeddingChunk{EntryID: chunked.Entry.ID, ChunkIndex: i, Vector: []float32{0.85, 0.15, 0}})
+		rows = append(
+			rows,
+			EntryEmbeddingChunk{EntryID: chunked.Entry.ID, ChunkIndex: i, Vector: []float32{0.85, 0.15, 0}},
+		)
 	}
-	if err := s.UpsertEmbeddingChunks(ctx, "test-embed", chunked.Entry.ID, chunked.Entry.ContentHash, rows); err != nil {
+	if err := s.UpsertEmbeddingChunks(
+		ctx,
+		"test-embed",
+		chunked.Entry.ID,
+		chunked.Entry.ContentHash,
+		rows,
+	); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Search(ctx, SearchOptions{

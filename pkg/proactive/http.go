@@ -75,7 +75,11 @@ type errorResponse struct {
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.enabled.Load() {
-		writeError(w, http.StatusNotFound, errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"})
+		writeError(
+			w,
+			http.StatusNotFound,
+			errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"},
+		)
 		return
 	}
 	if !authorized(h.authorize, r) {
@@ -84,7 +88,11 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeError(w, http.StatusMethodNotAllowed, errorResponse{Code: HTTPCodeMethodNotAllowed, Error: "method not allowed"})
+		writeError(
+			w,
+			http.StatusMethodNotAllowed,
+			errorResponse{Code: HTTPCodeMethodNotAllowed, Error: "method not allowed"},
+		)
 		return
 	}
 
@@ -101,7 +109,11 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.service == nil {
-		writeError(w, http.StatusInternalServerError, errorResponse{Code: HTTPCodeInternal, Error: "service unavailable"})
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			errorResponse{Code: HTTPCodeInternal, Error: "service unavailable"},
+		)
 		return
 	}
 
@@ -174,7 +186,11 @@ type deleteTargetRequest struct {
 
 func (h *TargetsHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.enabled.Load() {
-		writeError(w, http.StatusNotFound, errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"})
+		writeError(
+			w,
+			http.StatusNotFound,
+			errorResponse{Code: HTTPCodeNotEnabled, Error: "proactive HTTP API is disabled"},
+		)
 		return
 	}
 	if !authorized(h.authorize, r) {
@@ -182,7 +198,11 @@ func (h *TargetsHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.registry == nil {
-		writeError(w, http.StatusInternalServerError, errorResponse{Code: HTTPCodeInternal, Error: "registry unavailable"})
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			errorResponse{Code: HTTPCodeInternal, Error: "registry unavailable"},
+		)
 		return
 	}
 
@@ -197,7 +217,11 @@ func (h *TargetsHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.delete(w, r)
 	default:
 		w.Header().Set("Allow", "GET, POST, PUT, DELETE")
-		writeError(w, http.StatusMethodNotAllowed, errorResponse{Code: HTTPCodeMethodNotAllowed, Error: "method not allowed"})
+		writeError(
+			w,
+			http.StatusMethodNotAllowed,
+			errorResponse{Code: HTTPCodeMethodNotAllowed, Error: "method not allowed"},
+		)
 	}
 }
 

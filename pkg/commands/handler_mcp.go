@@ -30,8 +30,14 @@ func listMCPServersHandler() Handler {
 			}
 			lines = append(lines, fmt.Sprintf("- `%s`", server.Name))
 			lines = append(lines, fmt.Sprintf("  %s: %s", tr(req, "mcp.enabled"), yesNoLocalized(req, server.Enabled)))
-			lines = append(lines, fmt.Sprintf("  %s: %s", tr(req, "mcp.deferred"), yesNoLocalized(req, server.Deferred)))
-			lines = append(lines, fmt.Sprintf("  %s: %s", tr(req, "mcp.connected"), yesNoLocalized(req, server.Connected)))
+			lines = append(
+				lines,
+				fmt.Sprintf("  %s: %s", tr(req, "mcp.deferred"), yesNoLocalized(req, server.Deferred)),
+			)
+			lines = append(
+				lines,
+				fmt.Sprintf("  %s: %s", tr(req, "mcp.connected"), yesNoLocalized(req, server.Connected)),
+			)
 			if server.Connected {
 				lines = append(lines, fmt.Sprintf("  %s: %d", tr(req, "mcp.active_tools"), server.ToolCount))
 				continue

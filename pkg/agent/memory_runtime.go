@@ -334,7 +334,11 @@ func (al *AgentLoop) recordCompanionInbound(opts processOptions, previousSeen ti
 	go al.recordCompanionRecallFeedback(store, cfg, domainID, now)
 }
 
-func companionMoodEvent(text string, previousSeen, now time.Time, silenceHours int) (memstore.CompanionMoodEvent, bool) {
+func companionMoodEvent(
+	text string,
+	previousSeen, now time.Time,
+	silenceHours int,
+) (memstore.CompanionMoodEvent, bool) {
 	if ev, ok := companionTextEvent(text, now); ok {
 		return ev, true
 	}
@@ -368,7 +372,12 @@ func companionTextEvent(text string, now time.Time) (memstore.CompanionMoodEvent
 	return memstore.CompanionMoodEvent{}, false
 }
 
-func (al *AgentLoop) updateCompanionEvidence(store *memstore.Store, cfg *config.Config, domainID, text string, now time.Time) {
+func (al *AgentLoop) updateCompanionEvidence(
+	store *memstore.Store,
+	cfg *config.Config,
+	domainID, text string,
+	now time.Time,
+) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	delta := memstore.EvidenceDelta{Messages: 1, Night: now.Hour() < 5}
@@ -395,7 +404,12 @@ func (al *AgentLoop) updateCompanionEvidence(store *memstore.Store, cfg *config.
 	}
 }
 
-func (al *AgentLoop) recordCompanionRecallFeedback(store *memstore.Store, cfg *config.Config, domainID string, now time.Time) {
+func (al *AgentLoop) recordCompanionRecallFeedback(
+	store *memstore.Store,
+	cfg *config.Config,
+	domainID string,
+	now time.Time,
+) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	recalls, err := store.ListSentRecallsWithoutFeedback(ctx, domainID,

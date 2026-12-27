@@ -59,7 +59,8 @@ func TestLegacyChannelSecuritySettingsStillLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode maixcam: %v", err)
 	}
-	if got, ok := maixCam.(*MaixCamSettings); !ok || got.Host != "0.0.0.0" || got.Port != 18790 || len(got.Devices) != 0 {
+	if got, ok := maixCam.(*MaixCamSettings); !ok || got.Host != "0.0.0.0" || got.Port != 18790 ||
+		len(got.Devices) != 0 {
 		t.Fatalf("maixcam settings = %#v", maixCam)
 	}
 
@@ -68,7 +69,9 @@ func TestLegacyChannelSecuritySettingsStillLoad(t *testing.T) {
 		t.Fatalf("decode mqtt: %v", err)
 	}
 	if got, ok := mqttSettings.(*MQTTSettings); !ok || got.Broker != "tcp://localhost:1883" || got.AgentID != "assistant" ||
-		got.TLSCAFile != "" || got.TLSClientCertFile != "" || got.TLSClientKeyFile != "" {
+		got.TLSCAFile != "" ||
+		got.TLSClientCertFile != "" ||
+		got.TLSClientKeyFile != "" {
 		t.Fatalf("mqtt settings = %#v", mqttSettings)
 	}
 

@@ -21,7 +21,12 @@ func extractBackupForTest(t *testing.T, archive string) (string, BackupManifest)
 	return dir, extracted.Manifest
 }
 
-func writeRebuiltBackup(t *testing.T, store *Store, name, memoryPath, ledgerPath string, manifest BackupManifest) string {
+func writeRebuiltBackup(
+	t *testing.T,
+	store *Store,
+	name, memoryPath, ledgerPath string,
+	manifest BackupManifest,
+) string {
 	t.Helper()
 	manifest.MemorySHA256, manifest.MemorySize, _ = mustFileHash(t, memoryPath)
 	manifest.LedgerSHA256, manifest.LedgerSize, _ = mustFileHash(t, ledgerPath)
@@ -99,7 +104,10 @@ func TestRestoreRejectsMismatchedMemoryAndLedgerSnapshots(t *testing.T) {
 	if err := copyFileAtomic(oldMemoryCopy, filepath.Join(mixedDir, backupMemoryName)); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFileAtomic(filepath.Join(newDir, backupLedgerName), filepath.Join(mixedDir, backupLedgerName)); err != nil {
+	if err := copyFileAtomic(
+		filepath.Join(newDir, backupLedgerName),
+		filepath.Join(mixedDir, backupLedgerName),
+	); err != nil {
 		t.Fatal(err)
 	}
 	_ = oldManifest
@@ -261,7 +269,9 @@ func TestRestoreForeignIdentityRequiresUninitializedInstall(t *testing.T) {
 	}
 	defer restored.Close()
 	var entries int
-	if err := restored.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).Scan(&entries); err != nil || entries != 1 {
+	if err := restored.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries`).
+		Scan(&entries); err != nil ||
+		entries != 1 {
 		t.Fatalf("restored entries = %d err=%v", entries, err)
 	}
 
@@ -386,7 +396,11 @@ func TestDisasterRestoreRequiresExplicitConfirmationAndIsolatesOldLedger(t *test
 	if !report.Applied || !report.UnverifiedLedgerReplacement || !report.LedgerReplaced {
 		t.Fatalf("disaster report = %+v", report)
 	}
-	rollbackLedger := filepath.Join(BackupDirFor(ResolveDBPath(workspace, dbPath)), report.RollbackDir, "forget-ledger.db")
+	rollbackLedger := filepath.Join(
+		BackupDirFor(ResolveDBPath(workspace, dbPath)),
+		report.RollbackDir,
+		"forget-ledger.db",
+	)
 	if data, err := os.ReadFile(rollbackLedger); err != nil || string(data) != "corrupt-ledger" {
 		t.Fatalf("old ledger was not isolated in rollback: %q err=%v", data, err)
 	}
@@ -396,7 +410,9 @@ func TestDisasterRestoreRequiresExplicitConfirmationAndIsolatesOldLedger(t *test
 	}
 	defer reopened.Close()
 	var count int
-	if err := reopened.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE text LIKE '%disaster-token%'`).Scan(&count); err != nil || count != 1 {
+	if err := reopened.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE text LIKE '%disaster-token%'`).
+		Scan(&count); err != nil ||
+		count != 1 {
 		t.Fatalf("restored count = %d err=%v", count, err)
 	}
 }

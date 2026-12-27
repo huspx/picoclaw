@@ -92,10 +92,22 @@ func TestChatContextCannotPerformOwnerActions(t *testing.T) {
 	if err := svc.SetStatus(ctx, mc, entry.Entry.ID, StatusArchived); !errors.Is(err, ErrOwnerApprovalRequired) {
 		t.Fatalf("SetStatus error = %v, want ErrOwnerApprovalRequired", err)
 	}
-	if err := svc.SetRelationshipState(ctx, mc, RelationshipUpdate{Key: "stage", Value: "next"}); !errors.Is(err, ErrOwnerApprovalRequired) {
+	if err := svc.SetRelationshipState(
+		ctx,
+		mc,
+		RelationshipUpdate{Key: "stage", Value: "next"},
+	); !errors.Is(
+		err,
+		ErrOwnerApprovalRequired,
+	) {
 		t.Fatalf("SetRelationshipState error = %v, want ErrOwnerApprovalRequired", err)
 	}
-	if res, err := svc.Add(ctx, mc, AddInput{Text: "模型写入的安全规则", Layer: LayerBoundary}); !errors.Is(err, ErrOwnerApprovalRequired) || res.Action != "blocked_policy" {
+	if res, err := svc.Add(
+		ctx,
+		mc,
+		AddInput{Text: "模型写入的安全规则", Layer: LayerBoundary},
+	); !errors.Is(err, ErrOwnerApprovalRequired) ||
+		res.Action != "blocked_policy" {
 		t.Fatalf("boundary add = %+v, %v; want blocked policy", res, err)
 	}
 
@@ -103,10 +115,26 @@ func TestChatContextCannotPerformOwnerActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Correct(ctx, mc, pinned.Entry.ID, AddInput{Text: "模型强改核心", Force: true}); !errors.Is(err, ErrOwnerApprovalRequired) {
+	if _, err := svc.Correct(
+		ctx,
+		mc,
+		pinned.Entry.ID,
+		AddInput{Text: "模型强改核心", Force: true},
+	); !errors.Is(
+		err,
+		ErrOwnerApprovalRequired,
+	) {
 		t.Fatalf("forced core correct error = %v, want ErrOwnerApprovalRequired", err)
 	}
-	if _, err := svc.Correct(ctx, mc, entry.Entry.ID, AddInput{Text: "模型改写", Layer: LayerBoundary}); !errors.Is(err, ErrOwnerApprovalRequired) {
+	if _, err := svc.Correct(
+		ctx,
+		mc,
+		entry.Entry.ID,
+		AddInput{Text: "模型改写", Layer: LayerBoundary},
+	); !errors.Is(
+		err,
+		ErrOwnerApprovalRequired,
+	) {
 		t.Fatalf("boundary correct error = %v, want ErrOwnerApprovalRequired", err)
 	}
 }

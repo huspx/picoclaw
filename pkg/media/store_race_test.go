@@ -15,7 +15,13 @@ func TestMediaStoreNormalizesAliasPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := createTempFile(t, dir, "photo.jpg")
-	alias := dir + string(filepath.Separator) + "sub" + string(filepath.Separator) + ".." + string(filepath.Separator) + "photo.jpg"
+	alias := dir + string(
+		filepath.Separator,
+	) + "sub" + string(
+		filepath.Separator,
+	) + ".." + string(
+		filepath.Separator,
+	) + "photo.jpg"
 	link := filepath.Join(dir, "link.jpg")
 	if err := os.Symlink(target, link); err != nil {
 		t.Logf("symlink unavailable: %v", err)
