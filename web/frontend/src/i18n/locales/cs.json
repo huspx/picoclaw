@@ -1206,8 +1206,17 @@
           "mcp_saved_env": "Uložené env serveru MCP {{name}}",
           "mcp_env": "Env serveru MCP {{name}}",
           "exec_timeout": "Časový limit spuštění",
-          "service_port": "Port služby"
-        }
+          "service_port": "Port služby",
+          "usage_budget_daily_limit": "Denní limit tokenů",
+          "usage_budget_per_turn_limit": "Limit tokenů na tah",
+          "routing_threshold": "Práh směrování",
+          "routing_emotional_weight": "Váha emocí",
+          "routing_complex_intent_weight": "Váha složitého záměru"
+        },
+        "quiet_hours_format": "Začátek a konec musí mít formát HH:MM (00:00–23:59).",
+        "quiet_hours_same": "Začátek a konec nesmí být stejné.",
+        "routing_light_model_required": "Při zapnutém směrování je nutné zadat lehký model.",
+        "identity_duplicate": "Duplicitní ID propojení identity: {{id}}"
       },
       "ops": {
         "title": "Systémové operace",
@@ -1234,7 +1243,56 @@
         "rolling_back": "Vracím zpět...",
         "rollback_success": "Vrácení provedeno. Restartujte pro použití předchozí verze.",
         "rollback_error": "Nepodařilo se vrátit aktualizaci."
-      }
+      },
+      "mcp_refresh_tools": "Obnovit nástroje MCP",
+      "mcp_refreshing": "Obnovování...",
+      "mcp_refresh_success": "Obnovení nástrojů MCP spuštěno.",
+      "mcp_refresh_error": "Nepodařilo se obnovit nástroje MCP.",
+      "quiet_hours_enabled": "Tichý režim heartbeatu",
+      "quiet_hours_enabled_hint": "Potlačí proaktivní připomínky během zvoleného denního okna.",
+      "quiet_hours_window": "Tiché okno",
+      "quiet_hours_window_hint": "Použijte 24h formát HH:MM a volitelné časové pásmo IANA.",
+      "quiet_hours_start": "Začátek (HH:MM)",
+      "quiet_hours_end": "Konec (HH:MM)",
+      "quiet_hours_timezone": "Časové pásmo (volitelné)",
+      "usage_budget_enabled": "Limit rozpočtu tokenů",
+      "usage_budget_enabled_hint": "Zastaví tahy LLM při překročení denního nebo tahového limitu.",
+      "usage_budget_daily_limit": "Denní limit tokenů",
+      "usage_budget_daily_limit_hint": "Maximum tokenů za den (0 vypíná).",
+      "usage_budget_per_turn_limit": "Limit tokenů na tah",
+      "usage_budget_per_turn_limit_hint": "Maximum tokenů na jeden tah (0 vypíná).",
+      "identity_links": "Propojení identit napříč kanály",
+      "identity_links_hint": "Mapuje více aliasů channel:user_id na jednu kanonickou identitu.",
+      "identity_links_id_placeholder": "Kanonické ID (např. alice)",
+      "identity_links_aliases_placeholder": "Jeden alias na řádek, např.:\ntelegram:123456\ndiscord:987654",
+      "identity_links_add": "Přidat skupinu identity",
+      "routing_enabled": "Chytré směrování modelů",
+      "routing_enabled_hint": "Jednoduché tahy posílá na lehčí model.",
+      "routing_light_model": "Lehký model",
+      "routing_light_model_hint": "Název modelu z model_list pro jednoduché úlohy.",
+      "routing_light_model_placeholder": "Vyberte nebo zadejte model_name",
+      "routing_threshold": "Práh složitosti",
+      "routing_threshold_hint": "Hodnota v [0, 1]. Nad prahem se použije hlavní model.",
+      "routing_intent_enabled": "Váhy směrování podle záměru",
+      "routing_intent_enabled_hint": "Zvýší skóre pro emotivní nebo složité zprávy.",
+      "routing_emotional_weight": "Váha emocí",
+      "routing_emotional_weight_hint": "Dodatečná váha v [0, 1] pro emotivní zprávy.",
+      "routing_complex_intent_weight": "Váha složitého záměru",
+      "routing_complex_intent_weight_hint": "Dodatečná váha v [0, 1] pro složité požadavky.",
+      "context_manager": "Správce kontextu",
+      "context_manager_hint": "Zvolte legacy nebo Seahorse.",
+      "seahorse_db_path": "Cesta k DB Seahorse",
+      "seahorse_db_path_hint": "Volitelná vlastní cesta SQLite.",
+      "seahorse_per_agent_db": "Databáze pro každého agenta",
+      "seahorse_per_agent_db_hint": "Použije samostatnou DB Seahorse pro každého agenta.",
+      "seahorse_summary_model": "Model souhrnu",
+      "seahorse_summary_model_hint": "Volitelný model pro souhrny Seahorse.",
+      "seahorse_summary_prompt": "Šablona promptu souhrnu",
+      "seahorse_summary_prompt_hint": "Volitelná vlastní šablona promptu.",
+      "seahorse_ignore_patterns": "Ignorované vzory relací",
+      "seahorse_ignore_patterns_hint": "Jeden glob vzor na řádek.",
+      "seahorse_stateless_patterns": "Bezstavové vzory relací",
+      "seahorse_stateless_patterns_hint": "Jeden glob vzor na řádek."
     },
     "logs": {
       "log_level_error": "Aktualizace úrovně logování selhala.",
@@ -1258,7 +1316,16 @@
       "usage_by_model": "Podle modelu",
       "usage_by_purpose": "Podle účelu",
       "usage_empty": "Zatím žádná data o spotřebě.",
-      "usage_error": "Nepodařilo se načíst spotřebu tokenů."
+      "usage_error": "Nepodařilo se načíst spotřebu tokenů.",
+      "events_title": "Běhové události (SSE)",
+      "events_live": "Živě",
+      "events_connecting": "Připojování",
+      "events_error": "Chyba",
+      "events_idle": "Nečinné",
+      "events_start": "Odebírat",
+      "events_stop": "Odpojit",
+      "events_filter_placeholder": "Filtrovat typ nebo text...",
+      "events_empty": "Čekání na běhové události..."
     },
     "instructions": {
       "active": "Aktivní přednastavení",
@@ -1324,7 +1391,8 @@
       "review": "Kontrola",
       "relationship": "Vztah a persona",
       "governance": "Správa",
-      "settings": "Nastavení"
+      "settings": "Nastavení",
+      "timeline": "Časová osa"
     },
     "tabDescriptions": {
       "overview": "Počty pamětí, stav a nedávná aktivita na jednom místě.",
@@ -1333,7 +1401,8 @@
       "review": "Schvalte nebo odmítněte nejisté paměti před vstupem do promptů.",
       "relationship": "Prohlédněte stav vztahu, verze persony a stav společníka v této doméně.",
       "governance": "Úlohy čištění, potvrzení ledgeru, připravenost obnovy a retence.",
-      "settings": "Nastavte extrakci, domény, sémantické vyhledávání a stav společníka. Nejprve uložte; restartujte, když gateway požádá."
+      "settings": "Nastavte extrakci, domény, sémantické vyhledávání a stav společníka. Nejprve uložte; restartujte, když gateway požádá.",
+      "timeline": "Procházejte společné zážitky, milníky a tematické clustery v čase."
     },
     "database": {
       "title": "Údržba databáze",
@@ -1420,7 +1489,8 @@
         "familiar": "Známí",
         "close": "Blízcí",
         "dependentRisk": "Ochranný režim"
-      }
+      },
+      "activeDomain": "Doména vztahu"
     },
     "governance": {
       "recoveryTitle": "Brána obnovy",
@@ -1476,7 +1546,27 @@
       "noReplay": "Žádné přehratelné záměry: {{summary}}",
       "replayConfirm": "{{summary}}\n\nBlokované záměry se neprovádějí a vyžadují nový náhled pro vytvoření následných údržbových akcí. Provést přehratelnou část?",
       "replayDone": "Přehrání ledgeru dokončeno: odstraněno {{removed}} vzkříšených řádků, blokováno {{blocked}}, neschváleno {{unapproved}}, nepodporováno {{unsupported}}",
-      "summaryGenerated": "Souhrn vygenerován a důkazy propojeny"
+      "summaryGenerated": "Souhrn vygenerován a důkazy propojeny",
+      "ledgerKeys": "Klíče",
+      "originRetractionsSummary": "Odvolání zdrojů: celkem {{total}} ({{pending}} čeká)",
+      "showRetractions": "Zobrazit detaily",
+      "hideRetractions": "Skrýt detaily",
+      "rotateKey": "Rotovat klíč ledgeru",
+      "rotatingKey": "Rotace...",
+      "rotateKeyConfirm": "Vygenerovat nový aktivní HMAC klíč pro forget-ledger.db? Staré klíče zůstanou zachovány pro ověření.",
+      "rotateKeyDone": "Klíč ledgeru rotován z {{oldKey}} na {{newKey}}.",
+      "suggestDomain": "Doména",
+      "suggestMinMembers": "Min. členů",
+      "suggestClusters": "Navrhnout clustery",
+      "suggesting": "Generuji návrhy...",
+      "suggestDone": "Návrh clusterů dokončen ({{count}} kandidátů).",
+      "approveCluster": "Schválit cluster",
+      "clusterApproved": "Cluster {{id}} schválen.",
+      "previewCapsule": "Náhled capsule",
+      "capsuleTitle": "Capsule: {{title}}",
+      "capsuleTokens": "{{tokens}} tokenů",
+      "capsuleTruncated": "zkráceno",
+      "capsuleEmpty": "V této capsule nejsou žádné viditelné položky."
     },
     "entries": {
       "searchPlaceholder": "Hledat obsah",
@@ -1484,7 +1574,18 @@
       "allLayers": "Všechny typy",
       "allStatuses": "Všechny stavy",
       "noMatches": "Žádné odpovídající paměti",
-      "uncategorized": "Nezařazeno"
+      "uncategorized": "Nezařazeno",
+      "temporalTitle": "Čas události",
+      "eventAt": "Časové razítko události",
+      "eventStart": "Začátek události",
+      "eventEnd": "Konec události",
+      "eventPrecision": "Přesnost",
+      "eventTimezone": "Časové pásmo",
+      "inspectTitle": "Detaily a závislosti",
+      "usedIn": "Použito v (used_in)",
+      "noUsedIn": "Žádné zaznamenané následné použití.",
+      "clusters": "Clustery",
+      "sources": "Zdroje"
     },
     "migration": {
       "title": "Migrace databáze jedním kliknutím (v3 → v4)",
@@ -1668,7 +1769,23 @@
       "opsTitle": "Nedávné operace",
       "opsShow": "Zobrazit",
       "opsHide": "Skrýt",
-      "opsEmpty": "Zatím žádné záznamy operací."
+      "opsEmpty": "Zatím žádné záznamy operací.",
+      "proactiveAnniversaryAdvanceDays": "Předstih připomínky výročí (dny)",
+      "proactiveAnniversaryAdvanceDaysHint": "Počet dní před narozeninami či výročím pro proaktivní připomínku (0–30, 0 vypíná).",
+      "exportFilterQuery": "Klíčové slovo (volitelné)",
+      "exportFilterScope": "Scope (volitelné)"
+    },
+    "timeline": {
+      "domain": "Doména",
+      "allDomains": "Všechny domény",
+      "realm": "Oblast",
+      "audience": "Publikum",
+      "allAudiences": "Všechna publika",
+      "startDate": "Datum od",
+      "endDate": "Datum do",
+      "limit": "Limit",
+      "empty": "Aktuálním filtrům neodpovídají žádné položky časové osy.",
+      "evidenceCount": "Důkazy: {{count}}"
     }
   },
   "voice": {

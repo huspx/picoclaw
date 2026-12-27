@@ -1,4 +1,4 @@
-import { IconPlus, IconTrash } from "@tabler/icons-react"
+import { IconPlus, IconRefresh, IconTrash } from "@tabler/icons-react"
 import { useTranslation } from "react-i18next"
 
 import type {
@@ -24,6 +24,8 @@ import { Textarea } from "@/components/ui/textarea"
 
 interface MCPSectionProps {
   form: CoreConfigForm
+  refreshingMCP?: boolean
+  onRefreshMCP?: () => void
   onFieldChange: UpdateCoreField
   onAddServer: () => void
   onRemoveServer: (id: string) => void
@@ -36,6 +38,8 @@ interface MCPSectionProps {
 
 export function MCPSection({
   form,
+  refreshingMCP = false,
+  onRefreshMCP,
   onFieldChange,
   onAddServer,
   onRemoveServer,
@@ -58,6 +62,23 @@ export function MCPSection({
 
       {form.mcpEnabled && (
         <>
+          {onRefreshMCP && (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={refreshingMCP}
+                onClick={onRefreshMCP}
+              >
+                <IconRefresh className="size-4" />
+                {refreshingMCP
+                  ? t("pages.config.mcp_refreshing")
+                  : t("pages.config.mcp_refresh_tools")}
+              </Button>
+            </div>
+          )}
+
           <SwitchCardField
             label={t("pages.config.mcp_discovery_enabled")}
             hint={t("pages.config.mcp_discovery_enabled_hint")}

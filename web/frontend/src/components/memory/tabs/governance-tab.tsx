@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
+  type MemoryCapsuleResult,
   type MemoryChangePlan,
   type MemoryCluster,
   type MemoryCommitment,
@@ -45,6 +47,14 @@ export function GovernanceTab({
   const [summaries, setSummaries] = useState<
     Record<string, MemorySummaryVersion[]>
   >({})
+  const [capsules, setCapsules] = useState<Record<string, MemoryCapsuleResult>>(
+    {},
+  )
+  const [suggestDomain, setSuggestDomain] = useState("")
+  const [suggestMinMembers, setSuggestMinMembers] = useState(3)
+  const [suggesting, setSuggesting] = useState(false)
+  const [rotatingKey, setRotatingKey] = useState(false)
+  const [showRetractions, setShowRetractions] = useState(false)
   const loadAbortRef = useRef<AbortController | null>(null)
   const loadSeqRef = useRef(0)
   const summariesAbortRef = useRef<Map<string, AbortController>>(new Map())
@@ -207,6 +217,69 @@ export function GovernanceTab({
     }
   }
 
+  const rotateKey = () => {
+    confirm(
+      mt("governance.rotateKeyConfirm"),
+      async () => {
+        try {
+          setRotatingKey(true)
+          const res = await memoryApi.rotateLedgerKey()
+          onNotice(
+            mt("governance.rotateKeyDone", {
+              oldKey: res.old_key_id,
+              newKey: res.new_key_id,
+            }),
+          )
+          await load()
+        } catch (e) {
+          onError((e as Error).message)
+        } finally {
+          setRotatingKey(false)
+        }
+      },
+      { destructive: true },
+    )
+  }
+
+  const suggest = async () => {
+    try {
+      setSuggesting(true)
+      const res = await memoryApi.suggestClusters(
+        suggestDomain || undefined,
+        Math.max(2, suggestMinMembers || 3),
+      )
+      onNotice(
+        mt("governance.suggestDone", {
+          count: (res.clusters ?? []).length,
+        }),
+      )
+      await load()
+    } catch (e) {
+      onError((e as Error).message)
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
+  const approveCluster = async (clusterID: string) => {
+    try {
+      await memoryApi.approveCluster(clusterID)
+      onNotice(mt("governance.clusterApproved", { id: clusterID }))
+      await load()
+    } catch (e) {
+      onError((e as Error).message)
+    }
+  }
+
+  const previewCapsule = async (cluster: MemoryCluster) => {
+    try {
+      const cap = await memoryApi.capsule(cluster.id, cluster.domain_id)
+      setCapsules((prev) => ({ ...prev, [cluster.id]: cap }))
+    } catch (e) {
+      onError((e as Error).message)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-lg border p-4">
@@ -276,18 +349,87 @@ export function GovernanceTab({
             <div className="text-muted-foreground text-xs break-all">
               {health.path} · key {health.key_id}
             </div>
+            {(health.key_ids ?? []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground">
+                  {mt("governance.ledgerKeys")}:
+                </span>
+                {(health.key_ids ?? []).map((kid) => (
+                  <span
+                    key={kid}
+                    className={`rounded border px-1.5 py-0.5 font-mono ${
+                      kid === health.key_id
+                        ? "border-emerald-500/50 text-emerald-700 dark:text-emerald-300"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {kid}
+                  </span>
+                ))}
+              </div>
+            )}
             <div>
               {mt("governance.ledgerPending", {
                 count: health.pending ?? 0,
                 uuid: health.ledger_uuid ?? "-",
               })}
             </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-muted-foreground">
+                {mt("governance.originRetractionsSummary", {
+                  total: health.origin_retractions_total ?? 0,
+                  pending: health.origin_retractions_pending ?? 0,
+                })}
+              </span>
+              {(health.origin_retractions ?? []).length > 0 && (
+                <button
+                  type="button"
+                  className="text-primary underline-offset-2 hover:underline"
+                  onClick={() => setShowRetractions((prev) => !prev)}
+                >
+                  {showRetractions
+                    ? mt("governance.hideRetractions")
+                    : mt("governance.showRetractions")}
+                </button>
+              )}
+            </div>
+            {showRetractions &&
+              (health.origin_retractions ?? []).length > 0 && (
+                <div className="max-h-40 overflow-y-auto rounded-md border p-2 text-xs">
+                  <div className="flex flex-col gap-1">
+                    {(health.origin_retractions ?? []).map((ret) => (
+                      <div
+                        key={ret.event_id}
+                        className="flex flex-wrap items-center justify-between gap-2 border-b pb-1 last:border-b-0 last:pb-0"
+                      >
+                        <span className="font-mono break-all">
+                          {ret.event_id}
+                          {ret.domain_id ? ` · ${ret.domain_id}` : ""}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {ret.status} · {fmtDate(ret.created_at)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             <div className="text-muted-foreground text-xs">
               {mt("governance.ledgerNote")}
             </div>
-            <div>
+            <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={replay}>
                 {mt("governance.replayLedger")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={rotatingKey}
+                onClick={rotateKey}
+              >
+                {rotatingKey
+                  ? mt("governance.rotatingKey")
+                  : mt("governance.rotateKey")}
               </Button>
             </div>
           </div>
@@ -516,51 +658,159 @@ export function GovernanceTab({
         <h2 className="mb-3 text-sm font-semibold">
           {mt("governance.summariesTitle")}
         </h2>
+        <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border p-2.5 text-xs">
+          <label className="text-muted-foreground flex flex-col gap-1">
+            {mt("governance.suggestDomain")}
+            <select
+              className="text-foreground h-8 rounded-md border bg-transparent px-2 text-sm"
+              value={suggestDomain}
+              onChange={(e) => setSuggestDomain(e.target.value)}
+            >
+              <option value="">
+                {mt("relationship.personaDomainDefault")}
+              </option>
+              {domains.map((d) => (
+                <option key={d.domain_id} value={d.domain_id}>
+                  {d.domain_id}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-muted-foreground flex flex-col gap-1">
+            {mt("governance.suggestMinMembers")}
+            <Input
+              type="number"
+              min={2}
+              value={suggestMinMembers}
+              onChange={(e) => setSuggestMinMembers(Number(e.target.value))}
+              className="h-8 w-24"
+            />
+          </label>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={suggesting}
+            onClick={suggest}
+          >
+            {suggesting
+              ? mt("governance.suggesting")
+              : mt("governance.suggestClusters")}
+          </Button>
+        </div>
         {clusters.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {mt("governance.noClusters")}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
-            {clusters.map((c) => (
-              <div key={c.id} className="rounded-md border p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">{c.title}</div>
-                    <div className="text-muted-foreground text-xs">
-                      {c.id} ·{" "}
-                      {mt("governance.generation", {
-                        count: c.generation ?? 1,
-                      })}
+            {clusters.map((c) => {
+              const capsule = capsules[c.id]
+              return (
+                <div key={c.id} className="rounded-md border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">
+                        {c.title}
+                        {c.status ? (
+                          <span className="text-muted-foreground ml-2 rounded border px-1.5 py-0.5 text-[10px] font-normal">
+                            {c.status}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-muted-foreground text-xs">
+                        {c.id}
+                        {c.domain_id ? ` · ${c.domain_id}` : ""} ·{" "}
+                        {mt("governance.generation", {
+                          count: c.generation ?? 1,
+                        })}
+                        {c.stage_start
+                          ? ` · ${fmtDate(c.stage_start)}${c.stage_end ? ` → ${fmtDate(c.stage_end)}` : ""}`
+                          : ""}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {c.status === "candidate" && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => approveCluster(c.id)}
+                        >
+                          {mt("governance.approveCluster")}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => previewCapsule(c)}
+                      >
+                        {mt("governance.previewCapsule")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => loadSummaries(c.id)}
+                      >
+                        {mt("governance.viewSummary")}
+                      </Button>
+                      <Button size="sm" onClick={() => generate(c.id)}>
+                        {mt("governance.generateSummary")}
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => loadSummaries(c.id)}
-                    >
-                      {mt("governance.viewSummary")}
-                    </Button>
-                    <Button size="sm" onClick={() => generate(c.id)}>
-                      {mt("governance.generateSummary")}
-                    </Button>
-                  </div>
-                </div>
-                {(summaries[c.id] ?? []).length > 0 && (
-                  <div className="mt-2 flex flex-col gap-1">
-                    {(summaries[c.id] ?? []).map((s) => (
-                      <div key={s.id} className="text-xs">
-                        <span className="text-muted-foreground">
-                          v{s.version} · {s.status}
-                        </span>{" "}
-                        {s.summary}
+                  {(summaries[c.id] ?? []).length > 0 && (
+                    <div className="mt-2 flex flex-col gap-1">
+                      {(summaries[c.id] ?? []).map((s) => (
+                        <div key={s.id} className="text-xs">
+                          <span className="text-muted-foreground">
+                            v{s.version} · {s.status}
+                          </span>{" "}
+                          {s.summary}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {capsule && (
+                    <div className="bg-muted/30 mt-2 rounded-md border p-2 text-xs">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-medium">
+                        <span>
+                          {mt("governance.capsuleTitle", {
+                            title: capsule.title,
+                          })}
+                        </span>
+                        <span className="text-muted-foreground font-normal">
+                          {mt("governance.capsuleTokens", {
+                            tokens: capsule.total_tokens,
+                          })}
+                          {capsule.truncated
+                            ? ` · ${mt("governance.capsuleTruncated")}`
+                            : ""}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+                      {(capsule.items ?? []).length === 0 ? (
+                        <p className="text-muted-foreground">
+                          {mt("governance.capsuleEmpty")}
+                        </p>
+                      ) : (
+                        <ul className="flex flex-col gap-1">
+                          {(capsule.items ?? []).map((item) => (
+                            <li
+                              key={`${item.entry_id}-${item.ordinal}`}
+                              className="border-t pt-1 first:border-t-0 first:pt-0"
+                            >
+                              <span className="text-muted-foreground mr-1.5 font-mono">
+                                #{item.ordinal} [{item.layer}/{item.realm}] (
+                                {item.tokens}t)
+                              </span>
+                              <span>{item.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </section>

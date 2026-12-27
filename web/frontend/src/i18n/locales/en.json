@@ -1304,8 +1304,17 @@
           "mcp_saved_env": "Saved MCP server {{name}} env",
           "mcp_env": "MCP server {{name}} env",
           "exec_timeout": "Exec timeout",
-          "service_port": "Service port"
-        }
+          "service_port": "Service port",
+          "usage_budget_daily_limit": "Daily token limit",
+          "usage_budget_per_turn_limit": "Per-turn token limit",
+          "routing_threshold": "Routing threshold",
+          "routing_emotional_weight": "Emotional weight",
+          "routing_complex_intent_weight": "Complex intent weight"
+        },
+        "quiet_hours_format": "Quiet hours start and end must use HH:MM (00:00–23:59).",
+        "quiet_hours_same": "Quiet hours start and end cannot be identical.",
+        "routing_light_model_required": "Light model is required when smart model routing is enabled.",
+        "identity_duplicate": "Duplicate identity link ID: {{id}}"
       },
       "ops": {
         "title": "System operations",
@@ -1332,7 +1341,56 @@
         "rolling_back": "Rolling back...",
         "rollback_success": "Rollback applied. Restart to use the previous version.",
         "rollback_error": "Failed to roll back update."
-      }
+      },
+      "mcp_refresh_tools": "Refresh MCP tools",
+      "mcp_refreshing": "Refreshing...",
+      "mcp_refresh_success": "MCP tool refresh triggered.",
+      "mcp_refresh_error": "Failed to refresh MCP tools.",
+      "quiet_hours_enabled": "Heartbeat quiet hours",
+      "quiet_hours_enabled_hint": "Suppress proactive heartbeat reminders during the configured daily window.",
+      "quiet_hours_window": "Quiet window",
+      "quiet_hours_window_hint": "Use 24-hour HH:MM format and an optional IANA timezone (empty uses local time).",
+      "quiet_hours_start": "Start (HH:MM)",
+      "quiet_hours_end": "End (HH:MM)",
+      "quiet_hours_timezone": "Timezone (optional)",
+      "usage_budget_enabled": "Token usage budget breaker",
+      "usage_budget_enabled_hint": "Stop LLM turns when daily or per-turn token limits are exceeded.",
+      "usage_budget_daily_limit": "Daily token limit",
+      "usage_budget_daily_limit_hint": "Maximum total tokens per day (0 disables).",
+      "usage_budget_per_turn_limit": "Per-turn token limit",
+      "usage_budget_per_turn_limit_hint": "Maximum tokens per single turn (0 disables).",
+      "identity_links": "Cross-channel identity links",
+      "identity_links_hint": "Map multiple channel:user_id aliases to one canonical user identity.",
+      "identity_links_id_placeholder": "Canonical ID (e.g. alice)",
+      "identity_links_aliases_placeholder": "One alias per line, e.g.\ntelegram:123456\ndiscord:987654",
+      "identity_links_add": "Add identity group",
+      "routing_enabled": "Smart model routing",
+      "routing_enabled_hint": "Route low-complexity turns to a lighter model to save cost and latency.",
+      "routing_light_model": "Light model",
+      "routing_light_model_hint": "Model name from model_list used for simple turns.",
+      "routing_light_model_placeholder": "Select or type model_name",
+      "routing_threshold": "Complexity threshold",
+      "routing_threshold_hint": "Score in [0, 1]. Scores at or above threshold use the primary model.",
+      "routing_intent_enabled": "Intent routing weights",
+      "routing_intent_enabled_hint": "Boost routing score for emotional or complex-intent messages.",
+      "routing_emotional_weight": "Emotional weight",
+      "routing_emotional_weight_hint": "Additional weight in [0, 1] for emotional messages.",
+      "routing_complex_intent_weight": "Complex intent weight",
+      "routing_complex_intent_weight_hint": "Additional weight in [0, 1] for multi-step or complex requests.",
+      "context_manager": "Context manager",
+      "context_manager_hint": "Choose between legacy window compaction and Seahorse context management.",
+      "seahorse_db_path": "Seahorse DB path",
+      "seahorse_db_path_hint": "Optional custom SQLite path (defaults to sessions/seahorse.db).",
+      "seahorse_per_agent_db": "Per-agent database",
+      "seahorse_per_agent_db_hint": "Use a separate Seahorse database for each agent.",
+      "seahorse_summary_model": "Summary model",
+      "seahorse_summary_model_hint": "Optional model override for Seahorse compaction summaries.",
+      "seahorse_summary_prompt": "Summary prompt template",
+      "seahorse_summary_prompt_hint": "Optional custom prompt template for compaction summaries.",
+      "seahorse_ignore_patterns": "Ignore session patterns",
+      "seahorse_ignore_patterns_hint": "One glob pattern per line for sessions excluded from Seahorse.",
+      "seahorse_stateless_patterns": "Stateless session patterns",
+      "seahorse_stateless_patterns_hint": "One glob pattern per line for sessions handled without persistence."
     },
     "logs": {
       "log_level_error": "Failed to update log level.",
@@ -1356,7 +1414,16 @@
       "usage_by_model": "By model",
       "usage_by_purpose": "By purpose",
       "usage_empty": "No usage data yet.",
-      "usage_error": "Failed to load token usage."
+      "usage_error": "Failed to load token usage.",
+      "events_title": "Runtime events (SSE)",
+      "events_live": "Live",
+      "events_connecting": "Connecting",
+      "events_error": "Error",
+      "events_idle": "Idle",
+      "events_start": "Subscribe",
+      "events_stop": "Disconnect",
+      "events_filter_placeholder": "Filter kind or keyword...",
+      "events_empty": "Waiting for runtime events..."
     },
     "instructions": {
       "title": "System prompt",
@@ -1422,7 +1489,8 @@
       "review": "Review",
       "relationship": "Relationship & persona",
       "governance": "Governance",
-      "settings": "Settings"
+      "settings": "Settings",
+      "timeline": "Timeline"
     },
     "tabDescriptions": {
       "overview": "Current memory counts, health, and recent activity at a glance.",
@@ -1431,7 +1499,8 @@
       "review": "Approve or reject uncertain memories before they enter prompts.",
       "relationship": "Inspect relationship state, persona versions, and companion state for this domain.",
       "governance": "Cleanup jobs, ledger receipts, recovery readiness, and retention controls.",
-      "settings": "Configure extraction, domains, semantic retrieval, and companion state. Save first; restart here when the gateway asks for it."
+      "settings": "Configure extraction, domains, semantic retrieval, and companion state. Save first; restart here when the gateway asks for it.",
+      "timeline": "Browse shared experiences, milestones, and topic clusters across time."
     },
     "database": {
       "title": "Database maintenance",
@@ -1518,7 +1587,8 @@
         "familiar": "Familiar",
         "close": "Close",
         "dependentRisk": "Protective mode"
-      }
+      },
+      "activeDomain": "Relationship domain"
     },
     "governance": {
       "recoveryTitle": "Recovery gate",
@@ -1574,7 +1644,27 @@
       "noReplay": "No replayable intents: {{summary}}",
       "replayConfirm": "{{summary}}\n\nBlocked intents are not executed and require a new preview to create successor maintenance actions. Execute the replayable portion?",
       "replayDone": "Ledger replay complete: removed {{removed}} resurrected rows, blocked {{blocked}}, unapproved {{unapproved}}, unsupported {{unsupported}}",
-      "summaryGenerated": "Summary generated and evidence linked"
+      "summaryGenerated": "Summary generated and evidence linked",
+      "ledgerKeys": "Keys",
+      "originRetractionsSummary": "Origin retractions: {{total}} total ({{pending}} pending)",
+      "showRetractions": "Show details",
+      "hideRetractions": "Hide details",
+      "rotateKey": "Rotate ledger key",
+      "rotatingKey": "Rotating...",
+      "rotateKeyConfirm": "Generate a new active HMAC key for forget-ledger.db? Historical keys are kept so past tombstones and backups remain verifiable.",
+      "rotateKeyDone": "Ledger key rotated from {{oldKey}} to {{newKey}}.",
+      "suggestDomain": "Domain",
+      "suggestMinMembers": "Min members",
+      "suggestClusters": "Suggest clusters",
+      "suggesting": "Suggesting...",
+      "suggestDone": "Cluster suggestion finished ({{count}} candidate(s)).",
+      "approveCluster": "Approve cluster",
+      "clusterApproved": "Cluster {{id}} approved.",
+      "previewCapsule": "Preview capsule",
+      "capsuleTitle": "Capsule: {{title}}",
+      "capsuleTokens": "{{tokens}} tokens",
+      "capsuleTruncated": "truncated",
+      "capsuleEmpty": "No visible items in this capsule."
     },
     "entries": {
       "searchPlaceholder": "Search content",
@@ -1582,7 +1672,18 @@
       "allLayers": "All types",
       "allStatuses": "All statuses",
       "noMatches": "No matching memories",
-      "uncategorized": "Uncategorized"
+      "uncategorized": "Uncategorized",
+      "temporalTitle": "Event time",
+      "eventAt": "Event timestamp",
+      "eventStart": "Event start",
+      "eventEnd": "Event end",
+      "eventPrecision": "Precision",
+      "eventTimezone": "Timezone",
+      "inspectTitle": "Details & dependencies",
+      "usedIn": "Used in (used_in)",
+      "noUsedIn": "No recorded downstream uses.",
+      "clusters": "Clusters",
+      "sources": "Sources"
     },
     "migration": {
       "title": "One-click database migration (v3 → v4)",
@@ -1766,7 +1867,23 @@
       "opsTitle": "Recent operations",
       "opsShow": "Show",
       "opsHide": "Hide",
-      "opsEmpty": "No operation logs yet."
+      "opsEmpty": "No operation logs yet.",
+      "proactiveAnniversaryAdvanceDays": "Anniversary advance days",
+      "proactiveAnniversaryAdvanceDaysHint": "Days before a birthday or anniversary to trigger proactive reminders (0–30, 0 disables).",
+      "exportFilterQuery": "Keyword (optional)",
+      "exportFilterScope": "Scope (optional)"
+    },
+    "timeline": {
+      "domain": "Domain",
+      "allDomains": "All domains",
+      "realm": "Realm",
+      "audience": "Audience",
+      "allAudiences": "All audiences",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "limit": "Limit",
+      "empty": "No timeline items match the current filters.",
+      "evidenceCount": "Evidence: {{count}}"
     }
   },
   "cron": {

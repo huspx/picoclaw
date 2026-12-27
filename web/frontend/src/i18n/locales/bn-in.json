@@ -1206,8 +1206,17 @@
           "mcp_saved_env": "সংরক্ষিত MCP সার্ভার {{name}} এনভ",
           "mcp_env": "MCP সার্ভার {{name}} এনভ",
           "exec_timeout": "এক্সিকিউশন টাইমআউট",
-          "service_port": "পরিষেবা পোর্ট"
-        }
+          "service_port": "পরিষেবা পোর্ট",
+          "usage_budget_daily_limit": "দৈনিক টোকেন সীমা",
+          "usage_budget_per_turn_limit": "প্রতি-টার্ন টোকেন সীমা",
+          "routing_threshold": "রাউটিং সীমা",
+          "routing_emotional_weight": "আবেগী ওজন",
+          "routing_complex_intent_weight": "জটিল ইন্টেন্ট ওজন"
+        },
+        "quiet_hours_format": "শুরু ও শেষ HH:MM (00:00–23:59) হতে হবে।",
+        "quiet_hours_same": "শুরু ও শেষ একই হতে পারবে না।",
+        "routing_light_model_required": "রাউটিং চালু থাকলে হালকা মডেল প্রয়োজন।",
+        "identity_duplicate": "ডুপ্লিকেট আইডেন্টিটি ID: {{id}}"
       },
       "ops": {
         "title": "সিস্টেম পরিচালনা",
@@ -1234,7 +1243,56 @@
         "rolling_back": "রোলব্যাক হচ্ছে...",
         "rollback_success": "রোলব্যাক প্রয়োগ হয়েছে। পূর্ববর্তী সংস্করণ ব্যবহার করতে রিস্টার্ট করুন।",
         "rollback_error": "আপডেট রোলব্যাক করতে ব্যর্থ।"
-      }
+      },
+      "mcp_refresh_tools": "MCP টুল রিফ্রেশ করুন",
+      "mcp_refreshing": "রিফ্রেশ হচ্ছে...",
+      "mcp_refresh_success": "MCP টুল রিফ্রেশ শুরু হয়েছে।",
+      "mcp_refresh_error": "MCP টুল রিফ্রেশ ব্যর্থ।",
+      "quiet_hours_enabled": "হার্টবিট নীরব সময়",
+      "quiet_hours_enabled_hint": "নির্ধারিত সময়ে প্রোঅ্যাক্টিভ হার্টবিট রিমাইন্ডার বন্ধ রাখুন।",
+      "quiet_hours_window": "নীরব উইন্ডো",
+      "quiet_hours_window_hint": "24 ঘণ্টার HH:MM ফরম্যাট ও ঐচ্ছিক IANA টাইমজোন ব্যবহার করুন।",
+      "quiet_hours_start": "শুরু (HH:MM)",
+      "quiet_hours_end": "শেষ (HH:MM)",
+      "quiet_hours_timezone": "টাইমজোন (ঐচ্ছিক)",
+      "usage_budget_enabled": "টোকেন বাজেট ব্রেকার",
+      "usage_budget_enabled_hint": "দৈনিক বা প্রতি-টার্ন সীমা ছাড়ালে LLM টার্ন থামান।",
+      "usage_budget_daily_limit": "দৈনিক টোকেন সীমা",
+      "usage_budget_daily_limit_hint": "প্রতিদিন সর্বোচ্চ টোকেন (0 মানে সীমাহীন)।",
+      "usage_budget_per_turn_limit": "প্রতি-টার্ন টোকেন সীমা",
+      "usage_budget_per_turn_limit_hint": "একক টার্নে সর্বোচ্চ টোকেন (0 মানে সীমাহীন)।",
+      "identity_links": "ক্রস-চ্যানেল আইডেন্টিটি লিংক",
+      "identity_links_hint": "একাধিক channel:user_id উপনাম একটি মূল আইডিতে ম্যাপ করুন।",
+      "identity_links_id_placeholder": "মূল ID (যেমন alice)",
+      "identity_links_aliases_placeholder": "প্রতি লাইনে একটি উপনাম, যেমন:\ntelegram:123456\ndiscord:987654",
+      "identity_links_add": "আইডেন্টিটি গ্রুপ যোগ করুন",
+      "routing_enabled": "স্মার্ট মডেল রাউটিং",
+      "routing_enabled_hint": "সহজ টার্নগুলো হালকা মডেলে পাঠান।",
+      "routing_light_model": "হালকা মডেল",
+      "routing_light_model_hint": "সহজ কাজের জন্য model_list থেকে মডেলের নাম।",
+      "routing_light_model_placeholder": "model_name নির্বাচন বা টাইপ করুন",
+      "routing_threshold": "জটিলতা সীমা",
+      "routing_threshold_hint": "[0, 1] মান। এর সমান বা বেশি হলে মূল মডেল ব্যবহৃত হবে।",
+      "routing_intent_enabled": "ইন্টেন্ট রাউটিং ওজন",
+      "routing_intent_enabled_hint": "আবেগী বা জটিল বার্তার স্কোর বাড়ান।",
+      "routing_emotional_weight": "আবেগী ওজন",
+      "routing_emotional_weight_hint": "[0, 1] অতিরিক্ত ওজন।",
+      "routing_complex_intent_weight": "জটিল ইন্টেন্ট ওজন",
+      "routing_complex_intent_weight_hint": "[0, 1] জটিল অনুরোধের অতিরিক্ত ওজন।",
+      "context_manager": "কনটেক্সট ম্যানেজার",
+      "context_manager_hint": "legacy বা Seahorse নির্বাচন করুন।",
+      "seahorse_db_path": "Seahorse DB পাথ",
+      "seahorse_db_path_hint": "ঐচ্ছিক কাস্টম SQLite পাথ।",
+      "seahorse_per_agent_db": "প্রতি এজেন্টে আলাদা DB",
+      "seahorse_per_agent_db_hint": "প্রতিটি এজেন্টের জন্য আলাদা Seahorse DB।",
+      "seahorse_summary_model": "সারাংশ মডেল",
+      "seahorse_summary_model_hint": "Seahorse সারাংশের জন্য ঐচ্ছিক মডেল।",
+      "seahorse_summary_prompt": "সারাংশ প্রম্পট টেমপ্লেট",
+      "seahorse_summary_prompt_hint": "ঐচ্ছিক কাস্টম প্রম্পট টেমপ্লেট।",
+      "seahorse_ignore_patterns": "উপেক্ষিত সেশন প্যাটার্ন",
+      "seahorse_ignore_patterns_hint": "প্রতি লাইনে একটি glob প্যাটার্ন।",
+      "seahorse_stateless_patterns": "স্টেটলেস সেশন প্যাটার্ন",
+      "seahorse_stateless_patterns_hint": "প্রতি লাইনে একটি glob প্যাটার্ন।"
     },
     "logs": {
       "log_level_error": "লগ লেভেল আপডেট করতে ব্যর্থ।",
@@ -1258,7 +1316,16 @@
       "usage_by_model": "মডেল অনুযায়ী",
       "usage_by_purpose": "উদ্দেশ্য অনুযায়ী",
       "usage_empty": "এখনও কোনো ব্যবহারের তথ্য নেই।",
-      "usage_error": "টোকেন ব্যবহার লোড করতে ব্যর্থ।"
+      "usage_error": "টোকেন ব্যবহার লোড করতে ব্যর্থ।",
+      "events_title": "রানটাইম ইভেন্ট (SSE)",
+      "events_live": "লাইভ",
+      "events_connecting": "সংযুক্ত হচ্ছে",
+      "events_error": "ত্রুটি",
+      "events_idle": "নিষ্ক্রিয়",
+      "events_start": "সাবস্ক্রাইব",
+      "events_stop": "বিচ্ছিন্ন করুন",
+      "events_filter_placeholder": "ধরন বা কীওয়ার্ড ফিল্টার...",
+      "events_empty": "ইভেন্টের অপেক্ষায়..."
     },
     "instructions": {
       "active": "সক্রিয় প্রিসেট",
@@ -1324,7 +1391,8 @@
       "review": "পর্যালোচনা",
       "relationship": "সম্পর্ক ও পার্সোনা",
       "governance": "পরিচালনা",
-      "settings": "সেটিংস"
+      "settings": "সেটিংস",
+      "timeline": "টাইমলাইন"
     },
     "tabDescriptions": {
       "overview": "স্মৃতির সংখ্যা, স্বাস্থ্য ও সাম্প্রতিক কার্যকলাপ এক নজরে।",
@@ -1333,7 +1401,8 @@
       "review": "অনিশ্চিত স্মৃতি প্রম্পটে যাওয়ার আগে অনুমোদন বা প্রত্যাখ্যান করুন।",
       "relationship": "এই ডোমেইনের সম্পর্কের অবস্থা, পার্সোনা সংস্করণ ও সঙ্গী অবস্থা দেখুন।",
       "governance": "ক্লিনআপ কাজ, লেজার রসিদ, পুনরুদ্ধার প্রস্তুতি ও সংরক্ষণ নীতি।",
-      "settings": "এক্সট্রাকশন, ডোমেইন, সেম্যান্টিক অনুসন্ধান ও সঙ্গী অবস্থা কনফিগার করুন। আগে সংরক্ষণ করুন; gateway চাইলে রিস্টার্ট করুন।"
+      "settings": "এক্সট্রাকশন, ডোমেইন, সেম্যান্টিক অনুসন্ধান ও সঙ্গী অবস্থা কনফিগার করুন। আগে সংরক্ষণ করুন; gateway চাইলে রিস্টার্ট করুন।",
+      "timeline": "সময়ের সাথে ভাগ করা অভিজ্ঞতা, মাইলফলক ও থিম ক্লাস্টার দেখুন।"
     },
     "database": {
       "title": "ডাটাবেস রক্ষণাবেক্ষণ",
@@ -1420,7 +1489,8 @@
         "familiar": "পরিচিত",
         "close": "ঘনিষ্ঠ",
         "dependentRisk": "সুরক্ষা মোড"
-      }
+      },
+      "activeDomain": "সম্পর্কের ডোমেইন"
     },
     "governance": {
       "recoveryTitle": "রিকভারি গেট",
@@ -1476,7 +1546,27 @@
       "noReplay": "রিপ্লে করার মতো ইনটেন্ট নেই: {{summary}}",
       "replayConfirm": "{{summary}}\n\nblocked ইনটেন্ট সম্পাদিত হয় না এবং উত্তরসূরি রক্ষণাবেক্ষণ اقدامের জন্য নতুন প্রিভিউ দরকার। রিপ্লে যোগ্য অংশ সম্পাদন করবেন?",
       "replayDone": "লেজার রিপ্লে সম্পন্ন: {{removed}}টি পুনরুজ্জীবিত সারি সরানো হয়েছে, blocked {{blocked}}, অননুমোদিত {{unapproved}}, অসমর্থিত {{unsupported}}",
-      "summaryGenerated": "সারাংশ তৈরি হয়েছে এবং প্রমাণ যুক্ত হয়েছে"
+      "summaryGenerated": "সারাংশ তৈরি হয়েছে এবং প্রমাণ যুক্ত হয়েছে",
+      "ledgerKeys": "কী তালিকা",
+      "originRetractionsSummary": "উৎস প্রত্যাহার: মোট {{total}} ({{pending}} মুলতুবি)",
+      "showRetractions": "বিবরণ দেখান",
+      "hideRetractions": "বিবরণ লুকান",
+      "rotateKey": "লেজার কী রোটেট করুন",
+      "rotatingKey": "রোটেট হচ্ছে...",
+      "rotateKeyConfirm": "forget-ledger.db-এর জন্য নতুন সক্রিয় HMAC কী তৈরি করবেন? পুরোনো কীগুলো যাচাইয়ের জন্য সংরক্ষিত থাকবে।",
+      "rotateKeyDone": "লেজার কী {{oldKey}} থেকে {{newKey}}-এ রোটেট হয়েছে।",
+      "suggestDomain": "ডোমেইন",
+      "suggestMinMembers": "ন্যূনতম সদস্য",
+      "suggestClusters": "ক্লাস্টার প্রস্তাব করুন",
+      "suggesting": "প্রস্তাব তৈরি হচ্ছে...",
+      "suggestDone": "ক্লাস্টার প্রস্তাব সম্পন্ন ({{count}} টি)।",
+      "approveCluster": "ক্লাস্টার অনুমোদন করুন",
+      "clusterApproved": "ক্লাস্টার {{id}} অনুমোদিত।",
+      "previewCapsule": "ক্যাপসুল দেখুন",
+      "capsuleTitle": "ক্যাপসুল: {{title}}",
+      "capsuleTokens": "{{tokens}} টোকেন",
+      "capsuleTruncated": "সংক্ষিপ্ত",
+      "capsuleEmpty": "এই ক্যাপসুলে কোনো দৃশ্যমান আইটেম নেই।"
     },
     "entries": {
       "searchPlaceholder": "বিষয়বস্তু অনুসন্ধান",
@@ -1484,7 +1574,18 @@
       "allLayers": "সব ধরন",
       "allStatuses": "সব অবস্থা",
       "noMatches": "মিলে যাওয়া স্মৃতি নেই",
-      "uncategorized": "অশ্রেণিবদ্ধ"
+      "uncategorized": "অশ্রেণিবদ্ধ",
+      "temporalTitle": "ঘটনার সময়",
+      "eventAt": "ঘটনার সময়",
+      "eventStart": "শুরু",
+      "eventEnd": "শেষ",
+      "eventPrecision": "নির্ভুলতা",
+      "eventTimezone": "টাইমজোন",
+      "inspectTitle": "বিবরণ ও নির্ভরতা",
+      "usedIn": "ব্যবহৃত হয়েছে (used_in)",
+      "noUsedIn": "কোনো পরবর্তী ব্যবহার নেই।",
+      "clusters": "ক্লাস্টার",
+      "sources": "উৎস"
     },
     "migration": {
       "title": "এক ক্লিকে ডাটাবেস মাইগ্রেশন (v3 → v4)",
@@ -1668,7 +1769,23 @@
       "opsTitle": "সাম্প্রতিক কার্যক্রম",
       "opsShow": "দেখান",
       "opsHide": "লুকান",
-      "opsEmpty": "এখনও কোনো কার্যক্রমের লগ নেই।"
+      "opsEmpty": "এখনও কোনো কার্যক্রমের লগ নেই।",
+      "proactiveAnniversaryAdvanceDays": "বার্ষিকীর অগ্রিম দিন",
+      "proactiveAnniversaryAdvanceDaysHint": "জন্মদিন বা বার্ষিকীর কত দিন আগে রিমাইন্ডার পাঠানো হবে (0–30, 0 বন্ধ)।",
+      "exportFilterQuery": "কীওয়ার্ড (ঐচ্ছিক)",
+      "exportFilterScope": "স্কোপ (ঐচ্ছিক)"
+    },
+    "timeline": {
+      "domain": "ডোমেইন",
+      "allDomains": "সব ডোমেইন",
+      "realm": "বাস্তবতা",
+      "audience": "দর্শক",
+      "allAudiences": "সব দর্শক",
+      "startDate": "শুরুর তারিখ",
+      "endDate": "শেষ তারিখ",
+      "limit": "সীমা",
+      "empty": "বর্তমান ফিল্টারে কোনো টাইমলাইন আইটেম নেই।",
+      "evidenceCount": "প্রমাণ: {{count}}"
     }
   },
   "voice": {

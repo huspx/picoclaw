@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea"
 
 interface AgentDefaultsSectionProps {
   form: CoreConfigForm
+  modelNames?: string[]
   onFieldChange: UpdateCoreField
   onTurnProfileFieldChange: <K extends keyof TurnProfileForm>(
     key: K,
@@ -31,6 +32,7 @@ interface AgentDefaultsSectionProps {
 
 export function AgentDefaultsSection({
   form,
+  modelNames = [],
   onFieldChange,
   onTurnProfileFieldChange,
 }: AgentDefaultsSectionProps) {
@@ -380,6 +382,224 @@ export function AgentDefaultsSection({
           </div>
         </div>
       </Field>
+
+      <SwitchCardField
+        label={t("pages.config.routing_enabled")}
+        hint={t("pages.config.routing_enabled_hint")}
+        layout="setting-row"
+        checked={form.routingEnabled}
+        onCheckedChange={(checked) => onFieldChange("routingEnabled", checked)}
+      />
+
+      {form.routingEnabled && (
+        <>
+          <Field
+            label={t("pages.config.routing_light_model")}
+            hint={t("pages.config.routing_light_model_hint")}
+            layout="setting-row"
+          >
+            <Input
+              list="routing-light-model-options"
+              value={form.routingLightModel}
+              placeholder={t("pages.config.routing_light_model_placeholder")}
+              onChange={(e) =>
+                onFieldChange("routingLightModel", e.target.value)
+              }
+            />
+            {modelNames.length > 0 && (
+              <datalist id="routing-light-model-options">
+                {modelNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            )}
+          </Field>
+
+          <Field
+            label={t("pages.config.routing_threshold")}
+            hint={t("pages.config.routing_threshold_hint")}
+            layout="setting-row"
+          >
+            <Input
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              value={form.routingThreshold}
+              onChange={(e) =>
+                onFieldChange("routingThreshold", e.target.value)
+              }
+            />
+          </Field>
+
+          <SwitchCardField
+            label={t("pages.config.routing_intent_enabled")}
+            hint={t("pages.config.routing_intent_enabled_hint")}
+            layout="setting-row"
+            checked={form.routingIntentEnabled}
+            onCheckedChange={(checked) =>
+              onFieldChange("routingIntentEnabled", checked)
+            }
+          />
+
+          {form.routingIntentEnabled && (
+            <>
+              <Field
+                label={t("pages.config.routing_emotional_weight")}
+                hint={t("pages.config.routing_emotional_weight_hint")}
+                layout="setting-row"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={form.routingEmotionalWeight}
+                  onChange={(e) =>
+                    onFieldChange("routingEmotionalWeight", e.target.value)
+                  }
+                />
+              </Field>
+
+              <Field
+                label={t("pages.config.routing_complex_intent_weight")}
+                hint={t("pages.config.routing_complex_intent_weight_hint")}
+                layout="setting-row"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={form.routingComplexIntentWeight}
+                  onChange={(e) =>
+                    onFieldChange("routingComplexIntentWeight", e.target.value)
+                  }
+                />
+              </Field>
+            </>
+          )}
+        </>
+      )}
+
+      <Field
+        label={t("pages.config.context_manager")}
+        hint={t("pages.config.context_manager_hint")}
+        layout="setting-row"
+      >
+        <Select
+          value={form.contextManager || "legacy"}
+          onValueChange={(value) =>
+            onFieldChange("contextManager", value === "legacy" ? "" : value)
+          }
+        >
+          <SelectTrigger className="h-9">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="legacy">legacy</SelectItem>
+            <SelectItem value="seahorse">seahorse</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+
+      {form.contextManager === "seahorse" && (
+        <>
+          <Field
+            label={t("pages.config.seahorse_db_path")}
+            hint={t("pages.config.seahorse_db_path_hint")}
+            layout="setting-row"
+          >
+            <Input
+              value={form.seahorseDBPath}
+              placeholder="sessions/seahorse.db"
+              onChange={(e) => onFieldChange("seahorseDBPath", e.target.value)}
+            />
+          </Field>
+
+          <SwitchCardField
+            label={t("pages.config.seahorse_per_agent_db")}
+            hint={t("pages.config.seahorse_per_agent_db_hint")}
+            layout="setting-row"
+            checked={form.seahorsePerAgentDB}
+            onCheckedChange={(checked) =>
+              onFieldChange("seahorsePerAgentDB", checked)
+            }
+          />
+
+          <Field
+            label={t("pages.config.seahorse_summary_model")}
+            hint={t("pages.config.seahorse_summary_model_hint")}
+            layout="setting-row"
+          >
+            <Input
+              list="seahorse-summary-model-options"
+              value={form.seahorseSummaryModel}
+              onChange={(e) =>
+                onFieldChange("seahorseSummaryModel", e.target.value)
+              }
+            />
+            {modelNames.length > 0 && (
+              <datalist id="seahorse-summary-model-options">
+                {modelNames.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            )}
+          </Field>
+
+          <Field
+            label={t("pages.config.seahorse_summary_prompt")}
+            hint={t("pages.config.seahorse_summary_prompt_hint")}
+            layout="setting-row"
+            controlClassName="md:max-w-2xl"
+          >
+            <Textarea
+              value={form.seahorseSummaryPromptTemplate}
+              className="min-h-20 font-mono text-xs"
+              onChange={(e) =>
+                onFieldChange("seahorseSummaryPromptTemplate", e.target.value)
+              }
+            />
+          </Field>
+
+          <Field
+            label={t("pages.config.seahorse_ignore_patterns")}
+            hint={t("pages.config.seahorse_ignore_patterns_hint")}
+            layout="setting-row"
+            controlClassName="md:max-w-2xl"
+          >
+            <Textarea
+              value={form.seahorseIgnoreSessionPatternsText}
+              className="min-h-16 font-mono text-xs"
+              onChange={(e) =>
+                onFieldChange(
+                  "seahorseIgnoreSessionPatternsText",
+                  e.target.value,
+                )
+              }
+            />
+          </Field>
+
+          <Field
+            label={t("pages.config.seahorse_stateless_patterns")}
+            hint={t("pages.config.seahorse_stateless_patterns_hint")}
+            layout="setting-row"
+            controlClassName="md:max-w-2xl"
+          >
+            <Textarea
+              value={form.seahorseStatelessSessionPatternsText}
+              className="min-h-16 font-mono text-xs"
+              onChange={(e) =>
+                onFieldChange(
+                  "seahorseStatelessSessionPatternsText",
+                  e.target.value,
+                )
+              }
+            />
+          </Field>
+        </>
+      )}
     </ConfigSectionCard>
   )
 }

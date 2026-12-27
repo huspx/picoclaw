@@ -51,6 +51,12 @@ export async function getTools(): Promise<ToolsResponse> {
   return requestJson<ToolsResponse>("/api/tools")
 }
 
+export async function refreshMCPTools(): Promise<ToolActionResponse> {
+  return requestJson<ToolActionResponse>("/api/tools/mcp/refresh", {
+    method: "POST",
+  })
+}
+
 export async function setToolEnabled(
   name: string,
   enabled: boolean,

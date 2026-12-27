@@ -64,6 +64,7 @@ export function RelationshipTab({
   const [personaAudience, setPersonaAudience] = useState("private")
   const [personaScope, setPersonaScope] = useState("user")
   const [personaDomain, setPersonaDomain] = useState("")
+  const [selectedDomain, setSelectedDomain] = useState("")
   const [domains, setDomains] = useState<MemoryDomain[]>([])
   const [stage, setStage] = useState<RelationshipStageValue | null>(null)
   const [candidate, setCandidate] = useState<RelationshipStageCandidate | null>(
@@ -80,7 +81,7 @@ export function RelationshipTab({
     abortRef.current = controller
     const seq = ++requestSeqRef.current
     memoryApi
-      .relationship(controller.signal)
+      .relationship(controller.signal, selectedDomain || undefined)
       .then((r) => {
         if (controller.signal.aborted || seq !== requestSeqRef.current) return
         const next = r.values || []
@@ -154,7 +155,7 @@ export function RelationshipTab({
         }
         onError((e as Error).message)
       })
-  }, [onError])
+  }, [onError, selectedDomain])
 
   useEffect(() => {
     load()
@@ -175,6 +176,25 @@ export function RelationshipTab({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm lg:col-span-2">
+        <label className="flex items-center gap-2">
+          <span className="text-muted-foreground text-xs">
+            {mt("relationship.activeDomain")}
+          </span>
+          <select
+            className="border-input bg-background h-8 rounded-md border px-2.5 text-sm"
+            value={selectedDomain}
+            onChange={(e) => setSelectedDomain(e.target.value)}
+          >
+            <option value="">{mt("relationship.personaDomainDefault")}</option>
+            {domains.map((d) => (
+              <option key={d.domain_id} value={d.domain_id}>
+                {d.domain_id}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="flex flex-col gap-3 rounded-lg border p-4 lg:col-span-2">
         <h2 className="text-sm font-semibold">
           {mt("relationship.stageTitle")}
@@ -200,14 +220,24 @@ export function RelationshipTab({
             <div className="mt-2 flex gap-2">
               <Button
                 onClick={() =>
-                  updateStage(memoryApi.confirmStage(candidate.evaluated_at))
+                  updateStage(
+                    memoryApi.confirmStage(
+                      candidate.evaluated_at,
+                      selectedDomain || undefined,
+                    ),
+                  )
                 }
               >
                 {mt("relationship.stageConfirm")}
               </Button>
               <Button
                 onClick={() =>
-                  updateStage(memoryApi.rejectStage(candidate.evaluated_at))
+                  updateStage(
+                    memoryApi.rejectStage(
+                      candidate.evaluated_at,
+                      selectedDomain || undefined,
+                    ),
+                  )
                 }
               >
                 {mt("relationship.stageReject")}
@@ -216,12 +246,20 @@ export function RelationshipTab({
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => updateStage(memoryApi.evaluateStage())}>
+          <Button
+            onClick={() =>
+              updateStage(memoryApi.evaluateStage(selectedDomain || undefined))
+            }
+          >
             {mt("relationship.stageEvaluate")}
           </Button>
           {stage?.stage === "dependent_risk" && (
             <Button
-              onClick={() => updateStage(memoryApi.exitGuard("familiar"))}
+              onClick={() =>
+                updateStage(
+                  memoryApi.exitGuard("familiar", selectedDomain || undefined),
+                )
+              }
             >
               {mt("relationship.exitGuard")}
             </Button>
@@ -229,7 +267,12 @@ export function RelationshipTab({
           {mood && (
             <Button
               onClick={() =>
-                updateStage(memoryApi.deleteRelationshipKey("ai_mood"))
+                updateStage(
+                  memoryApi.deleteRelationshipKey(
+                    "ai_mood",
+                    selectedDomain || undefined,
+                  ),
+                )
               }
             >
               {mt("relationship.clearMood")}
@@ -284,7 +327,7 @@ export function RelationshipTab({
           <Button
             onClick={() =>
               memoryApi
-                .setRelationship(key, value)
+                .setRelationship(key, value, 0.9, selectedDomain || undefined)
                 .then(() => {
                   setValue("")
                   onNotice(mt("relationship.updated"))

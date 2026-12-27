@@ -33,6 +33,74 @@ export interface MemoryEntry {
   evidence_status?: string
   freshness?: string
   relationship_keys?: string[]
+  event_at?: number
+  event_start?: number
+  event_end?: number
+  event_time_precision?: string
+  event_timezone?: string
+  event_time_source?: string
+}
+
+export interface MemoryOriginRetraction {
+  seq: number
+  ledger_uuid: string
+  event_id: string
+  domain_id?: string
+  locator_digest?: string
+  key_id?: string
+  status: string
+  created_at: number
+  updated_at?: number
+}
+
+export interface MemoryInspectResult {
+  entry: MemoryEntry
+  sources?: MemoryEntry["sources"]
+  supersedes?: Array<{
+    id: string
+    source_id: string
+    target_id: string
+    relation_type: string
+    confidence: number
+    source_type: string
+    created_at: number
+  }>
+  relations?: Array<{
+    id: string
+    source_id: string
+    target_id: string
+    relation_type: string
+    confidence: number
+    source_type: string
+    created_at: number
+  }>
+  operations?: Array<{
+    id?: number
+    operation: string
+    target_entry_id?: string
+    replacement_entry_id?: string
+    reason?: string
+    created_at: number
+  }>
+  clusters?: string[]
+  used_in?: string[]
+}
+
+export interface MemoryCapsuleItem {
+  entry_id: string
+  ordinal: number
+  layer: string
+  realm: string
+  text: string
+  tokens: number
+}
+
+export interface MemoryCapsuleResult {
+  id: string
+  title: string
+  items: MemoryCapsuleItem[]
+  total_tokens: number
+  truncated: boolean
 }
 
 export interface MemoryForgetPreview {
@@ -53,7 +121,11 @@ export interface MemoryLedgerHealth {
   path?: string
   ledger_uuid?: string
   key_id?: string
+  key_ids?: string[]
   pending?: number
+  origin_retractions_total?: number
+  origin_retractions_pending?: number
+  origin_retractions?: MemoryOriginRetraction[]
   reason?: string
 }
 
@@ -193,6 +265,7 @@ export interface MemoryCluster {
   status: string
   created_at: number
   updated_at: number
+  domain_id?: string
   generation?: number
   stage_start?: number
   stage_end?: number
@@ -409,6 +482,7 @@ export interface MemorySettings {
   proactive_daily_limit?: number
   proactive_topic_cooldown_days?: number
   proactive_silence_hours?: number
+  proactive_anniversary_advance_days?: number
   embedding_model?: string
   semantic_min_similarity?: number
   retrieval_min_score?: number
@@ -550,16 +624,31 @@ export const memoryApi = {
         body: JSON.stringify({ action, target_id: targetId }),
       },
     ),
-  relationship: (signal?: AbortSignal) =>
-    request<{ values: RelationshipValue[] }>("/api/memory/relationship", {
-      signal,
-    }),
-  setRelationship: (key: string, value: string, confidence = 0.9) =>
+  relationship: (signal?: AbortSignal, domainId?: string) => {
+    const q = new URLSearchParams()
+    if (domainId) q.set("domain_id", domainId)
+    const qs = q.toString()
+    return request<{ values: RelationshipValue[] }>(
+      `/api/memory/relationship${qs ? `?${qs}` : ""}`,
+      { signal },
+    )
+  },
+  setRelationship: (
+    key: string,
+    value: string,
+    confidence = 0.9,
+    domainId?: string,
+  ) =>
     request<{ status: string }>("/api/memory/relationship", {
       method: "PUT",
-      body: JSON.stringify({ key, value, confidence }),
+      body: JSON.stringify({
+        key,
+        value,
+        confidence,
+        domain_id: domainId || undefined,
+      }),
     }),
-  confirmStage: (expectedEvaluatedAt: number) =>
+  confirmStage: (expectedEvaluatedAt: number, domainId?: string) =>
     request<{ stage: RelationshipStageValue }>(
       "/api/memory/relationship/stage",
       {
@@ -567,10 +656,11 @@ export const memoryApi = {
         body: JSON.stringify({
           action: "confirm",
           expected_evaluated_at: expectedEvaluatedAt,
+          domain_id: domainId || undefined,
         }),
       },
     ),
-  rejectStage: (expectedEvaluatedAt: number) =>
+  rejectStage: (expectedEvaluatedAt: number, domainId?: string) =>
     request<{ stage: RelationshipStageValue }>(
       "/api/memory/relationship/stage",
       {
@@ -578,10 +668,11 @@ export const memoryApi = {
         body: JSON.stringify({
           action: "reject",
           expected_evaluated_at: expectedEvaluatedAt,
+          domain_id: domainId || undefined,
         }),
       },
     ),
-  exitGuard: (targetStage: string) =>
+  exitGuard: (targetStage: string, domainId?: string) =>
     request<{ stage: RelationshipStageValue }>(
       "/api/memory/relationship/stage",
       {
@@ -589,21 +680,25 @@ export const memoryApi = {
         body: JSON.stringify({
           action: "exit_guard",
           target_stage: targetStage,
+          domain_id: domainId || undefined,
         }),
       },
     ),
-  evaluateStage: () =>
+  evaluateStage: (domainId?: string) =>
     request<{ candidate: RelationshipStageCandidate | null }>(
       "/api/memory/relationship/stage",
       {
         method: "POST",
-        body: JSON.stringify({ action: "evaluate" }),
+        body: JSON.stringify({
+          action: "evaluate",
+          domain_id: domainId || undefined,
+        }),
       },
     ),
-  deleteRelationshipKey: (key: string) =>
+  deleteRelationshipKey: (key: string, domainId?: string) =>
     request<{ status: string }>("/api/memory/relationship", {
       method: "DELETE",
-      body: JSON.stringify({ key }),
+      body: JSON.stringify({ key, domain_id: domainId || undefined }),
     }),
   persona: (signal?: AbortSignal) =>
     request<{ personas: Persona[]; active: Persona | null }>(
@@ -635,9 +730,10 @@ export const memoryApi = {
   settings: (signal?: AbortSignal) =>
     request<MemorySettings>("/api/memory/settings", { signal }),
   saveSettings: (settings: MemorySettings) => {
-    // available_channels is server-computed and read-only; never send it back.
+    // available_channels and available_web_channels are server-computed and read-only.
     const payload: MemorySettings = { ...settings }
     delete payload.available_channels
+    delete payload.available_web_channels
     return request<MemorySettings>("/api/memory/settings", {
       method: "PUT",
       body: JSON.stringify(payload),
@@ -779,15 +875,12 @@ export const memoryApi = {
 
   // V4 governance and long-term understanding.
   inspectEntry: (id: string, signal?: AbortSignal) =>
-    request<{
-      entry: MemoryEntry
-      sources: MemoryEntry["sources"]
-      relations: unknown[]
-      operations: unknown[]
-      clusters: string[]
-    }>(`/api/memory/entries/${encodeURIComponent(String(id))}/inspect`, {
-      signal,
-    }),
+    request<MemoryInspectResult>(
+      `/api/memory/entries/${encodeURIComponent(String(id))}/inspect`,
+      {
+        signal,
+      },
+    ),
   correctEntry: (id: string, body: Record<string, unknown>) =>
     request<{ action: string; entry?: MemoryEntry }>(
       `/api/memory/entries/${encodeURIComponent(String(id))}/correct`,
@@ -814,6 +907,25 @@ export const memoryApi = {
     }),
   ledgerHealth: (signal?: AbortSignal) =>
     request<MemoryLedgerHealth>("/api/memory/ledger/health", { signal }),
+  rotateLedgerKey: () =>
+    request<{
+      ledger_uuid: string
+      old_key_id: string
+      new_key_id: string
+      key_ids: string[]
+    }>("/api/memory/ledger/rotate-key", {
+      method: "POST",
+      body: JSON.stringify({ confirm: true }),
+    }),
+  capsule: (id: string, domainId?: string, signal?: AbortSignal) => {
+    const q = new URLSearchParams()
+    if (domainId) q.set("domain_id", domainId)
+    const qs = q.toString()
+    return request<MemoryCapsuleResult>(
+      `/api/memory/capsule/${encodeURIComponent(String(id))}${qs ? `?${qs}` : ""}`,
+      { signal },
+    )
+  },
   replayForgetPreview: () =>
     request<MemoryReplayPreview>("/api/memory/ledger/replay", {
       method: "POST",

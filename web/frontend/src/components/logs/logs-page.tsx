@@ -1,6 +1,7 @@
 import { IconBolt, IconTrash } from "@tabler/icons-react"
 import { useTranslation } from "react-i18next"
 
+import { GatewayEventsCard } from "@/components/logs/gateway-events-card"
 import { LogLevelSelect } from "@/components/logs/log-level-select"
 import { LogsPanel } from "@/components/logs/logs-panel"
 import { TokenUsageCard } from "@/components/logs/token-usage-card"
@@ -62,6 +63,7 @@ export function LogsPage() {
 
       <div className="flex flex-1 flex-col gap-4 overflow-hidden p-4 sm:p-8">
         <TokenUsageCard />
+        <GatewayEventsCard />
         <LogsPanel
           logs={logs}
           wrapColumns={wrapColumns}

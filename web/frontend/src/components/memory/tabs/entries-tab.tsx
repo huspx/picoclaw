@@ -3,7 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { type MemoryEntry, memoryApi } from "@/lib/memory-api"
+import {
+  type MemoryEntry,
+  type MemoryInspectResult,
+  memoryApi,
+} from "@/lib/memory-api"
 
 import {
   PAGE_SIZE,
@@ -13,6 +17,21 @@ import {
   isAbortError,
   useMemoryT,
 } from "../memory-shared"
+
+function msToDateTimeLocal(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return ""
+  const d = new Date(ms)
+  if (Number.isNaN(d.getTime())) return ""
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function dateTimeLocalToMs(raw: string): number | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const ms = Date.parse(trimmed)
+  return Number.isFinite(ms) ? ms : undefined
+}
 
 export function EntriesTab({
   onError,
@@ -35,9 +54,18 @@ export function EntriesTab({
   const [importance, setImportance] = useState(0.7)
   const [predicate, setPredicate] = useState("")
   const [facet, setFacet] = useState("")
+  const [eventAt, setEventAt] = useState("")
+  const [eventStart, setEventStart] = useState("")
+  const [eventEnd, setEventEnd] = useState("")
+  const [eventPrecision, setEventPrecision] = useState("")
+  const [eventTimezone, setEventTimezone] = useState("")
+  const [inspect, setInspect] = useState<MemoryInspectResult | null>(null)
+  const [inspectLoading, setInspectLoading] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const inspectAbortRef = useRef<AbortController | null>(null)
   const requestSeqRef = useRef(0)
+  const inspectSeqRef = useRef(0)
 
   const loadPage = useCallback(
     (
@@ -110,6 +138,7 @@ export function EntriesTab({
     loadPage(1, { query: "", realm: "", layer: "", status: "" }, false)
     return () => {
       abortRef.current?.abort()
+      inspectAbortRef.current?.abort()
     }
   }, [loadPage])
 
@@ -119,6 +148,46 @@ export function EntriesTab({
     setImportance(e.importance)
     setPredicate(e.predicate || "")
     setFacet(e.facet || "")
+    setEventAt(msToDateTimeLocal(e.event_at))
+    setEventStart(msToDateTimeLocal(e.event_start))
+    setEventEnd(msToDateTimeLocal(e.event_end))
+    setEventPrecision(e.event_time_precision || "")
+    setEventTimezone(e.event_timezone || "")
+    setInspect(null)
+
+    inspectAbortRef.current?.abort()
+    const controller = new AbortController()
+    inspectAbortRef.current = controller
+    const seq = ++inspectSeqRef.current
+    setInspectLoading(true)
+    memoryApi
+      .inspectEntry(e.id, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted || seq !== inspectSeqRef.current) return
+        setInspect(res)
+        if (res.entry) {
+          setEventAt(msToDateTimeLocal(res.entry.event_at))
+          setEventStart(msToDateTimeLocal(res.entry.event_start))
+          setEventEnd(msToDateTimeLocal(res.entry.event_end))
+          setEventPrecision(res.entry.event_time_precision || "")
+          setEventTimezone(res.entry.event_timezone || "")
+        }
+      })
+      .catch((err: unknown) => {
+        if (
+          isAbortError(err) ||
+          controller.signal.aborted ||
+          seq !== inspectSeqRef.current
+        ) {
+          return
+        }
+        onError((err as Error).message)
+      })
+      .finally(() => {
+        if (seq === inspectSeqRef.current) {
+          setInspectLoading(false)
+        }
+      })
   }
 
   return (
@@ -323,23 +392,106 @@ export function EntriesTab({
                 />
               </label>
             </div>
+            <div className="flex flex-col gap-2 rounded-md border p-2.5 text-xs">
+              <div className="font-medium">{mt("entries.temporalTitle")}</div>
+              <label className="flex flex-col gap-1">
+                <span className="text-muted-foreground">
+                  {mt("entries.eventAt")}
+                </span>
+                <Input
+                  type="datetime-local"
+                  value={eventAt}
+                  onChange={(e) => setEventAt(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    {mt("entries.eventStart")}
+                  </span>
+                  <Input
+                    type="datetime-local"
+                    value={eventStart}
+                    onChange={(e) => setEventStart(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    {mt("entries.eventEnd")}
+                  </span>
+                  <Input
+                    type="datetime-local"
+                    value={eventEnd}
+                    onChange={(e) => setEventEnd(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    {mt("entries.eventPrecision")}
+                  </span>
+                  <select
+                    className="text-foreground h-8 rounded-md border bg-transparent px-2 text-xs"
+                    value={eventPrecision}
+                    onChange={(e) => setEventPrecision(e.target.value)}
+                  >
+                    <option value="">-</option>
+                    <option value="exact">exact</option>
+                    <option value="date">date</option>
+                    <option value="approximate">approximate</option>
+                    <option value="range">range</option>
+                    <option value="narrative">narrative</option>
+                    <option value="planned">planned</option>
+                    <option value="unknown">unknown</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    {mt("entries.eventTimezone")}
+                  </span>
+                  <Input
+                    value={eventTimezone}
+                    placeholder="Asia/Shanghai"
+                    onChange={(e) => setEventTimezone(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </label>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button
-                onClick={() =>
+                onClick={() => {
+                  const payload: Partial<MemoryEntry> = {
+                    text: draft,
+                    importance,
+                    predicate,
+                    facet,
+                  }
+                  const atMs = dateTimeLocalToMs(eventAt)
+                  const startMs = dateTimeLocalToMs(eventStart)
+                  const endMs = dateTimeLocalToMs(eventEnd)
+                  if (atMs !== undefined) payload.event_at = atMs
+                  if (startMs !== undefined) payload.event_start = startMs
+                  if (endMs !== undefined) payload.event_end = endMs
+                  if (eventPrecision) {
+                    payload.event_time_precision = eventPrecision
+                  }
+                  if (eventTimezone.trim()) {
+                    payload.event_timezone = eventTimezone.trim()
+                  }
                   memoryApi
-                    .updateEntry(selected.id, {
-                      text: draft,
-                      importance,
-                      predicate,
-                      facet,
-                    })
+                    .updateEntry(selected.id, payload)
                     .then((e) => {
                       setSelected(e)
                       onNotice(mt("common.saved"))
                       load(page)
                     })
                     .catch((err: Error) => onError(err.message))
-                }
+                }}
               >
                 {mt("common.save")}
               </Button>
@@ -378,6 +530,77 @@ export function EntriesTab({
                 source: selected.sources?.[0]?.source_type || "-",
                 date: fmtDate(selected.updated_at),
               })}
+            </div>
+            <div className="flex flex-col gap-2 rounded-md border p-2.5 text-xs">
+              <div className="font-medium">{mt("entries.inspectTitle")}</div>
+              {inspectLoading ? (
+                <p className="text-muted-foreground">{mt("common.loading")}</p>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-muted-foreground mb-1">
+                      {mt("entries.usedIn")}
+                    </div>
+                    {(inspect?.used_in ?? []).length === 0 ? (
+                      <p className="text-muted-foreground">
+                        {mt("entries.noUsedIn")}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {(inspect?.used_in ?? []).map((id) => (
+                          <span
+                            key={id}
+                            className="rounded border px-1.5 py-0.5 font-mono"
+                          >
+                            {id}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {(inspect?.clusters ?? []).length > 0 && (
+                    <div>
+                      <div className="text-muted-foreground mb-1">
+                        {mt("entries.clusters")}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {(inspect?.clusters ?? []).map((id) => (
+                          <span
+                            key={id}
+                            className="rounded border px-1.5 py-0.5 font-mono"
+                          >
+                            {id}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {(inspect?.sources ?? []).length > 0 && (
+                    <div>
+                      <div className="text-muted-foreground mb-1">
+                        {mt("entries.sources")}
+                      </div>
+                      <ul className="flex flex-col gap-1">
+                        {(inspect?.sources ?? []).map((s, idx) => (
+                          <li
+                            key={idx}
+                            className="border-t pt-1 first:border-t-0 first:pt-0"
+                          >
+                            <span className="font-medium">{s.source_type}</span>
+                            {s.session_key ? ` · ${s.session_key}` : ""} ·{" "}
+                            {fmtDate(s.created_at)}
+                            {s.evidence_text ? (
+                              <div className="text-muted-foreground mt-0.5 break-all">
+                                {s.evidence_text}
+                              </div>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         )}

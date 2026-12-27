@@ -28,8 +28,29 @@ export interface CoreConfigForm {
   turnProfile: TurnProfileForm
   dmScope: string
   dmScopeMode: DmScopeMode
+  identityLinks: IdentityLinkForm[]
   heartbeatEnabled: boolean
   heartbeatInterval: string
+  heartbeatQuietHoursEnabled: boolean
+  heartbeatQuietHoursStart: string
+  heartbeatQuietHoursEnd: string
+  heartbeatQuietHoursTimezone: string
+  usageBudgetEnabled: boolean
+  usageBudgetDailyTokenLimit: string
+  usageBudgetPerTurnTokenLimit: string
+  routingEnabled: boolean
+  routingLightModel: string
+  routingThreshold: string
+  routingIntentEnabled: boolean
+  routingEmotionalWeight: string
+  routingComplexIntentWeight: string
+  contextManager: string
+  seahorseDBPath: string
+  seahorsePerAgentDB: boolean
+  seahorseSummaryModel: string
+  seahorseSummaryPromptTemplate: string
+  seahorseIgnoreSessionPatternsText: string
+  seahorseStatelessSessionPatternsText: string
   devicesEnabled: boolean
   monitorUSB: boolean
   mcpEnabled: boolean
@@ -60,6 +81,12 @@ export interface TurnProfileForm {
   skillsAllowText: string
   toolsMode: TurnProfileMode
   toolsAllowText: string
+}
+
+export interface IdentityLinkForm {
+  id: string
+  canonicalId: string
+  aliasesText: string
 }
 
 export interface MCPServerForm {
@@ -152,8 +179,29 @@ export const EMPTY_FORM: CoreConfigForm = {
   },
   dmScope: "per-channel-peer",
   dmScopeMode: "preset",
+  identityLinks: [],
   heartbeatEnabled: true,
   heartbeatInterval: "30",
+  heartbeatQuietHoursEnabled: false,
+  heartbeatQuietHoursStart: "23:00",
+  heartbeatQuietHoursEnd: "08:00",
+  heartbeatQuietHoursTimezone: "",
+  usageBudgetEnabled: false,
+  usageBudgetDailyTokenLimit: "0",
+  usageBudgetPerTurnTokenLimit: "0",
+  routingEnabled: false,
+  routingLightModel: "",
+  routingThreshold: "0.35",
+  routingIntentEnabled: false,
+  routingEmotionalWeight: "0",
+  routingComplexIntentWeight: "0",
+  contextManager: "",
+  seahorseDBPath: "",
+  seahorsePerAgentDB: false,
+  seahorseSummaryModel: "",
+  seahorseSummaryPromptTemplate: "",
+  seahorseIgnoreSessionPatternsText: "",
+  seahorseStatelessSessionPatternsText: "",
   devicesEnabled: false,
   monitorUSB: true,
   mcpEnabled: false,
@@ -308,12 +356,44 @@ function mapTurnProfile(value: unknown): TurnProfileForm {
   }
 }
 
+function mapIdentityLinks(value: unknown): IdentityLinkForm[] {
+  const links = asRecord(value)
+  return Object.entries(links).map(([canonicalId, rawAliases]) => {
+    const aliases = Array.isArray(rawAliases)
+      ? rawAliases.filter((item): item is string => typeof item === "string")
+      : []
+    return {
+      id: `idlink-${encodeURIComponent(canonicalId)}`,
+      canonicalId,
+      aliasesText: aliases.join("\n"),
+    }
+  })
+}
+
+function asConfigObject(value: unknown): JsonRecord {
+  if (typeof value === "string") {
+    const trimmed = value.trim()
+    if (!trimmed) return {}
+    try {
+      const parsed = JSON.parse(trimmed) as unknown
+      return asRecord(parsed)
+    } catch {
+      return {}
+    }
+  }
+  return asRecord(value)
+}
+
 export function buildFormFromConfig(config: unknown): CoreConfigForm {
   const root = asRecord(config)
   const agents = asRecord(root.agents)
   const defaults = asRecord(agents.defaults)
+  const routing = asRecord(defaults.routing)
+  const contextManagerConfig = asConfigObject(defaults.context_manager_config)
   const session = asRecord(root.session)
   const heartbeat = asRecord(root.heartbeat)
+  const quietHours = asRecord(heartbeat.quiet_hours)
+  const usageBudget = asRecord(root.usage_budget)
   const devices = asRecord(root.devices)
   const evolution = asRecord(root.evolution)
   const tools = asRecord(root.tools)
@@ -412,6 +492,7 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
       session.dimensions.length > 0
         ? "custom"
         : "preset",
+    identityLinks: mapIdentityLinks(session.identity_links),
     heartbeatEnabled:
       heartbeat.enabled === undefined
         ? EMPTY_FORM.heartbeatEnabled
@@ -419,6 +500,49 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
     heartbeatInterval: asNumberString(
       heartbeat.interval,
       EMPTY_FORM.heartbeatInterval,
+    ),
+    heartbeatQuietHoursEnabled: asBool(quietHours.enabled),
+    heartbeatQuietHoursStart:
+      asString(quietHours.start) || EMPTY_FORM.heartbeatQuietHoursStart,
+    heartbeatQuietHoursEnd:
+      asString(quietHours.end) || EMPTY_FORM.heartbeatQuietHoursEnd,
+    heartbeatQuietHoursTimezone: asString(quietHours.timezone),
+    usageBudgetEnabled: asBool(usageBudget.enabled),
+    usageBudgetDailyTokenLimit: asNumberString(
+      usageBudget.daily_token_limit,
+      EMPTY_FORM.usageBudgetDailyTokenLimit,
+    ),
+    usageBudgetPerTurnTokenLimit: asNumberString(
+      usageBudget.per_turn_token_limit,
+      EMPTY_FORM.usageBudgetPerTurnTokenLimit,
+    ),
+    routingEnabled: asBool(routing.enabled),
+    routingLightModel: asString(routing.light_model),
+    routingThreshold: asNumberString(
+      routing.threshold,
+      EMPTY_FORM.routingThreshold,
+    ),
+    routingIntentEnabled: asBool(routing.intent_routing_enabled),
+    routingEmotionalWeight: asNumberString(
+      routing.emotional_weight,
+      EMPTY_FORM.routingEmotionalWeight,
+    ),
+    routingComplexIntentWeight: asNumberString(
+      routing.complex_intent_weight,
+      EMPTY_FORM.routingComplexIntentWeight,
+    ),
+    contextManager: asString(defaults.context_manager),
+    seahorseDBPath: asString(contextManagerConfig.db_path),
+    seahorsePerAgentDB: asBool(contextManagerConfig.per_agent_db),
+    seahorseSummaryModel: asString(contextManagerConfig.summary_model),
+    seahorseSummaryPromptTemplate: asString(
+      contextManagerConfig.summary_prompt_template,
+    ),
+    seahorseIgnoreSessionPatternsText: allowListText(
+      contextManagerConfig.ignore_session_patterns,
+    ),
+    seahorseStatelessSessionPatternsText: allowListText(
+      contextManagerConfig.stateless_session_patterns,
     ),
     devicesEnabled:
       devices.enabled === undefined
@@ -574,6 +698,50 @@ export function parseMultilineList(raw: string): string[] {
     .split("\n")
     .map((value) => value.trim())
     .filter((value) => value.length > 0)
+}
+
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+
+export function validateHHMM(value: string): boolean {
+  return HHMM_RE.test(value.trim())
+}
+
+export function buildIdentityLinksPatch(
+  current: IdentityLinkForm[],
+  baseline: IdentityLinkForm[],
+  t?: FormTranslate,
+): Record<string, string[] | null> {
+  const seen = new Set<string>()
+  const patch: Record<string, string[] | null> = {}
+
+  for (const row of current) {
+    const canonicalId = row.canonicalId.trim()
+    if (!canonicalId) continue
+    if (seen.has(canonicalId)) {
+      throw new Error(
+        t
+          ? t("pages.config.validation.identity_duplicate", {
+              id: canonicalId,
+            })
+          : `Duplicate identity link ID: ${canonicalId}`,
+      )
+    }
+    seen.add(canonicalId)
+    const aliases = row.aliasesText
+      .split(/[\n,]/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+    patch[canonicalId] = aliases
+  }
+
+  for (const oldRow of baseline) {
+    const oldId = oldRow.canonicalId.trim()
+    if (oldId && !seen.has(oldId)) {
+      patch[oldId] = null
+    }
+  }
+
+  return patch
 }
 
 export function parseJSONObjectField(

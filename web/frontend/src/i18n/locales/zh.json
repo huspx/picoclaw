@@ -1304,8 +1304,17 @@
           "mcp_saved_env": "已保存的 MCP 服务器 {{name}} 环境变量",
           "mcp_env": "MCP 服务器 {{name}} 环境变量",
           "exec_timeout": "命令执行超时",
-          "service_port": "服务端口"
-        }
+          "service_port": "服务端口",
+          "usage_budget_daily_limit": "每日 Token 上限",
+          "usage_budget_per_turn_limit": "单轮 Token 上限",
+          "routing_threshold": "路由阈值",
+          "routing_emotional_weight": "情感意图权重",
+          "routing_complex_intent_weight": "复杂意图权重"
+        },
+        "quiet_hours_format": "勿扰时段的开始和结束时间必须是 HH:MM（00:00–23:59）。",
+        "quiet_hours_same": "勿扰时段的开始时间和结束时间不能相同。",
+        "routing_light_model_required": "启用智能模型路由时必须指定轻量模型。",
+        "identity_duplicate": "存在重复的身份关联 ID：{{id}}"
       },
       "ops": {
         "title": "系统运维",
@@ -1332,7 +1341,56 @@
         "rolling_back": "正在回滚…",
         "rollback_success": "已回滚，请重启以使用上一版本。",
         "rollback_error": "回滚失败。"
-      }
+      },
+      "mcp_refresh_tools": "刷新 MCP 工具",
+      "mcp_refreshing": "刷新中…",
+      "mcp_refresh_success": "已触发 MCP 工具列表刷新。",
+      "mcp_refresh_error": "刷新 MCP 工具列表失败。",
+      "quiet_hours_enabled": "心跳勿扰时段",
+      "quiet_hours_enabled_hint": "在每天指定的时段内暂停主动心跳提醒。",
+      "quiet_hours_window": "勿扰窗口",
+      "quiet_hours_window_hint": "使用 24 小时制 HH:MM 格式，可选填 IANA 时区（留空使用本地时区）。",
+      "quiet_hours_start": "开始 (HH:MM)",
+      "quiet_hours_end": "结束 (HH:MM)",
+      "quiet_hours_timezone": "时区（可选）",
+      "usage_budget_enabled": "Token 用量预算熔断",
+      "usage_budget_enabled_hint": "超过每日或单轮 Token 上限时熔断 LLM 请求。",
+      "usage_budget_daily_limit": "每日 Token 上限",
+      "usage_budget_daily_limit_hint": "每天允许消耗的总 Token 上限（0 为不限制）。",
+      "usage_budget_per_turn_limit": "单轮 Token 上限",
+      "usage_budget_per_turn_limit_hint": "单次对话轮次允许消耗的 Token 上限（0 为不限制）。",
+      "identity_links": "跨平台身份关联",
+      "identity_links_hint": "将多个 channel:user_id 账号别名映射到同一个规范用户 ID。",
+      "identity_links_id_placeholder": "规范用户 ID（如 alice）",
+      "identity_links_aliases_placeholder": "每行一个别名，例如：\ntelegram:123456\ndiscord:987654",
+      "identity_links_add": "添加关联组",
+      "routing_enabled": "智能模型路由",
+      "routing_enabled_hint": "将低复杂度请求自动路由至轻量模型，降低成本与延迟。",
+      "routing_light_model": "轻量模型",
+      "routing_light_model_hint": "用于简单任务的 model_list 模型名称。",
+      "routing_light_model_placeholder": "选择或输入 model_name",
+      "routing_threshold": "复杂度阈值",
+      "routing_threshold_hint": "取值 [0, 1]，达到或高于阈值时使用主模型。",
+      "routing_intent_enabled": "意图路由权重",
+      "routing_intent_enabled_hint": "对情感陪伴或复杂意图消息提高路由分数。",
+      "routing_emotional_weight": "情感意图权重",
+      "routing_emotional_weight_hint": "取值 [0, 1]，情感消息的附加权重。",
+      "routing_complex_intent_weight": "复杂意图权重",
+      "routing_complex_intent_weight_hint": "取值 [0, 1]，多步骤复杂请求的附加权重。",
+      "context_manager": "上下文管理器",
+      "context_manager_hint": "选择传统窗口压缩（legacy）或 Seahorse 上下文管理器。",
+      "seahorse_db_path": "Seahorse 数据库路径",
+      "seahorse_db_path_hint": "可选自定义 SQLite 路径（默认 sessions/seahorse.db）。",
+      "seahorse_per_agent_db": "按 Agent 独立数据库",
+      "seahorse_per_agent_db_hint": "为每个 Agent 使用独立的 Seahorse 数据库。",
+      "seahorse_summary_model": "摘要模型",
+      "seahorse_summary_model_hint": "可选指定 Seahorse 压缩摘要使用的模型。",
+      "seahorse_summary_prompt": "摘要提示词模板",
+      "seahorse_summary_prompt_hint": "可选自定义压缩摘要提示词模板。",
+      "seahorse_ignore_patterns": "忽略会话匹配规则",
+      "seahorse_ignore_patterns_hint": "每行一条 glob 规则，匹配会话不写入 Seahorse。",
+      "seahorse_stateless_patterns": "无状态会话匹配规则",
+      "seahorse_stateless_patterns_hint": "每行一条 glob 规则，匹配会话以无状态方式处理。"
     },
     "logs": {
       "log_level_error": "更新日志等级失败。",
@@ -1356,7 +1414,16 @@
       "usage_by_model": "按模型分布",
       "usage_by_purpose": "按用途分布",
       "usage_empty": "暂无用量记录。",
-      "usage_error": "加载 Token 用量失败。"
+      "usage_error": "加载 Token 用量失败。",
+      "events_title": "运行事件流 (SSE)",
+      "events_live": "已连接",
+      "events_connecting": "连接中",
+      "events_error": "错误",
+      "events_idle": "未连接",
+      "events_start": "订阅事件",
+      "events_stop": "断开",
+      "events_filter_placeholder": "按类型或关键词筛选…",
+      "events_empty": "等待运行事件…"
     },
     "instructions": {
       "title": "系统提示词",
@@ -1422,7 +1489,8 @@
       "review": "审核",
       "relationship": "关系与人格",
       "governance": "治理与运行",
-      "settings": "设置"
+      "settings": "设置",
+      "timeline": "时间线"
     },
     "tabDescriptions": {
       "overview": "一眼查看记忆数量、健康状态与最近活动。",
@@ -1431,7 +1499,8 @@
       "review": "在不确定记忆进入提示词前进行批准或拒绝。",
       "relationship": "查看当前记忆域的关系状态、角色版本与伴侣状态。",
       "governance": "清理任务、账本回执、恢复就绪状态与保留策略。",
-      "settings": "配置抽取、记忆域、语义检索与伴侣状态。先保存；Gateway 要求重启时使用右上角按钮。"
+      "settings": "配置抽取、记忆域、语义检索与伴侣状态。先保存；Gateway 要求重启时使用右上角按钮。",
+      "timeline": "按时间浏览共同经历、关系里程碑与主题聚类。"
     },
     "database": {
       "title": "数据库维护",
@@ -1518,7 +1587,8 @@
         "familiar": "熟悉",
         "close": "亲密",
         "dependentRisk": "保护模式"
-      }
+      },
+      "activeDomain": "关系状态作用域（域）"
     },
     "governance": {
       "recoveryTitle": "恢复门禁",
@@ -1574,7 +1644,27 @@
       "noReplay": "没有可重放意图：{{summary}}",
       "replayConfirm": "{{summary}}\n\nblocked 意图不会执行，必须经新预览生成后继维护动作。确认执行可重放部分？",
       "replayDone": "账本重放完成：删除 {{removed}} 条复活数据，blocked {{blocked}}，未批准 {{unapproved}}，不支持 {{unsupported}}",
-      "summaryGenerated": "摘要已生成并绑定证据"
+      "summaryGenerated": "摘要已生成并绑定证据",
+      "ledgerKeys": "密钥列表",
+      "originRetractionsSummary": "来源撤回：共 {{total}} 条（待处理 {{pending}} 条）",
+      "showRetractions": "展开明细",
+      "hideRetractions": "收起明细",
+      "rotateKey": "轮换账本密钥",
+      "rotatingKey": "轮换中…",
+      "rotateKeyConfirm": "确定为 forget-ledger.db 生成新的活跃 HMAC 密钥吗？历史旧密钥会保留，确保过往墓碑和备份仍可校验。",
+      "rotateKeyDone": "账本密钥已从 {{oldKey}} 轮换为 {{newKey}}。",
+      "suggestDomain": "记忆域",
+      "suggestMinMembers": "最小成员数",
+      "suggestClusters": "生成聚类建议",
+      "suggesting": "生成中…",
+      "suggestDone": "聚类建议完成（{{count}} 个候选）。",
+      "approveCluster": "批准聚类",
+      "clusterApproved": "已批准聚类 {{id}}。",
+      "previewCapsule": "预览 Capsule",
+      "capsuleTitle": "Capsule：{{title}}",
+      "capsuleTokens": "{{tokens}} tokens",
+      "capsuleTruncated": "已截断",
+      "capsuleEmpty": "当前 Capsule 无可见条目。"
     },
     "entries": {
       "searchPlaceholder": "搜索内容",
@@ -1582,7 +1672,18 @@
       "allLayers": "全部类型",
       "allStatuses": "全部状态",
       "noMatches": "没有匹配的记忆",
-      "uncategorized": "待分类"
+      "uncategorized": "待分类",
+      "temporalTitle": "事件时间",
+      "eventAt": "事件时间点",
+      "eventStart": "开始时间",
+      "eventEnd": "结束时间",
+      "eventPrecision": "时间精度",
+      "eventTimezone": "时区",
+      "inspectTitle": "详情与依赖追踪",
+      "usedIn": "被引用位置 (used_in)",
+      "noUsedIn": "暂无下游引用记录。",
+      "clusters": "所属聚类",
+      "sources": "来源记录"
     },
     "migration": {
       "title": "数据库一键迁移（v3 → v4）",
@@ -1766,7 +1867,23 @@
       "opsTitle": "最近操作记录",
       "opsShow": "展开",
       "opsHide": "收起",
-      "opsEmpty": "暂无操作记录。"
+      "opsEmpty": "暂无操作记录。",
+      "proactiveAnniversaryAdvanceDays": "纪念日提前提醒天数",
+      "proactiveAnniversaryAdvanceDaysHint": "生日前或纪念日前多少天触发主动关怀提醒（0–30，填 0 关闭）。",
+      "exportFilterQuery": "关键词（可选）",
+      "exportFilterScope": "scope（可选）"
+    },
+    "timeline": {
+      "domain": "记忆域",
+      "allDomains": "全部记忆域",
+      "realm": "现实维度",
+      "audience": "受众范围",
+      "allAudiences": "全部受众",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
+      "limit": "条数上限",
+      "empty": "当前筛选条件下暂无时间线记录。",
+      "evidenceCount": "证据数：{{count}}"
     }
   },
   "cron": {

@@ -14,11 +14,13 @@ import { RelationshipTab } from "./tabs/relationship-tab"
 import { RepairTab } from "./tabs/repair-tab"
 import { ReviewTab } from "./tabs/review-tab"
 import { SettingsTab } from "./tabs/settings-tab"
+import { TimelineTab } from "./tabs/timeline-tab"
 
 const TABS = [
   "overview",
   "database",
   "entries",
+  "timeline",
   "review",
   "relationship",
   "governance",
@@ -30,6 +32,7 @@ const TAB_LABEL_KEYS: Record<Tab, string> = {
   overview: "tabs.overview",
   database: "tabs.database",
   entries: "tabs.entries",
+  timeline: "tabs.timeline",
   review: "tabs.review",
   relationship: "tabs.relationship",
   governance: "tabs.governance",
@@ -40,6 +43,7 @@ const TAB_DESCRIPTION_KEYS: Record<Tab, string> = {
   overview: "tabDescriptions.overview",
   database: "tabDescriptions.database",
   entries: "tabDescriptions.entries",
+  timeline: "tabDescriptions.timeline",
   review: "tabDescriptions.review",
   relationship: "tabDescriptions.relationship",
   governance: "tabDescriptions.governance",
@@ -124,6 +128,7 @@ export function MemoryPage() {
           {tab === "entries" && (
             <EntriesTab onError={setError} onNotice={setNotice} />
           )}
+          {tab === "timeline" && <TimelineTab onError={setError} />}
           {tab === "review" && (
             <ReviewTab onError={setError} onNotice={setNotice} />
           )}

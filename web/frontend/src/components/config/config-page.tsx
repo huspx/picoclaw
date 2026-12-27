@@ -14,6 +14,7 @@ import {
 } from "@/api/gateway"
 import { launcherFetch } from "@/api/http"
 import { postLauncherDashboardSetup } from "@/api/launcher-auth"
+import { getModels } from "@/api/models"
 import {
   getAutoStartStatus,
   getLauncherConfig,
@@ -21,6 +22,7 @@ import {
   setAutoStartEnabled as updateAutoStartEnabled,
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
+import { refreshMCPTools } from "@/api/tools"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import {
   AgentDefaultsSection,
@@ -36,15 +38,18 @@ import {
   type CoreConfigForm,
   EMPTY_FORM,
   EMPTY_LAUNCHER_FORM,
+  type IdentityLinkForm,
   type LauncherForm,
   type MCPServerForm,
   type TurnProfileForm,
   buildFormFromConfig,
+  buildIdentityLinksPatch,
   parseCIDRText,
   parseFloatField,
   parseIntField,
   parseJSONObjectField,
   parseMultilineList,
+  validateHHMM,
 } from "@/components/config/form-model"
 import { PageHeader } from "@/components/page-header"
 import {
@@ -164,6 +169,19 @@ export function ConfigPage() {
     staleTime: 60 * 1000,
   })
 
+  const { data: modelsData } = useQuery({
+    queryKey: ["models"],
+    queryFn: getModels,
+    staleTime: 60 * 1000,
+  })
+  const modelNames = Array.from(
+    new Set(
+      (modelsData?.models ?? [])
+        .map((m) => m.model_name?.trim())
+        .filter((name): name is string => Boolean(name)),
+    ),
+  )
+
   const {
     data: updateInfo,
     refetch: refetchUpdateCheck,
@@ -175,7 +193,24 @@ export function ConfigPage() {
   })
 
   const [reloadingGateway, setReloadingGateway] = useState(false)
+  const [refreshingMCP, setRefreshingMCP] = useState(false)
   const [rollingBackUpdate, setRollingBackUpdate] = useState(false)
+
+  const handleRefreshMCP = async () => {
+    setRefreshingMCP(true)
+    try {
+      await refreshMCPTools()
+      toast.success(t("pages.config.mcp_refresh_success"))
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("pages.config.mcp_refresh_error"),
+      )
+    } finally {
+      setRefreshingMCP(false)
+    }
+  }
 
   const handleReloadGateway = async () => {
     setReloadingGateway(true)
@@ -322,6 +357,35 @@ export function ConfigPage() {
     updateField("turnProfile", { ...form.turnProfile, [key]: value })
   }
 
+  const handleAddIdentityLink = () => {
+    const next: IdentityLinkForm = {
+      id: `idlink-${Date.now()}-${form.identityLinks.length + 1}`,
+      canonicalId: "",
+      aliasesText: "",
+    }
+    updateField("identityLinks", [...form.identityLinks, next])
+  }
+
+  const handleRemoveIdentityLink = (id: string) => {
+    updateField(
+      "identityLinks",
+      form.identityLinks.filter((row) => row.id !== id),
+    )
+  }
+
+  const handleIdentityLinkChange = <K extends keyof IdentityLinkForm>(
+    id: string,
+    key: K,
+    value: IdentityLinkForm[K],
+  ) => {
+    updateField(
+      "identityLinks",
+      form.identityLinks.map((row) =>
+        row.id === id ? { ...row, [key]: value } : row,
+      ),
+    )
+  }
+
   const handleReset = () => {
     setForm(baseline)
     setLauncherForm(launcherBaseline)
@@ -457,6 +521,110 @@ export function ConfigPage() {
           { min: 1 },
           t,
         )
+        const quietStart = form.heartbeatQuietHoursStart.trim()
+        const quietEnd = form.heartbeatQuietHoursEnd.trim()
+        const quietTz = form.heartbeatQuietHoursTimezone.trim()
+        let quietHoursPatch: Record<string, unknown> | null = null
+        if (form.heartbeatQuietHoursEnabled) {
+          if (!validateHHMM(quietStart) || !validateHHMM(quietEnd)) {
+            throw new Error(t("pages.config.validation.quiet_hours_format"))
+          }
+          if (quietStart === quietEnd) {
+            throw new Error(t("pages.config.validation.quiet_hours_same"))
+          }
+          quietHoursPatch = {
+            enabled: true,
+            start: quietStart,
+            end: quietEnd,
+            timezone: quietTz,
+          }
+        } else if (quietStart || quietEnd || quietTz) {
+          quietHoursPatch = {
+            enabled: false,
+            start: quietStart,
+            end: quietEnd,
+            timezone: quietTz,
+          }
+        }
+        const usageDailyLimit = parseIntField(
+          form.usageBudgetDailyTokenLimit || "0",
+          t("pages.config.validation.fields.usage_budget_daily_limit"),
+          { min: 0 },
+          t,
+        )
+        const usagePerTurnLimit = parseIntField(
+          form.usageBudgetPerTurnTokenLimit || "0",
+          t("pages.config.validation.fields.usage_budget_per_turn_limit"),
+          { min: 0 },
+          t,
+        )
+        const identityLinksDirty =
+          JSON.stringify(form.identityLinks) !==
+          JSON.stringify(baseline.identityLinks)
+        const sessionPatch: Record<string, unknown> = {}
+        if (dmScopeDirty && form.dmScopeMode === "preset") {
+          sessionPatch.dm_scope = dmScope
+        }
+        if (identityLinksDirty) {
+          sessionPatch.identity_links = buildIdentityLinksPatch(
+            form.identityLinks,
+            baseline.identityLinks,
+            t,
+          )
+        }
+        const routingDirty =
+          form.routingEnabled !== baseline.routingEnabled ||
+          form.routingLightModel !== baseline.routingLightModel ||
+          form.routingThreshold !== baseline.routingThreshold ||
+          form.routingIntentEnabled !== baseline.routingIntentEnabled ||
+          form.routingEmotionalWeight !== baseline.routingEmotionalWeight ||
+          form.routingComplexIntentWeight !==
+            baseline.routingComplexIntentWeight
+        let routingPatch: Record<string, unknown> | undefined
+        if (routingDirty) {
+          const routingThreshold = parseFloatField(
+            form.routingThreshold || "0.35",
+            t("pages.config.validation.fields.routing_threshold"),
+            { min: 0, max: 1 },
+            t,
+          )
+          const routingEmotionalWeight = parseFloatField(
+            form.routingEmotionalWeight || "0",
+            t("pages.config.validation.fields.routing_emotional_weight"),
+            { min: 0, max: 1 },
+            t,
+          )
+          const routingComplexIntentWeight = parseFloatField(
+            form.routingComplexIntentWeight || "0",
+            t("pages.config.validation.fields.routing_complex_intent_weight"),
+            { min: 0, max: 1 },
+            t,
+          )
+          if (form.routingEnabled && !form.routingLightModel.trim()) {
+            throw new Error(
+              t("pages.config.validation.routing_light_model_required"),
+            )
+          }
+          routingPatch = {
+            enabled: form.routingEnabled,
+            light_model: form.routingLightModel.trim(),
+            threshold: routingThreshold,
+            intent_routing_enabled: form.routingIntentEnabled,
+            emotional_weight: routingEmotionalWeight,
+            complex_intent_weight: routingComplexIntentWeight,
+          }
+        }
+        const contextManagerDirty =
+          form.contextManager !== baseline.contextManager ||
+          form.seahorseDBPath !== baseline.seahorseDBPath ||
+          form.seahorsePerAgentDB !== baseline.seahorsePerAgentDB ||
+          form.seahorseSummaryModel !== baseline.seahorseSummaryModel ||
+          form.seahorseSummaryPromptTemplate !==
+            baseline.seahorseSummaryPromptTemplate ||
+          form.seahorseIgnoreSessionPatternsText !==
+            baseline.seahorseIgnoreSessionPatternsText ||
+          form.seahorseStatelessSessionPatternsText !==
+            baseline.seahorseStatelessSessionPatternsText
         const cronExecTimeoutMinutes = parseIntField(
           form.cronExecTimeoutMinutes,
           t("pages.config.validation.fields.cron_exec_timeout"),
@@ -716,11 +884,45 @@ export function ConfigPage() {
               summarize_message_threshold: summarizeMessageThreshold,
               summarize_token_percent: summarizeTokenPercent,
               turn_profile: turnProfile,
+              ...(routingPatch ? { routing: routingPatch } : {}),
+              ...(contextManagerDirty
+                ? {
+                    context_manager:
+                      form.contextManager === "seahorse"
+                        ? "seahorse"
+                        : form.contextManager === "legacy"
+                          ? "legacy"
+                          : null,
+                    ...(form.contextManager === "seahorse"
+                      ? {
+                          context_manager_config: {
+                            db_path: form.seahorseDBPath.trim() || null,
+                            per_agent_db: form.seahorsePerAgentDB,
+                            summary_model:
+                              form.seahorseSummaryModel.trim() || null,
+                            summary_prompt_template:
+                              form.seahorseSummaryPromptTemplate.trim() || null,
+                            ignore_session_patterns: parseMultilineList(
+                              form.seahorseIgnoreSessionPatternsText,
+                            ),
+                            stateless_session_patterns: parseMultilineList(
+                              form.seahorseStatelessSessionPatternsText,
+                            ),
+                          },
+                        }
+                      : {}),
+                  }
+                : {}),
             },
           },
-          ...(dmScopeDirty && form.dmScopeMode === "preset"
-            ? { session: { dm_scope: dmScope } }
+          ...(Object.keys(sessionPatch).length > 0
+            ? { session: sessionPatch }
             : {}),
+          usage_budget: {
+            enabled: form.usageBudgetEnabled,
+            daily_token_limit: usageDailyLimit,
+            per_turn_token_limit: usagePerTurnLimit,
+          },
           evolution: {
             enabled: form.evolutionEnabled,
             mode: form.evolutionMode,
@@ -750,6 +952,7 @@ export function ConfigPage() {
           heartbeat: {
             enabled: form.heartbeatEnabled,
             interval: heartbeatInterval,
+            quiet_hours: quietHoursPatch,
           },
           devices: {
             enabled: form.devicesEnabled,
@@ -953,16 +1156,25 @@ export function ConfigPage() {
 
               <AgentDefaultsSection
                 form={form}
+                modelNames={modelNames}
                 onFieldChange={updateField}
                 onTurnProfileFieldChange={handleTurnProfileFieldChange}
               />
 
-              <RuntimeSection form={form} onFieldChange={updateField} />
+              <RuntimeSection
+                form={form}
+                onFieldChange={updateField}
+                onAddIdentityLink={handleAddIdentityLink}
+                onRemoveIdentityLink={handleRemoveIdentityLink}
+                onIdentityLinkChange={handleIdentityLinkChange}
+              />
 
               <EvolutionSection form={form} onFieldChange={updateField} />
 
               <MCPSection
                 form={form}
+                refreshingMCP={refreshingMCP}
+                onRefreshMCP={() => void handleRefreshMCP()}
                 onFieldChange={updateField}
                 onAddServer={handleMCPServerAdd}
                 onRemoveServer={handleMCPServerRemove}

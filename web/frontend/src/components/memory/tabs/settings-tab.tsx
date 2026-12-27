@@ -35,6 +35,12 @@ export function SettingsTab({
   const [modelNames, setModelNames] = useState<string[]>([])
   const [domains, setDomains] = useState<MemoryDomain[]>([])
   const [newDomain, setNewDomain] = useState("")
+  const [exportQuery, setExportQuery] = useState("")
+  const [exportRealm, setExportRealm] = useState("")
+  const [exportLayer, setExportLayer] = useState("")
+  const [exportStatus, setExportStatus] = useState("")
+  const [exportAudience, setExportAudience] = useState("")
+  const [exportScope, setExportScope] = useState("")
   const [pendingMigrations, setPendingMigrations] = useState<string[]>([])
   const [backfilling, setBackfilling] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -366,9 +372,17 @@ export function SettingsTab({
   }
 
   const exportMemories = () => {
-    triggerBlobDownload(memoryApi.exportUrl(), "memory-export.ndjson").catch(
-      (e: Error) => onError(e.message),
-    )
+    triggerBlobDownload(
+      memoryApi.exportUrl({
+        q: exportQuery.trim() || undefined,
+        realm: exportRealm || undefined,
+        layer: exportLayer || undefined,
+        status: exportStatus || undefined,
+        audience: exportAudience || undefined,
+        scope: exportScope.trim() || undefined,
+      }),
+      "memory-export.ndjson",
+    ).catch((e: Error) => onError(e.message))
   }
 
   const createDomain = () => {
@@ -783,6 +797,25 @@ export function SettingsTab({
             className="mt-1"
           />
         </label>
+        <label className="mt-2 block">
+          {mt("settings.proactiveAnniversaryAdvanceDays")}
+          <Input
+            type="number"
+            min={0}
+            max={30}
+            value={settings.proactive_anniversary_advance_days ?? 3}
+            onChange={(e) =>
+              update(
+                "proactive_anniversary_advance_days",
+                Number(e.target.value),
+              )
+            }
+            className="mt-1"
+          />
+          <p className="text-muted-foreground mt-1 text-xs">
+            {mt("settings.proactiveAnniversaryAdvanceDaysHint")}
+          </p>
+        </label>
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">{mt("settings.companionTitle")}</div>
@@ -934,6 +967,63 @@ export function SettingsTab({
             />
             {mt("settings.restoreMigrate")}
           </label>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 rounded-md border p-2 text-xs sm:grid-cols-3">
+          <Input
+            value={exportQuery}
+            placeholder={mt("settings.exportFilterQuery")}
+            onChange={(e) => setExportQuery(e.target.value)}
+            className="h-8 text-xs"
+          />
+          <select
+            className="text-foreground h-8 rounded-md border bg-transparent px-2 text-xs"
+            value={exportRealm}
+            onChange={(e) => setExportRealm(e.target.value)}
+          >
+            <option value="">{mt("entries.allRealms")}</option>
+            <option value="real">real</option>
+            <option value="fictional">fictional</option>
+            <option value="work">work</option>
+            <option value="unknown">unknown</option>
+          </select>
+          <select
+            className="text-foreground h-8 rounded-md border bg-transparent px-2 text-xs"
+            value={exportLayer}
+            onChange={(e) => setExportLayer(e.target.value)}
+          >
+            <option value="">{mt("entries.allLayers")}</option>
+            <option value="profile">profile</option>
+            <option value="relationship">relationship</option>
+            <option value="episodic">episodic</option>
+            <option value="procedural">procedural</option>
+            <option value="boundary">boundary</option>
+          </select>
+          <select
+            className="text-foreground h-8 rounded-md border bg-transparent px-2 text-xs"
+            value={exportStatus}
+            onChange={(e) => setExportStatus(e.target.value)}
+          >
+            <option value="">{mt("entries.allStatuses")}</option>
+            <option value="active">active</option>
+            <option value="pending_review">pending</option>
+            <option value="superseded">superseded</option>
+            <option value="archived">archived</option>
+          </select>
+          <select
+            className="text-foreground h-8 rounded-md border bg-transparent px-2 text-xs"
+            value={exportAudience}
+            onChange={(e) => setExportAudience(e.target.value)}
+          >
+            <option value="">{mt("timeline.allAudiences")}</option>
+            <option value="private">private</option>
+            <option value="all">all</option>
+          </select>
+          <Input
+            value={exportScope}
+            placeholder={mt("settings.exportFilterScope")}
+            onChange={(e) => setExportScope(e.target.value)}
+            className="h-8 text-xs"
+          />
         </div>
         {backupScope === "full" && (
           <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">

@@ -122,4 +122,48 @@ describe("memoryApi", () => {
       message: "request failed: 500",
     })
   })
+
+  it("supports capsule, ledger key rotation, and multi-domain relationship APIs", async () => {
+    await memoryApi.capsule("cluster/1", "dom_love")
+    await memoryApi.rotateLedgerKey()
+    await memoryApi.relationship(undefined, "dom_love")
+    await memoryApi.setRelationship("ai_name", "Momo", 0.9, "dom_love")
+    await memoryApi.evaluateStage("dom_love")
+    await memoryApi.deleteRelationshipKey("ai_mood", "dom_love")
+    await memoryApi.saveSettings({
+      available_channels: ["pico"],
+      available_web_channels: ["pico"],
+      proactive_anniversary_advance_days: 5,
+    } as Parameters<typeof memoryApi.saveSettings>[0])
+
+    assert.equal(
+      requests[0].url,
+      "/api/memory/capsule/cluster%2F1?domain_id=dom_love",
+    )
+    assert.equal(requests[1].url, "/api/memory/ledger/rotate-key")
+    assert.equal(requests[1].init?.method, "POST")
+    assert.deepEqual(JSON.parse(String(requests[1].init?.body)), {
+      confirm: true,
+    })
+    assert.equal(requests[2].url, "/api/memory/relationship?domain_id=dom_love")
+    assert.equal(
+      JSON.parse(String(requests[3].init?.body)).domain_id,
+      "dom_love",
+    )
+    assert.equal(
+      JSON.parse(String(requests[4].init?.body)).domain_id,
+      "dom_love",
+    )
+    assert.equal(
+      JSON.parse(String(requests[5].init?.body)).domain_id,
+      "dom_love",
+    )
+    const savedSettings = JSON.parse(String(requests[6].init?.body)) as Record<
+      string,
+      unknown
+    >
+    assert.equal("available_channels" in savedSettings, false)
+    assert.equal("available_web_channels" in savedSettings, false)
+    assert.equal(savedSettings.proactive_anniversary_advance_days, 5)
+  })
 })

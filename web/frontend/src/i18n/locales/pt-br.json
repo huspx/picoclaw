@@ -1206,8 +1206,17 @@
           "mcp_saved_env": "Env salvo do servidor MCP {{name}}",
           "mcp_env": "Env do servidor MCP {{name}}",
           "exec_timeout": "Tempo limite de execução",
-          "service_port": "Porta do serviço"
-        }
+          "service_port": "Porta do serviço",
+          "usage_budget_daily_limit": "Limite diário de tokens",
+          "usage_budget_per_turn_limit": "Limite por turno",
+          "routing_threshold": "Limite de roteamento",
+          "routing_emotional_weight": "Peso emocional",
+          "routing_complex_intent_weight": "Peso de intenção complexa"
+        },
+        "quiet_hours_format": "Início e fim devem usar HH:MM (00:00–23:59).",
+        "quiet_hours_same": "Início e fim não podem ser iguais.",
+        "routing_light_model_required": "Modelo leve é obrigatório quando o roteamento está ativo.",
+        "identity_duplicate": "ID de vínculo duplicado: {{id}}"
       },
       "ops": {
         "title": "Operações do sistema",
@@ -1234,7 +1243,56 @@
         "rolling_back": "Revertendo...",
         "rollback_success": "Reversão aplicada. Reinicie para usar a versão anterior.",
         "rollback_error": "Falha ao reverter atualização."
-      }
+      },
+      "mcp_refresh_tools": "Atualizar ferramentas MCP",
+      "mcp_refreshing": "Atualizando...",
+      "mcp_refresh_success": "Atualização de ferramentas MCP disparada.",
+      "mcp_refresh_error": "Falha ao atualizar ferramentas MCP.",
+      "quiet_hours_enabled": "Horário silencioso do heartbeat",
+      "quiet_hours_enabled_hint": "Silencia lembretes proativos do heartbeat durante a janela diária configurada.",
+      "quiet_hours_window": "Janela silenciosa",
+      "quiet_hours_window_hint": "Use formato 24h HH:MM e fuso horário IANA opcional (vazio usa hora local).",
+      "quiet_hours_start": "Início (HH:MM)",
+      "quiet_hours_end": "Fim (HH:MM)",
+      "quiet_hours_timezone": "Fuso horário (opcional)",
+      "usage_budget_enabled": "Disjuntor de orçamento de tokens",
+      "usage_budget_enabled_hint": "Interrompe turnos de LLM quando os limites diários ou por turno forem excedidos.",
+      "usage_budget_daily_limit": "Limite diário de tokens",
+      "usage_budget_daily_limit_hint": "Máximo de tokens por dia (0 desativa).",
+      "usage_budget_per_turn_limit": "Limite por turno",
+      "usage_budget_per_turn_limit_hint": "Máximo de tokens por turno (0 desativa).",
+      "identity_links": "Vínculos de identidade entre canais",
+      "identity_links_hint": "Mapeia múltiplos aliases channel:user_id para uma identidade canônica.",
+      "identity_links_id_placeholder": "ID canônico (ex: alice)",
+      "identity_links_aliases_placeholder": "Um alias por linha, ex:\ntelegram:123456\ndiscord:987654",
+      "identity_links_add": "Adicionar grupo de identidade",
+      "routing_enabled": "Roteamento inteligente de modelo",
+      "routing_enabled_hint": "Envia turnos simples para um modelo mais leve.",
+      "routing_light_model": "Modelo leve",
+      "routing_light_model_hint": "Nome do modelo em model_list para tarefas simples.",
+      "routing_light_model_placeholder": "Selecione ou digite model_name",
+      "routing_threshold": "Limite de complexidade",
+      "routing_threshold_hint": "Valor em [0, 1]. Acima do limite usa o modelo principal.",
+      "routing_intent_enabled": "Pesos de roteamento por intenção",
+      "routing_intent_enabled_hint": "Aumenta a pontuação para mensagens emocionais ou complexas.",
+      "routing_emotional_weight": "Peso emocional",
+      "routing_emotional_weight_hint": "Peso adicional em [0, 1] para mensagens emocionais.",
+      "routing_complex_intent_weight": "Peso de intenção complexa",
+      "routing_complex_intent_weight_hint": "Peso adicional em [0, 1] para pedidos complexos.",
+      "context_manager": "Gerenciador de contexto",
+      "context_manager_hint": "Escolha entre compactação legacy e Seahorse.",
+      "seahorse_db_path": "Caminho do DB Seahorse",
+      "seahorse_db_path_hint": "Caminho SQLite personalizado (padrão sessions/seahorse.db).",
+      "seahorse_per_agent_db": "Banco por agente",
+      "seahorse_per_agent_db_hint": "Usa um banco Seahorse separado para cada agente.",
+      "seahorse_summary_model": "Modelo de resumo",
+      "seahorse_summary_model_hint": "Modelo opcional para resumos de compactação Seahorse.",
+      "seahorse_summary_prompt": "Template de prompt de resumo",
+      "seahorse_summary_prompt_hint": "Template opcional para resumos de compactação.",
+      "seahorse_ignore_patterns": "Padrões de sessão ignorados",
+      "seahorse_ignore_patterns_hint": "Um padrão glob por linha para sessões excluídas.",
+      "seahorse_stateless_patterns": "Padrões de sessão sem estado",
+      "seahorse_stateless_patterns_hint": "Um padrão glob por linha para sessões sem persistência."
     },
     "logs": {
       "log_level_error": "Falha ao atualizar nível de log.",
@@ -1258,7 +1316,16 @@
       "usage_by_model": "Por modelo",
       "usage_by_purpose": "Por finalidade",
       "usage_empty": "Nenhum dado de uso ainda.",
-      "usage_error": "Falha ao carregar o uso de tokens."
+      "usage_error": "Falha ao carregar o uso de tokens.",
+      "events_title": "Eventos em tempo real (SSE)",
+      "events_live": "Ao vivo",
+      "events_connecting": "Conectando",
+      "events_error": "Erro",
+      "events_idle": "Inativo",
+      "events_start": "Assinar",
+      "events_stop": "Desconectar",
+      "events_filter_placeholder": "Filtrar tipo ou palavra-chave...",
+      "events_empty": "Aguardando eventos..."
     },
     "instructions": {
       "active": "Predefinição ativa",
@@ -1324,7 +1391,8 @@
       "review": "Revisão",
       "relationship": "Relacionamento e persona",
       "governance": "Governança",
-      "settings": "Configurações"
+      "settings": "Configurações",
+      "timeline": "Linha do tempo"
     },
     "tabDescriptions": {
       "overview": "Contagens, saúde e atividade recente da memória em resumo.",
@@ -1333,7 +1401,8 @@
       "review": "Aprove ou rejeite memórias incertas antes de entrarem nos prompts.",
       "relationship": "Inspecione estado do relacionamento, versões de persona e estado do companheiro neste domínio.",
       "governance": "Tarefas de limpeza, recibos do ledger, prontidão de recuperação e retenção.",
-      "settings": "Configure extração, domínios, busca semântica e estado do companheiro. Salve primeiro; reinicie quando o gateway pedir."
+      "settings": "Configure extração, domínios, busca semântica e estado do companheiro. Salve primeiro; reinicie quando o gateway pedir.",
+      "timeline": "Navegue por experiências compartilhadas, marcos e clusters temáticos ao longo do tempo."
     },
     "database": {
       "title": "Manutenção do banco",
@@ -1420,7 +1489,8 @@
         "familiar": "Familiar",
         "close": "Íntimo",
         "dependentRisk": "Modo protetivo"
-      }
+      },
+      "activeDomain": "Domínio de relacionamento"
     },
     "governance": {
       "recoveryTitle": "Portão de recuperação",
@@ -1476,7 +1546,27 @@
       "noReplay": "Nenhuma intenção reexecutável: {{summary}}",
       "replayConfirm": "{{summary}}\n\nIntenções bloqueadas não são executadas e exigem uma nova prévia para criar ações de manutenção sucessoras. Executar a parte reexecutável?",
       "replayDone": "Reexecução do ledger concluída: {{removed}} linhas ressuscitadas removidas, bloqueadas {{blocked}}, não aprovadas {{unapproved}}, não suportadas {{unsupported}}",
-      "summaryGenerated": "Resumo gerado e evidência vinculada"
+      "summaryGenerated": "Resumo gerado e evidência vinculada",
+      "ledgerKeys": "Chaves",
+      "originRetractionsSummary": "Retratações de origem: {{total}} no total ({{pending}} pendentes)",
+      "showRetractions": "Mostrar detalhes",
+      "hideRetractions": "Ocultar detalhes",
+      "rotateKey": "Rotacionar chave do ledger",
+      "rotatingKey": "Rotacionando...",
+      "rotateKeyConfirm": "Gerar uma nova chave HMAC ativa para forget-ledger.db? As chaves antigas são mantidas para verificação.",
+      "rotateKeyDone": "Chave do ledger rotacionada de {{oldKey}} para {{newKey}}.",
+      "suggestDomain": "Domínio",
+      "suggestMinMembers": "Mín. membros",
+      "suggestClusters": "Sugerir clusters",
+      "suggesting": "Sugerindo...",
+      "suggestDone": "Sugestão concluída ({{count}} candidato(s)).",
+      "approveCluster": "Aprovar cluster",
+      "clusterApproved": "Cluster {{id}} aprovado.",
+      "previewCapsule": "Visualizar capsule",
+      "capsuleTitle": "Capsule: {{title}}",
+      "capsuleTokens": "{{tokens}} tokens",
+      "capsuleTruncated": "truncado",
+      "capsuleEmpty": "Nenhum item visível nesta capsule."
     },
     "entries": {
       "searchPlaceholder": "Pesquisar conteúdo",
@@ -1484,7 +1574,18 @@
       "allLayers": "Todos os tipos",
       "allStatuses": "Todos os status",
       "noMatches": "Nenhuma memória correspondente",
-      "uncategorized": "Sem categoria"
+      "uncategorized": "Sem categoria",
+      "temporalTitle": "Tempo do evento",
+      "eventAt": "Data/hora do evento",
+      "eventStart": "Início do evento",
+      "eventEnd": "Fim do evento",
+      "eventPrecision": "Precisão",
+      "eventTimezone": "Fuso horário",
+      "inspectTitle": "Detalhes e dependências",
+      "usedIn": "Usado em (used_in)",
+      "noUsedIn": "Nenhum uso posterior registrado.",
+      "clusters": "Clusters",
+      "sources": "Fontes"
     },
     "migration": {
       "title": "Migração do banco em um clique (v3 → v4)",
@@ -1668,7 +1769,23 @@
       "opsTitle": "Operações recentes",
       "opsShow": "Mostrar",
       "opsHide": "Ocultar",
-      "opsEmpty": "Nenhum registro de operação ainda."
+      "opsEmpty": "Nenhum registro de operação ainda.",
+      "proactiveAnniversaryAdvanceDays": "Dias de antecedência de aniversário",
+      "proactiveAnniversaryAdvanceDaysHint": "Dias antes de aniversários ou datas especiais para lembrar (0–30, 0 desativa).",
+      "exportFilterQuery": "Palavra-chave (opcional)",
+      "exportFilterScope": "Escopo (opcional)"
+    },
+    "timeline": {
+      "domain": "Domínio",
+      "allDomains": "Todos os domínios",
+      "realm": "Realidade",
+      "audience": "Audiência",
+      "allAudiences": "Todas as audiências",
+      "startDate": "Data inicial",
+      "endDate": "Data final",
+      "limit": "Limite",
+      "empty": "Nenhum item da linha do tempo corresponde aos filtros atuais.",
+      "evidenceCount": "Evidências: {{count}}"
     }
   },
   "voice": {
