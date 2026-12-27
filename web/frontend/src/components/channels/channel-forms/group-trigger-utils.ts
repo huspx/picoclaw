@@ -1,15 +1,15 @@
 export interface GroupAutoReplyConfigValue {
   enabled?: boolean
-  confidence_threshold?: number
-  cooldown_seconds?: number
-  max_replies_per_hour?: number
-  min_messages_between_replies?: number
-  min_message_chars?: number
-  context_messages?: number
-  judge_model?: string
+  confidence_threshold?: number | null
+  cooldown_seconds?: number | null
+  max_replies_per_hour?: number | null
+  min_messages_between_replies?: number | null
+  min_message_chars?: number | null
+  context_messages?: number | null
+  judge_model?: string | null
   respect_quiet_hours?: boolean
-  allowed_groups?: string[]
-  denied_groups?: string[]
+  allowed_groups?: string[] | null
+  denied_groups?: string[] | null
 }
 
 export interface GroupTriggerConfigValue {
@@ -62,55 +62,60 @@ export function serializeGroupTriggerConfig(value: unknown): unknown {
       serializedAR.enabled = false
     }
 
-    const threshold = parseOptionalNumber(ar.confidence_threshold)
-    if (threshold !== undefined) {
-      serializedAR.confidence_threshold = Math.min(1, Math.max(0.5, threshold))
+    if ("confidence_threshold" in ar) {
+      const threshold = parseOptionalNumber(ar.confidence_threshold)
+      serializedAR.confidence_threshold =
+        threshold !== undefined ? Math.min(1, Math.max(0.5, threshold)) : null
     }
-    const cooldown = parseOptionalNumber(ar.cooldown_seconds)
-    if (cooldown !== undefined) {
-      serializedAR.cooldown_seconds = Math.max(0, Math.round(cooldown))
+    if ("cooldown_seconds" in ar) {
+      const cooldown = parseOptionalNumber(ar.cooldown_seconds)
+      serializedAR.cooldown_seconds =
+        cooldown !== undefined ? Math.max(0, Math.round(cooldown)) : null
     }
-    const maxPerHour = parseOptionalNumber(ar.max_replies_per_hour)
-    if (maxPerHour !== undefined) {
-      serializedAR.max_replies_per_hour = Math.min(
-        60,
-        Math.max(0, Math.round(maxPerHour)),
-      )
+    if ("max_replies_per_hour" in ar) {
+      const maxPerHour = parseOptionalNumber(ar.max_replies_per_hour)
+      serializedAR.max_replies_per_hour =
+        maxPerHour !== undefined
+          ? Math.min(60, Math.max(0, Math.round(maxPerHour)))
+          : null
     }
-    const minMsgs = parseOptionalNumber(ar.min_messages_between_replies)
-    if (minMsgs !== undefined) {
-      serializedAR.min_messages_between_replies = Math.min(
-        200,
-        Math.max(0, Math.round(minMsgs)),
-      )
+    if ("min_messages_between_replies" in ar) {
+      const minMsgs = parseOptionalNumber(ar.min_messages_between_replies)
+      serializedAR.min_messages_between_replies =
+        minMsgs !== undefined
+          ? Math.min(200, Math.max(0, Math.round(minMsgs)))
+          : null
     }
-    const minChars = parseOptionalNumber(ar.min_message_chars)
-    if (minChars !== undefined) {
-      serializedAR.min_message_chars = Math.min(
-        500,
-        Math.max(0, Math.round(minChars)),
-      )
+    if ("min_message_chars" in ar) {
+      const minChars = parseOptionalNumber(ar.min_message_chars)
+      serializedAR.min_message_chars =
+        minChars !== undefined
+          ? Math.min(500, Math.max(0, Math.round(minChars)))
+          : null
     }
-    const ctxMsgs = parseOptionalNumber(ar.context_messages)
-    if (ctxMsgs !== undefined) {
-      serializedAR.context_messages = Math.min(
-        30,
-        Math.max(0, Math.round(ctxMsgs)),
-      )
+    if ("context_messages" in ar) {
+      const ctxMsgs = parseOptionalNumber(ar.context_messages)
+      serializedAR.context_messages =
+        ctxMsgs !== undefined
+          ? Math.min(30, Math.max(0, Math.round(ctxMsgs)))
+          : null
     }
-    if (typeof ar.judge_model === "string" && ar.judge_model.trim() !== "") {
-      serializedAR.judge_model = ar.judge_model.trim()
+    if ("judge_model" in ar) {
+      serializedAR.judge_model =
+        typeof ar.judge_model === "string" && ar.judge_model.trim() !== ""
+          ? ar.judge_model.trim()
+          : null
     }
     if (typeof ar.respect_quiet_hours === "boolean") {
       serializedAR.respect_quiet_hours = ar.respect_quiet_hours
     }
-    const allowed = cleanStringList(ar.allowed_groups)
-    if (allowed.length > 0) {
-      serializedAR.allowed_groups = allowed
+    if ("allowed_groups" in ar) {
+      const allowed = cleanStringList(ar.allowed_groups)
+      serializedAR.allowed_groups = allowed.length > 0 ? allowed : null
     }
-    const denied = cleanStringList(ar.denied_groups)
-    if (denied.length > 0) {
-      serializedAR.denied_groups = denied
+    if ("denied_groups" in ar) {
+      const denied = cleanStringList(ar.denied_groups)
+      serializedAR.denied_groups = denied.length > 0 ? denied : null
     }
 
     if (

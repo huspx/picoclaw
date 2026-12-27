@@ -128,6 +128,22 @@ const DM_PAIRING_EXEMPT_TYPES = new Set([
   "teams_webhook",
 ])
 
+const GROUP_TRIGGER_CHANNEL_TYPES = new Set([
+  "telegram",
+  "discord",
+  "slack",
+  "feishu",
+  "dingtalk",
+  "qq",
+  "whatsapp_native",
+  "whatsapp",
+  "onebot",
+  "matrix",
+  "line",
+  "wecom",
+  "wecom_app",
+])
+
 function normalizeConfig(
   channel: SupportedChannel,
   rawConfig: ChannelConfig,
@@ -545,6 +561,10 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
     !DM_PAIRING_EXEMPT_TYPES.has((channel.config_key || "").toLowerCase()) &&
     !DM_PAIRING_EXEMPT_TYPES.has((channel.name || "").toLowerCase()) &&
     !DM_PAIRING_EXEMPT_TYPES.has((channel.type || "").toLowerCase())
+  const supportsGroupTrigger =
+    channel != null &&
+    (GROUP_TRIGGER_CHANNEL_TYPES.has((channel.type || "").toLowerCase()) ||
+      GROUP_TRIGGER_CHANNEL_TYPES.has((channel.name || "").toLowerCase()))
   const contextEnhancement = asRecord(editConfig.context_enhancement)
   const groupScene = asRecord(contextEnhancement.group)
   const privateScene = asRecord(contextEnhancement.private)
@@ -832,6 +852,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
               hiddenKeys={[...hiddenKeys, "bot_id"]}
               requiredKeys={requiredKeys}
               supportsStreaming
+              supportsGroupTrigger={supportsGroupTrigger}
               fieldErrors={fieldErrors}
               registerArrayFieldFlusher={registerArrayFieldFlusher}
               arrayFieldResetVersion={arrayFieldResetVersion}
@@ -847,13 +868,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
             hiddenKeys={hiddenKeys}
             requiredKeys={requiredKeys}
             supportsStreaming={channel?.name === "pico"}
-            supportsGroupTrigger={
-              channel?.name === "whatsapp_native" ||
-              channel?.name === "whatsapp" ||
-              channel?.name === "onebot" ||
-              channel?.name === "matrix" ||
-              channel?.name === "line"
-            }
+            supportsGroupTrigger={supportsGroupTrigger}
             fieldErrors={fieldErrors}
             registerArrayFieldFlusher={registerArrayFieldFlusher}
             arrayFieldResetVersion={arrayFieldResetVersion}

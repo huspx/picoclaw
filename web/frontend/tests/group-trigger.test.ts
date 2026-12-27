@@ -55,4 +55,28 @@ describe("serializeGroupTriggerConfig", () => {
       auto_reply: { enabled: false },
     })
   })
+
+  it("emits null for cleared optional fields so RFC 7396 merge patch deletes stale keys", () => {
+    const out = serializeGroupTriggerConfig({
+      mention_only: true,
+      auto_reply: {
+        enabled: true,
+        cooldown_seconds: undefined,
+        judge_model: "   ",
+        allowed_groups: [],
+        denied_groups: [" "],
+      },
+    })
+
+    assert.deepEqual(out, {
+      mention_only: true,
+      auto_reply: {
+        enabled: true,
+        cooldown_seconds: null,
+        judge_model: null,
+        allowed_groups: null,
+        denied_groups: null,
+      },
+    })
+  })
 })
