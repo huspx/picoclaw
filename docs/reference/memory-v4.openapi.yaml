@@ -97,7 +97,7 @@ paths:
   /memory/entries/{id}/inspect:
     parameters: [{$ref: "#/components/parameters/Id"}]
     get:
-      summary: Inspect evidence, relations, operations and clusters
+      summary: Inspect evidence, relations, operations, clusters, and used_in reverse dependencies
       responses:
         "200":
           description: Inspection
@@ -178,7 +178,8 @@ paths:
         "400": {description: Invalid or missing domain id}
   /memory/ledger/health:
     get:
-      summary: Forget ledger identity and pending count
+      summary: Forget ledger identity, key ring, pending count, and recent origin retractions
+      description: Returns key_ids, pending intent count, origin_retractions_total, origin_retractions_pending, and up to 50 recent origin_retractions.
       responses:
         "200":
           description: Ledger health
@@ -187,6 +188,34 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /memory/ledger/rotate-key:
+    post:
+      summary: Rotate the active HMAC key in forget-ledger.db while preserving historical keys
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: {type: boolean}
+      responses:
+        "200":
+          description: Key rotated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ledger_uuid: {type: string}
+                  old_key_id: {type: string}
+                  new_key_id: {type: string}
+                  key_ids:
+                    type: array
+                    items: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "409": {description: Forget ledger unavailable}
   /memory/ledger/replay:
     post:
       summary: Preview or execute eligible ledger replay

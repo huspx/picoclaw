@@ -1,8 +1,8 @@
 # PicoClaw 记忆系统完整性修复实施计划
 
 > - 文档状态：本文主体为 `0.7.25–0.7.26` 阶段历史整改计划与验收设计；现行代码基线已推进至 `v1.3.5`，最新演进与全部 8 项完成验收状态见下方「v1.3.5 现状复核」
-> - 编制日期：2026-11-28（`v1.3.5` 复核更新于 2026-12-26）
-> - 代码基线：现行 `v1.3.5`（`957b6645`；下文历史记录对应 `ad3b710f` / `0.7.26` 与 `b9249384` / `0.7.25`）
+> - 编制日期：2026-11-28（`v1.3.5` 复核更新于 2026-12-26；Web 后台接线补齐记录更新于 2026-12-27）
+> - 代码基线：现行 `v1.3.5` + 本地 Web 后台接线补齐（`957b6645` → `c8bc3da0`，暂未推送/发版；下文历史记录对应 `ad3b710f` / `0.7.26` 与 `b9249384` / `0.7.25`）
 > - Schema 基线：主库 Schema v4；不在 `Open` 中自动迁移或自愈业务数据
 > - 审计依据：当前源码、根 `AGENTS.md`、V4 实施计划 FR-01—FR-41、0.7.20 整改计划与发布说明、用户提供的只读参考快照
 > - 重要边界：计划正文仍是验收设计；已落地范围以 0.7.25/0.7.26 实施记录及下方 `v1.3.5` 现状复核为准。本文件不授权修改真实数据库、执行迁移、Replay、Cleanup、提交、打 tag、发布或线上部署
@@ -29,6 +29,11 @@
 - B 段自动主题建议、共同经历时间线与 `summary_enabled` / `allow_tool_forwarding` 保留字段接线（→ **Phase 3C**，已在 `v1.3.5` 完成并验收，`f7c6a8e7`）。
 - 承诺/纪念日自动提议与勿扰时段闭环（→ **Phase 6A**，已在 `v1.3.5` 完成并验收，`39b3fdd9`）。
 - 沟通偏好提案审批（→ **Phase 6B**，已在 `v1.3.5` 完成并验收，`28f27636`）。
+
+**`v1.3.5` 之后本地 Web 后台接线补齐（`bf6878a7`、`c8bc3da0`，待推送 CI，暂未发版）**
+
+- 后端补齐：`GET /api/memory/entries/{id}/inspect` 返回 `used_in` 反向依赖、`Store.Update` 支持校验并持久化 `event_at`/`event_start`/`event_end`/`event_time_precision`/`event_timezone`、`GET /api/memory/ledger/health` 返回 `origin_retractions_total`/`origin_retractions_pending`/最近 50 条 `origin_retractions`、新增 owner-only `POST /api/memory/ledger/rotate-key`（强制 `confirm=true`）。
+- 记忆页 UI 补齐：新增「时间线」Tab、自动主题聚类建议/审批与 Capsule 预览、多域关系状态切换、条目事件时间编辑与 `used_in` 依赖/来源/聚类展示、账本 `key_ids`/来源撤回明细与密钥轮换二次确认、NDJSON 筛选导出及 `proactive_anniversary_advance_days` 设置项。
 
 ## 0.7.26 一次性升级向导（2026-11-28）
 

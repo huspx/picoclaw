@@ -1,7 +1,7 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；Wave 4.3 长期扩展池仍按需单独立项
-> 代码基线：`v1.3.5`（基于 `v1.3.1` `81d9795b` → `957b6645`）
+> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；在 `v1.3.5` 之上已完成全部剩余 Web 后台接线补齐（本地提交 `bf6878a7`、`c8bc3da0`，待推送 CI，暂未发版）；Wave 4.3 长期扩展池仍按需单独立项
+> 代码基线：`v1.3.5` + 本地 Web 后台全量接线补齐（`957b6645` → `c8bc3da0`，暂未推送/发版）
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
@@ -289,6 +289,21 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已完成（v1.3.5，CI 全绿）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造（`77f028f4`/`23c64fc7`/`212ed6cd`） |
 | **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
 | **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+
+### v1.3.5 后续收口：Web 后台全量接线补齐（`bf6878a7`、`c8bc3da0`，待推送 CI）
+
+在不改变主库 Schema v4、配置 Schema v3 且零新增依赖的前提下，已于本地完成 1.3.5 全部剩余 Web 后台前后端接线（暂未推送远端、暂未发版）：
+
+- **后端增强（`bf6878a7`）**：
+  1. `InspectResult.UsedIn`（`pkg/memstore/types.go`、`pkg/memstore/governance.go`）：`GET /api/memory/entries/{id}/inspect` 透传 `used_in` 反向依赖（复用 `DependentChildrenForEntry`）。
+  2. `Store.Update` 事件时间字段（`pkg/memstore/store_write.go`）：支持校验（`validateTemporalInput`）并持久化 `event_at` / `event_start` / `event_end` / `event_time_precision` / `event_timezone`。
+  3. `Store.LedgerHealth` 来源撤回明细（`pkg/memstore/ledger.go`）：补充 `origin_retractions_total`、`origin_retractions_pending` 与最近 50 条 `origin_retractions`。
+  4. `POST /api/memory/ledger/rotate-key`（`web/backend/api/memory.go`、`web/backend/api/memory_maintenance.go`）：owner-only 账本密钥轮换接口（严格 JSON 解码，强制 `confirm=true`），并补充对应单测。
+- **前端 UI 全量补齐（`c8bc3da0`）**：
+  - **记忆页**：新增「时间线」Tab（`timeline-tab.tsx`）；治理页补齐自动主题聚类建议/审批、Capsule 预览、账本 `key_ids`、来源撤回明细与带二次确认的密钥轮换按钮；关系页补齐多域 `domain_id` 切换并透传读写接口；条目详情页补齐事件时间编辑与 `inspect` 详情（`used_in` 反向依赖、聚类、来源）；设置页补齐 `proactive_anniversary_advance_days`（0–30）与 NDJSON 按条件筛选导出。
+  - **可观测与工具**：新增带认证 `fetch` SSE 流式解析器与 `GatewayEventsCard`（支持具名事件与 keepalive 过滤）接入日志页；配置页 MCP 区块接入 `POST /api/tools/mcp/refresh` 手动刷新按钮。
+  - **核心配置页 5 组结构化表单**：补齐 `heartbeat.quiet_hours`、`usage_budget`、`session.identity_links`、`agents.defaults.routing`（含意图路由权重）及 Seahorse `agents.defaults.context_manager_config`。
+  - **国际化与验证**：5 套 locale 各 +115 keys，`check:i18n`（1,746 keys）、`prettier`、`tsc -b --noEmit`、`eslint`（0 error）与前端 `node --test`（41/41）通过；待推送远端跑完整 Go CI 验证。
 
 ### 统一验收门槛
 
