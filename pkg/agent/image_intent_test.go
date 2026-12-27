@@ -118,3 +118,28 @@ func TestImageGenerateOverlayPrefersGenerateImage(t *testing.T) {
 		t.Fatalf("search overlays = %#v", overlays)
 	}
 }
+
+func TestImageGenerationRequestedRecognizesEditing(t *testing.T) {
+	t.Parallel()
+	positives := []string{
+		"把这张图背景换成海边",
+		"帮我把图片改一下",
+		"edit this image to remove the glare",
+		"图生图：改成水彩风",
+	}
+	for _, message := range positives {
+		if !imageGenerationRequested(message) {
+			t.Fatalf("imageGenerationRequested(%q) = false, want true", message)
+		}
+	}
+	negatives := []string{
+		"不要编辑这张图",
+		"don't edit the image",
+		"描述一下这张图",
+	}
+	for _, message := range negatives {
+		if imageGenerationRequested(message) {
+			t.Fatalf("imageGenerationRequested(%q) = true, want false", message)
+		}
+	}
+}

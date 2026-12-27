@@ -23,6 +23,29 @@ type Provider interface {
 	Generate(ctx context.Context, req Request) ([]string, error)
 }
 
+// EditRequest describes a single-reference-image edit request.
+type EditRequest struct {
+	Prompt      string
+	Images      []ImageInput
+	Count       int
+	AspectRatio string
+	Quality     string
+}
+
+// ImageInput is one reference image uploaded to an editing provider.
+type ImageInput struct {
+	Data     []byte
+	MIMEType string
+	Filename string
+}
+
+// EditProvider is implemented by providers that support image-to-image
+// editing. Providers without it reject edit requests instead of silently
+// falling back to text-to-image generation.
+type EditProvider interface {
+	Edit(ctx context.Context, req EditRequest) ([]string, error)
+}
+
 // ResolveProvider builds the configured active provider.
 func ResolveProvider(cfg *config.Config) (Provider, string, error) {
 	if cfg == nil {
@@ -51,6 +74,8 @@ func NewProviderFromConfig(providerID string, profile config.GenerateImageProvid
 		return NewTeleAIProvider(profile)
 	case config.ImageProviderAgnes:
 		return NewAgnesProvider(profile)
+	case config.ImageProviderOpenAI:
+		return NewOpenAIProvider(profile)
 	default:
 		return nil, fmt.Errorf("unsupported image generation provider %q", providerID)
 	}

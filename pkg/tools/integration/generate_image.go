@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/imagegen"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -33,15 +36,17 @@ const (
 // provider, stores them in the workspace media cache, and sends them to the
 // active chat.
 type GenerateImageTool struct {
-	workspace      string
-	maxFileSize    int
-	mediaStore     media.MediaStore
-	channelGate    func(channel string) error
-	provider       imagegen.Provider
-	promptRefiner  func(ctx context.Context, prompt string) (string, error)
-	promptNotifier func(ctx context.Context, channel, chatID, content string) error
-	client         *http.Client
-	downloadWait   time.Duration
+	workspace           string
+	maxFileSize         int
+	mediaStore          media.MediaStore
+	channelGate         func(channel string) error
+	provider            imagegen.Provider
+	promptRefiner       func(ctx context.Context, prompt string) (string, error)
+	promptNotifier      func(ctx context.Context, channel, chatID, content string) error
+	client              *http.Client
+	downloadWait        time.Duration
+	restrictToWorkspace bool
+	allowReadPaths      []*regexp.Regexp
 }
 
 // NewGenerateImageTool creates the image generation tool. The HTTP client is
@@ -65,20 +70,22 @@ func NewGenerateImageTool(
 		return nil, fmt.Errorf("generate_image: create HTTP client: %w", err)
 	}
 	return &GenerateImageTool{
-		workspace:    workspace,
-		maxFileSize:  maxFileSize,
-		mediaStore:   store,
-		provider:     provider,
-		client:       client,
-		downloadWait: generateImageDownloadTimeout,
+		workspace:           workspace,
+		maxFileSize:         maxFileSize,
+		mediaStore:          store,
+		provider:            provider,
+		client:              client,
+		downloadWait:        generateImageDownloadTimeout,
+		restrictToWorkspace: true,
 	}, nil
 }
 
 func (t *GenerateImageTool) Name() string { return "generate_image" }
 
 func (t *GenerateImageTool) Description() string {
-	return "Generate one or more images from a text prompt and send them as the reply. " +
-		"Use this tool when the user asks you to draw, paint, or generate a new image. " +
+	return "Generate or edit images and send them as the reply. " +
+		"Use this tool when the user asks you to draw, paint, generate, or edit an image. " +
+		"When image is provided, edit that reference image according to prompt instead of generating from text alone. " +
 		"The generated images are the entire reply; do not also send a separate text reply. " +
 		"Pass the user's request as prompt (even if brief); the tool asks a text model to resolve " +
 		"unfamiliar entities and expand it into a detailed visual prompt before generation. " +
@@ -108,6 +115,12 @@ func (t *GenerateImageTool) Parameters() map[string]any {
 				"type":        "string",
 				"enum":        []string{"normal", "highres", "midres", "lowres"},
 				"description": "Generation quality; defaults to normal.",
+			},
+			"image": map[string]any{
+				"type": "string",
+				"description": "Optional reference image for image-to-image editing: " +
+					"a media:// reference, workspace-local image path, or public http(s) URL. " +
+					"When set, generate_image edits the image instead of generating from text alone.",
 			},
 		},
 		"required":             []string{"prompt"},
@@ -139,6 +152,15 @@ func (t *GenerateImageTool) SetPromptNotifier(
 	notifier func(ctx context.Context, channel, chatID, content string) error,
 ) {
 	t.promptNotifier = notifier
+}
+
+// SetReadPathPolicy configures local reference-image access for image editing,
+// mirroring send_image: relative paths resolve from workspace and, when
+// restrict is true, paths outside the workspace are rejected unless covered by
+// allowPaths (the inbound media temp directory is included by the agent).
+func (t *GenerateImageTool) SetReadPathPolicy(restrict bool, allowPaths []*regexp.Regexp) {
+	t.restrictToWorkspace = restrict
+	t.allowReadPaths = allowPaths
 }
 
 func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -193,14 +215,46 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 		return ErrorResult("quality must be one of normal, highres, midres, lowres")
 	}
 
+	imageInput := strings.TrimSpace(stringArg(args, "image"))
+	var (
+		editProvider imagegen.EditProvider
+		reference    imagegen.ImageInput
+	)
+	if imageInput != "" {
+		var ok bool
+		editProvider, ok = t.provider.(imagegen.EditProvider)
+		if !ok {
+			return ErrorResult("configured image provider does not support image editing")
+		}
+		var err error
+		reference, err = t.loadReferenceImage(ctx, imageInput)
+		if err != nil {
+			return ErrorResult(err.Error()).WithError(err)
+		}
+	}
+
 	effectivePrompt := t.refinePrompt(ctx, prompt)
-	t.notifyPrompt(ctx, channel, chatID, effectivePrompt)
-	refs, err := t.provider.Generate(ctx, imagegen.Request{
-		Prompt:      effectivePrompt,
-		Count:       count,
-		AspectRatio: aspectRatio,
-		Quality:     quality,
-	})
+	t.notifyPrompt(ctx, channel, chatID, effectivePrompt, imageInput != "")
+	var (
+		refs []string
+		err  error
+	)
+	if imageInput != "" {
+		refs, err = editProvider.Edit(ctx, imagegen.EditRequest{
+			Prompt:      effectivePrompt,
+			Images:      []imagegen.ImageInput{reference},
+			Count:       count,
+			AspectRatio: aspectRatio,
+			Quality:     quality,
+		})
+	} else {
+		refs, err = t.provider.Generate(ctx, imagegen.Request{
+			Prompt:      effectivePrompt,
+			Count:       count,
+			AspectRatio: aspectRatio,
+			Quality:     quality,
+		})
+	}
 	if err != nil {
 		return ErrorResult(err.Error()).WithError(err)
 	}
@@ -280,14 +334,22 @@ func (t *GenerateImageTool) refinePrompt(ctx context.Context, prompt string) str
 	return refined
 }
 
-func (t *GenerateImageTool) notifyPrompt(ctx context.Context, channel, chatID, prompt string) {
+func (t *GenerateImageTool) notifyPrompt(
+	ctx context.Context,
+	channel, chatID, prompt string,
+	editing bool,
+) {
 	if t.promptNotifier == nil || strings.TrimSpace(channel) == "" ||
 		strings.TrimSpace(chatID) == "" || strings.TrimSpace(prompt) == "" {
 		return
 	}
 	notifyCtx, cancel := context.WithTimeout(ctx, generateImagePromptNotifyTimeout)
 	defer cancel()
-	content := "正在生成图片，提示词：\n" + prompt
+	label := "正在生成图片，提示词：\n"
+	if editing {
+		label = "正在编辑图片，提示词：\n"
+	}
+	content := label + prompt
 	if err := t.promptNotifier(notifyCtx, channel, chatID, content); err != nil {
 		logger.WarnCF("generate-image", "failed to send image prompt preview", map[string]any{
 			"channel": channel,
@@ -427,4 +489,162 @@ func (t *GenerateImageTool) writeImageFile(body []byte, contentType, dir string)
 		return "", "", fmt.Errorf("close image cache file: %w", err)
 	}
 	return path, contentType, nil
+}
+
+const generateImageReferenceTimeout = 30 * time.Second
+
+// loadReferenceImage reads and validates a single reference image for editing.
+// Only media:// references, workspace-visible local paths, and public http(s)
+// URLs are accepted; other schemes are rejected.
+func (t *GenerateImageTool) loadReferenceImage(ctx context.Context, raw string) (imagegen.ImageInput, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return imagegen.ImageInput{}, errors.New("image is empty")
+	}
+	limit := int64(t.maxFileSize)
+	if limit <= 0 {
+		limit = config.DefaultMaxMediaSize
+	}
+
+	var (
+		data     []byte
+		filename string
+	)
+	lower := strings.ToLower(raw)
+	switch {
+	case strings.HasPrefix(lower, "media://"):
+		if t.mediaStore == nil {
+			return imagegen.ImageInput{}, errors.New("media store is not configured")
+		}
+		localPath, _, err := t.mediaStore.ResolveWithMeta(raw)
+		if err != nil {
+			return imagegen.ImageInput{}, fmt.Errorf("resolve media reference: %w", err)
+		}
+		body, err := readReferenceFile(localPath, limit)
+		if err != nil {
+			return imagegen.ImageInput{}, err
+		}
+		data = body
+		filename = filepath.Base(localPath)
+	case strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://"):
+		if len(raw) > 8192 {
+			return imagegen.ImageInput{}, errors.New("image URL exceeds 8192 characters")
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return imagegen.ImageInput{}, fmt.Errorf("invalid image URL: %w", err)
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return imagegen.ImageInput{}, errors.New("image URL must use http or https")
+		}
+		if parsed.Host == "" {
+			return imagegen.ImageInput{}, errors.New("image URL is missing a host")
+		}
+		if parsed.User != nil {
+			return imagegen.ImageInput{}, errors.New("image URL must not contain credentials")
+		}
+		body, err := t.fetchReferenceImage(ctx, raw, limit)
+		if err != nil {
+			return imagegen.ImageInput{}, err
+		}
+		data = body
+		filename = filepath.Base(parsed.Path)
+	case strings.Contains(raw, "://"):
+		return imagegen.ImageInput{}, fmt.Errorf("unsupported image URL scheme in %q", raw)
+	default:
+		resolved, err := fstools.ValidatePathWithAllowPaths(
+			raw,
+			t.workspace,
+			t.restrictToWorkspace,
+			t.allowReadPaths,
+		)
+		if err != nil {
+			return imagegen.ImageInput{}, fmt.Errorf("invalid image path: %w", err)
+		}
+		body, err := readReferenceFile(resolved, limit)
+		if err != nil {
+			return imagegen.ImageInput{}, err
+		}
+		data = body
+		filename = filepath.Base(resolved)
+	}
+
+	contentType := detectImageMIME(data)
+	if contentType == "" {
+		return imagegen.ImageInput{}, errors.New("reference content is not a supported image")
+	}
+	dims, err := media.InspectImageBytes(data)
+	if err != nil {
+		return imagegen.ImageInput{}, fmt.Errorf("invalid reference image: %w", err)
+	}
+	if err := media.ValidateImageDimensions(dims, media.MaxImagePixels); err != nil {
+		return imagegen.ImageInput{}, fmt.Errorf("rejected reference image: %w", err)
+	}
+	if strings.TrimSpace(filename) == "" || filename == "." {
+		filename = "reference" + imageExtension(contentType)
+	} else {
+		filename = imageDisplayName(filename, contentType)
+	}
+	return imagegen.ImageInput{
+		Data:     data,
+		MIMEType: contentType,
+		Filename: filename,
+	}, nil
+}
+
+func readReferenceFile(path string, limit int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("image file not found: %w", err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return nil, errors.New("image path is not a regular file")
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("reference image exceeds %d bytes", limit)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open reference image: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read reference image: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("reference image exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
+func (t *GenerateImageTool) fetchReferenceImage(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+	if err := utils.ValidateSafeHTTPURL(rawURL, nil, nil); err != nil {
+		return nil, fmt.Errorf("rejected image URL: %w", err)
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, generateImageReferenceTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create reference image request: %w", err)
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
+	utils.AllowConfiguredProxyFirstHop(req, t.client.Transport)
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download reference image: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("reference image download returned status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read reference image: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("reference image exceeds %d bytes", limit)
+	}
+	return data, nil
 }

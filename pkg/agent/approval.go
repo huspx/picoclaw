@@ -175,6 +175,7 @@ var (
 			"quality":      {},
 			"count":        {},
 			"n":            {},
+			"image":        {},
 		},
 		"transcribe_audio": {
 			"action": {}, "provider": {}, "model": {}, "path": {}, "file_path": {}, "language": {}, "url": {},

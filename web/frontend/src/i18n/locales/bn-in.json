@@ -989,7 +989,12 @@
           "cleaning_cache": "পরিষ্কার হচ্ছে...",
           "cache_clean_success": "{{count}} ক্যাশ করা ছবি পরিষ্কার হয়েছে।",
           "cache_clean_error": "ছবির ক্যাশ পরিষ্কার ব্যর্থ হয়েছে",
-          "clean_cache_hint": "শুধুমাত্র এক মিনিটের বেশি পুরোনো generate-image-* ছবি ফাইল মুছে ফেলা হয়।"
+          "clean_cache_hint": "শুধুমাত্র এক মিনিটের বেশি পুরোনো generate-image-* ছবি ফাইল মুছে ফেলা হয়।",
+          "provider_openai": "OpenAI সামঞ্জস্যপূর্ণ",
+          "edit_path": "এডিট পাথ (ইমেজ-টু-ইমেজ)",
+          "edit_path_hint": "একক রেফারেন্স ছবি এডিটের বহু-অংশ (multipart) এন্ডপয়েন্ট, যেমন /images/edits।",
+          "openai_size": "ডিফল্ট ছবির আকার",
+          "openai_size_hint": "aspect_ratio থেকে স্বয়ংক্রিয়ভাবে নির্ধারণ করতে খালি রাখুন, বা auto / WIDTHxHEIGHT দিন।"
         }
       }
     },

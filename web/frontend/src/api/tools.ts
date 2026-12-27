@@ -103,6 +103,7 @@ export async function updateWebSearchConfig(
 export interface MediaProviderConfig {
   base_url?: string
   submit_path?: string
+  edit_path?: string
   query_path?: string
   short_path?: string
   language?: string
@@ -140,6 +141,7 @@ export interface MediaConfigResponse {
 export interface MediaProviderUpdate {
   base_url?: string
   submit_path?: string
+  edit_path?: string
   query_path?: string
   short_path?: string
   language?: string

@@ -989,7 +989,12 @@
           "cleaning_cache": "Limpando...",
           "cache_clean_success": "{{count}} imagens em cache limpas.",
           "cache_clean_error": "Falha ao limpar cache de imagens",
-          "clean_cache_hint": "Apenas arquivos generate-image-* com mais de um minuto são removidos."
+          "clean_cache_hint": "Apenas arquivos generate-image-* com mais de um minuto são removidos.",
+          "provider_openai": "Compatível com OpenAI",
+          "edit_path": "Caminho de edição (imagem para imagem)",
+          "edit_path_hint": "Endpoint multipart para edição com uma imagem de referência, ex. /images/edits.",
+          "openai_size": "Tamanho padrão da imagem",
+          "openai_size_hint": "Deixe vazio para derivar de aspect_ratio, ou defina auto / LARGURAxALTURA."
         }
       }
     },

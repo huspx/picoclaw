@@ -1087,7 +1087,12 @@
           "cleaning_cache": "Cleaning...",
           "cache_clean_success": "Cleaned {{count}} cached images.",
           "cache_clean_error": "Failed to clean image cache",
-          "clean_cache_hint": "Only generate-image-* image files older than one minute are removed."
+          "clean_cache_hint": "Only generate-image-* image files older than one minute are removed.",
+          "provider_openai": "OpenAI compatible",
+          "edit_path": "Edit path (image-to-image)",
+          "edit_path_hint": "Multipart endpoint for single-reference image editing, e.g. /images/edits.",
+          "openai_size": "Default image size",
+          "openai_size_hint": "Leave empty to derive from aspect_ratio, or set auto / WIDTHxHEIGHT."
         }
       }
     },

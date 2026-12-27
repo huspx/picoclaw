@@ -24,7 +24,14 @@ var (
 	)
 	imageGenerateNegativePattern = regexp.MustCompile(
 		`(?i)(?:不要|不用|不需要|别|无需|不想)(?:再|给我|帮我)?(?:生成|画|绘制|创作|制作)?(?:个|张|一张|点|些)?(?:图片|照片|相片|插画|海报|壁纸|图)|` +
-			`(?:no|don't|do not)\s+(?:generate|draw|create|paint).{0,16}(?:images?|pictures?|photos?|drawings?)`,
+			`(?:不要|不用|别|不需要|无需)(?:帮我|给我)?(?:改图|修改|编辑|重绘|图生图|改这张图|修改这张图|编辑这张图)|` +
+			`(?:no|don't|do not)\s+(?:generate|draw|create|paint).{0,16}(?:images?|pictures?|photos?|drawings?)|` +
+			`(?:no|don't|do not)\s+(?:edit|modify|change|retouch|redraw).{0,16}(?:images?|pictures?|photos?|drawings?)`,
+	)
+	imageEditPositivePattern = regexp.MustCompile(
+		`(?i)(?:把|将)(?:这|那)?(?:张|个|幅|副)?(?:图|图片|照片|相片|画)[^，。！？,.!?]{0,24}(?:改|修改|编辑|变成|换成|替换|重绘|生成)|` +
+			`(?:编辑|修改|改图|修图|重绘|图生图|基于这张图|参考这张图|以这张图为参考)|` +
+			`(?:edit|modify|change|retouch|redraw|inpaint|image-to-image)\s+(?:this\s+|the\s+)?(?:image|picture|photo|pic|drawing|background)`,
 	)
 	imageSearchPositivePattern = regexp.MustCompile(
 		`(?i)(?:以图搜图|搜同款|找同款|搜相似图|找相似图|搜一下这张图|搜这张图|找这张图|` +
@@ -174,6 +181,43 @@ func imageSearchRequested(text string) bool {
 	return imageSearchPositivePattern.MatchString(text)
 }
 
+// imageEditRequested reports whether the message explicitly asks to edit or
+// retouch an existing image. Explicit negative instructions win so phrases such
+// as "不要编辑这张图" are not treated as generation requests. It runs before
+// generic negative phrases (such as "这张图") so genuine edit requests are not
+// mistaken for image-analysis requests.
+func imageEditRequested(message string) bool {
+	text := strings.ToLower(strings.TrimSpace(message))
+	if text == "" {
+		return false
+	}
+	for _, phrase := range []string{
+		"不要改图",
+		"别改图",
+		"不用改图",
+		"不需要改图",
+		"不要编辑",
+		"别编辑",
+		"不用编辑",
+		"不需要编辑",
+		"不要修图",
+		"别修图",
+		"不要重绘",
+		"别重绘",
+		"don't edit",
+		"do not edit",
+		"don't modify",
+		"do not modify",
+		"don't retouch",
+		"do not retouch",
+	} {
+		if strings.Contains(text, phrase) {
+			return false
+		}
+	}
+	return imageEditPositivePattern.MatchString(text)
+}
+
 // imageReplyRequested reports whether the current user message explicitly asks
 // for an image or sticker. Negative instructions win over request phrases.
 func imageReplyRequested(message string) bool {
@@ -251,6 +295,9 @@ func imageGenerationRequested(message string) bool {
 	if text == "" {
 		return false
 	}
+	if imageEditRequested(text) {
+		return true
+	}
 	for _, phrase := range imageReplyNegativePhrases {
 		if strings.Contains(text, phrase) {
 			// A "don't send an image" phrase still allows explicit generation
@@ -262,7 +309,7 @@ func imageGenerationRequested(message string) bool {
 	if imageReplyNegativePattern.MatchString(text) || imageGenerateNegativePattern.MatchString(text) {
 		return false
 	}
-	return imageGeneratePositivePattern.MatchString(text)
+	return imageGeneratePositivePattern.MatchString(text) || imageEditPositivePattern.MatchString(text)
 }
 
 func imageGeneratePromptPart() PromptPart {
@@ -275,8 +322,11 @@ func imageGeneratePromptPart() PromptPart {
 			Name: "image.generate",
 		},
 		Title: "Image generation requested",
-		Content: "The user asked you to create a new image. " +
+		Content: "The user asked you to create or edit an image. " +
 			"Call the `generate_image` tool with a concrete `prompt` describing the subject, style and composition. " +
+			"When the user asks to modify, retouch, or edit an existing image and its reference is available " +
+			"(for example an image path tag such as [image:/path] or media:// reference in the current message), " +
+			"pass that reference in the `image` parameter so the tool performs image-to-image editing. " +
 			"Map requested shapes to `aspect_ratio` (default 1:1) and image count to `count` (1-4). " +
 			"The generated image is the reply: do not call `send_file` and do not send a separate text reply. " +
 			"If `generate_image` fails, explain briefly in text instead.",

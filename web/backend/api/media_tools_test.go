@@ -285,6 +285,26 @@ func TestHandleUpdateMediaConfigValidation(t *testing.T) {
 			}},
 			want: http.StatusBadRequest,
 		},
+		{
+			name: "bad edit path",
+			body: mediaConfigUpdate{GenerateImage: &mediaImageUpdate{
+				ActiveProvider: config.ImageProviderOpenAI,
+				Providers: map[string]mediaProviderUpdate{
+					config.ImageProviderOpenAI: {EditPath: "no-leading-slash"},
+				},
+			}},
+			want: http.StatusBadRequest,
+		},
+		{
+			name: "bad openai size",
+			body: mediaConfigUpdate{GenerateImage: &mediaImageUpdate{
+				ActiveProvider: config.ImageProviderOpenAI,
+				Providers: map[string]mediaProviderUpdate{
+					config.ImageProviderOpenAI: {Size: "2K"},
+				},
+			}},
+			want: http.StatusBadRequest,
+		},
 	}
 	for _, tc := range cases {
 		body, _ := json.Marshal(tc.body)
@@ -368,5 +388,65 @@ func TestHandleCleanImageCacheRemovesOldGeneratedFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(sendPath); err != nil {
 		t.Fatalf("send_image cache must remain: %v", err)
+	}
+}
+
+func TestHandleUpdateMediaConfigOpenAISettings(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	apiKey := "openai-image-key"
+	update := mediaConfigUpdate{
+		GenerateImage: &mediaImageUpdate{
+			ActiveProvider: config.ImageProviderOpenAI,
+			Providers: map[string]mediaProviderUpdate{
+				config.ImageProviderOpenAI: {
+					BaseURL:                "https://gateway.example.test/v1",
+					SubmitPath:             "/images/generations",
+					EditPath:               "/images/edits",
+					Model:                  "gpt-image-test",
+					Size:                   "1536x1024",
+					TimeoutSeconds:         600,
+					DownloadTimeoutSeconds: 120,
+					APIKey:                 &apiKey,
+				},
+			},
+		},
+	}
+	body, _ := json.Marshal(update)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/tools/media-config", strings.NewReader(string(body)))
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp mediaConfigResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if resp.GenerateImage.ActiveProvider != config.ImageProviderOpenAI {
+		t.Fatalf("active_provider = %q", resp.GenerateImage.ActiveProvider)
+	}
+	profile := resp.GenerateImage.Providers[config.ImageProviderOpenAI]
+	if profile.EditPath != "/images/edits" || profile.Size != "1536x1024" ||
+		profile.Model != "gpt-image-test" || !profile.APIKeySet {
+		t.Fatalf("openai profile response = %+v", profile)
+	}
+	if strings.Contains(rec.Body.String(), apiKey) {
+		t.Fatal("response must not leak API key")
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	openaiProfile := cfg.Tools.GenerateImage.Providers[config.ImageProviderOpenAI]
+	if openaiProfile.EditPath != "/images/edits" || openaiProfile.Model != "gpt-image-test" ||
+		openaiProfile.Size != "1536x1024" || openaiProfile.APIKey.String() != apiKey {
+		t.Fatalf("saved openai profile mismatch: %+v", openaiProfile)
 	}
 }

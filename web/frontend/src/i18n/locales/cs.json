@@ -989,7 +989,12 @@
           "cleaning_cache": "Čištění...",
           "cache_clean_success": "Vyčištěno {{count}} obrázků v cache.",
           "cache_clean_error": "Nepodařilo se vyčistit cache obrázků",
-          "clean_cache_hint": "Odstraňují se pouze soubory generate-image-* starší než jedna minuta."
+          "clean_cache_hint": "Odstraňují se pouze soubory generate-image-* starší než jedna minuta.",
+          "provider_openai": "Kompatibilní s OpenAI",
+          "edit_path": "Cesta úprav (obrázek na obrázek)",
+          "edit_path_hint": "Multipart endpoint pro úpravu s jedním referenčním obrázkem, např. /images/edits.",
+          "openai_size": "Výchozí velikost obrázku",
+          "openai_size_hint": "Ponechte prázdné pro odvození z aspect_ratio, nebo zadejte auto / WIDTHxHEIGHT."
         }
       }
     },

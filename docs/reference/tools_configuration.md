@@ -241,14 +241,14 @@ image. The tool is enabled by default.
 
 ### `generate_image`
 
-`generate_image` creates images from a text prompt through the configured image-generation Provider, stores them through the media store, and sends them to the active chat as the reply. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`). The active Provider must have a credential configured.
+`generate_image` creates images from a text prompt, or edits a reference image when `image` is provided, through the configured image-generation Provider, stores them through the media store, and sends them to the active chat as the reply. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`). The active Provider must have a credential configured; the `openai` compatible Provider also requires a model name.
 
 | Setting | Type | Default | Meaning |
 |---------|------|---------|---------|
 | `tools.generate_image.enabled` | bool | `false` | Enable the image-generation tool |
 | `tools.generate_image.chat_scope.private` | bool | `true` | Allow in private chats |
 | `tools.generate_image.chat_scope.group` | bool | `false` | Allow in group/public chats |
-| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation (`teleai` or `agnes`) |
+| `tools.generate_image.active_provider` | string | `teleai` | Provider profile used for generation (`teleai`, `agnes` or `openai`) |
 
 Tool parameters (`additionalProperties: false`):
 
@@ -258,6 +258,7 @@ Tool parameters (`additionalProperties: false`):
 | `aspect_ratio` | string | no | One of `1:1`, `9:16`, `16:9`, `4:3`, `3:4`, `2:3`, `3:2`; default `1:1` |
 | `count` | integer | no | Number of images, 1–4; default `1` |
 | `quality` | string | no | One of `normal`, `highres`, `midres`, `lowres`; default `normal` |
+| `image` | string | no | Reference image for image-to-image editing: a `media://` reference, workspace-local image path, or public http(s) URL; only supported when the active Provider implements editing |
 
 Provider profile fields (`tools.generate_image.providers.<id>`):
 
@@ -265,16 +266,17 @@ Provider profile fields (`tools.generate_image.providers.<id>`):
 |-------|------|---------|-------------|
 | `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API origin |
 | `submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | Submission endpoint path |
+| `edit_path` | string | `/images/edits` | Single-reference image editing path for the OpenAI-compatible Provider |
 | `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | Async result polling path |
 | `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | Base URL prepended to relative result paths |
 | `model` | string | `Xing-Image2.0` | Model identifier |
 | `task_id` | int | `10001` | TeleAI provider task identifier |
-| `size` | string | `2K` | Agnes output size tier (`1K`, `2K`, `3K`, `4K`) |
+| `size` | string | `2K` | Agnes output size tier (`1K`, `2K`, `3K`, `4K`); the OpenAI-compatible Provider accepts `auto` or `WIDTHxHEIGHT` (e.g. `1024x1024`) and derives one from `aspect_ratio` when empty |
 | `timeout_seconds` | int | `600` | Overall polling timeout in seconds (clamped to 60–1800) |
 | `poll_interval_seconds` | int | `3` | Poll interval in seconds (clamped to 1–10) |
 | `download_timeout_seconds` | int | `120` | Per-image download timeout in seconds |
 
-Two profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0, submit + poll + file base URL) and `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations` using `size` + `ratio` and `extra_body.response_format`). Select one with `active_provider`.
+Three profiles are pre-configured: `teleai` (asynchronous Xing-Image2.0, submit + poll + file base URL), `agnes` (`agnes-image-2.5-flash`, synchronous `POST https://apihub.agnes-ai.cn/v1/images/generations` using `size` + `ratio` and `extra_body.response_format`) and `openai` (OpenAI-compatible synchronous API: text-to-image `POST {base_url}/images/generations`, single-reference editing `POST {base_url}/images/edits` multipart). Select one with `active_provider`. The `openai` model name is empty by default and must be configured in the dashboard or `config.json`; when `size` is empty, `aspect_ratio` maps to `1024x1024` / `1024x1536` / `1536x1024`, and `quality` maps to `low`/`medium`/`high`.
 
 Before calling the image provider, the agent runtime refines the `prompt` with one fast, tool-free call to the agent's current text model: it identifies entities referenced in a brief request (for example a pelican or Qin Shi Huang) and expands them into concrete visual features, scene, composition, lighting and style while preserving the user's original intent. The call has a 20-second budget and 600-token cap; the result is normalized, capped at 2000 characters, and falls back to the raw prompt on any failure. Immediately before invoking the image provider, the runtime sends the effective prompt back to the originating chat (10-second timeout; delivery failures log a warning and do not block generation). The refinement uses the current agent text model and requires no extra configuration.
 
@@ -288,6 +290,8 @@ generate_image:
       app_id: "YOUR_TELEAI_APP_ID"
     agnes:
       api_key: "YOUR_AGNES_API_KEY"
+    openai:
+      api_key: "YOUR_OPENAI_API_KEY"
 ```
 
 ```json
@@ -315,6 +319,14 @@ generate_image:
           "model": "agnes-image-2.5-flash",
           "size": "2K",
           "timeout_seconds": 360,
+          "download_timeout_seconds": 120
+        },
+        "openai": {
+          "base_url": "https://api.openai.com/v1",
+          "submit_path": "/images/generations",
+          "edit_path": "/images/edits",
+          "model": "",
+          "timeout_seconds": 600,
           "download_timeout_seconds": 120
         }
       }

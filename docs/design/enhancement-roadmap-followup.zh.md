@@ -267,7 +267,7 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 |---|---|---|
 | **本地文档独立 RAG 知识库** | 复用 sqlite + 现有分块/Embedding 管线，独立库不改主库 v4 | 与伴侣长期记忆物理隔离 |
 | **RSS 订阅摘要** | 标准库 `encoding/xml` 零新依赖，需增加订阅源配置 | 抓取须沿用既有 SSRF 防护 |
-| **OpenAI 兼容生图 / 图生图编辑** | 复用现有 `openai-go/v3`，需增 Provider 配置 | 凭据只写 `.security.yml` |
+| **OpenAI 兼容生图 / 图生图编辑** | **已实施（待 CI 验收）**：新增 `openai` 图片 Provider（`/images/generations` + `/images/edits`）、`edit_path` 配置与 `generate_image` 的 `image` 单参考图编辑参数 | 凭据只写 `.security.yml`；默认模型名留空，仅支持单参考图 |
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
 | **CalDAV 日历 / S3 或 WebDAV 异地备份** | 需外部服务凭据与同步策略配置 | 凭据只写 `.security.yml`，备份沿用校验约束 |

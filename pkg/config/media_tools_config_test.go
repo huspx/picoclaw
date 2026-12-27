@@ -64,6 +64,16 @@ func TestMediaToolDefaults(t *testing.T) {
 		agnesProfile.Size != "2K" {
 		t.Fatalf("default Agnes image profile mismatch: %+v", agnesProfile)
 	}
+	openaiProfile, ok := img.Providers[ImageProviderOpenAI]
+	if !ok {
+		t.Fatal("default OpenAI image provider missing")
+	}
+	if openaiProfile.BaseURL != "https://api.openai.com/v1" ||
+		openaiProfile.SubmitPath != "/images/generations" ||
+		openaiProfile.EditPath != "/images/edits" ||
+		openaiProfile.Model != "" {
+		t.Fatalf("default OpenAI image profile mismatch: %+v", openaiProfile)
+	}
 
 	asr := cfg.Tools.TranscribeAudio
 	if asr.ActiveProvider != ASRProviderTeleAI {
@@ -130,6 +140,9 @@ func TestMediaToolLegacyConfigLoads(t *testing.T) {
 	}
 	if cfg.Tools.GenerateImage.Providers[ImageProviderTeleAI].BaseURL == "" {
 		t.Fatal("legacy config must inherit default TeleAI image provider profile")
+	}
+	if _, ok := cfg.Tools.GenerateImage.Providers[ImageProviderOpenAI]; !ok {
+		t.Fatal("legacy config must inherit default OpenAI image provider profile")
 	}
 }
 

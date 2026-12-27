@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 type mediaProviderConfig struct {
 	BaseURL                string `json:"base_url,omitempty"`
 	SubmitPath             string `json:"submit_path,omitempty"`
+	EditPath               string `json:"edit_path,omitempty"`
 	QueryPath              string `json:"query_path,omitempty"`
 	ShortPath              string `json:"short_path,omitempty"`
 	FilePath               string `json:"file_path,omitempty"`
@@ -41,6 +43,7 @@ type mediaProviderConfig struct {
 type mediaProviderUpdate struct {
 	BaseURL                string  `json:"base_url"`
 	SubmitPath             string  `json:"submit_path"`
+	EditPath               string  `json:"edit_path"`
 	QueryPath              string  `json:"query_path"`
 	ShortPath              string  `json:"short_path"`
 	FilePath               string  `json:"file_path"`
@@ -152,6 +155,7 @@ func buildMediaConfigResponse(cfg *config.Config) mediaConfigResponse {
 		imageProviders[id] = mediaProviderConfig{
 			BaseURL:                profile.BaseURL,
 			SubmitPath:             profile.SubmitPath,
+			EditPath:               profile.EditPath,
 			QueryPath:              profile.QueryPath,
 			FileBaseURL:            profile.FileBaseURL,
 			Model:                  profile.Model,
@@ -207,7 +211,7 @@ func applyGenerateImageConfig(cfg *config.Config, update *mediaImageUpdate) erro
 	if !ok {
 		return fmt.Errorf("generate_image provider %q is missing from providers", active)
 	}
-	if err := validateImageProviderUpdate(profile); err != nil {
+	if err := validateImageProviderUpdate(active, profile); err != nil {
 		return err
 	}
 	cfg.Tools.GenerateImage.ActiveProvider = active
@@ -215,7 +219,7 @@ func applyGenerateImageConfig(cfg *config.Config, update *mediaImageUpdate) erro
 		cfg.Tools.GenerateImage.Providers = make(map[string]config.GenerateImageProviderConfig)
 	}
 	for id, patch := range update.Providers {
-		if err := validateImageProviderUpdate(patch); err != nil {
+		if err := validateImageProviderUpdate(id, patch); err != nil {
 			return err
 		}
 		current, exists := cfg.Tools.GenerateImage.Providers[id]
@@ -227,6 +231,9 @@ func applyGenerateImageConfig(cfg *config.Config, update *mediaImageUpdate) erro
 		}
 		if patch.SubmitPath != "" {
 			current.SubmitPath = strings.TrimSpace(patch.SubmitPath)
+		}
+		if patch.EditPath != "" {
+			current.EditPath = strings.TrimSpace(patch.EditPath)
 		}
 		if patch.QueryPath != "" {
 			current.QueryPath = strings.TrimSpace(patch.QueryPath)
@@ -319,7 +326,7 @@ func applyTranscribeAudioConfig(cfg *config.Config, update *mediaASRUpdate) erro
 	return nil
 }
 
-func validateImageProviderUpdate(patch mediaProviderUpdate) error {
+func validateImageProviderUpdate(providerID string, patch mediaProviderUpdate) error {
 	if _, err := validateOptionalHTTPURL(patch.BaseURL, "generate_image base_url"); err != nil {
 		return err
 	}
@@ -328,6 +335,7 @@ func validateImageProviderUpdate(patch mediaProviderUpdate) error {
 	}
 	for name, path := range map[string]string{
 		"submit_path": patch.SubmitPath,
+		"edit_path":   patch.EditPath,
 		"query_path":  patch.QueryPath,
 	} {
 		if path != "" && !strings.HasPrefix(strings.TrimSpace(path), "/") {
@@ -337,14 +345,38 @@ func validateImageProviderUpdate(patch mediaProviderUpdate) error {
 	if patch.TaskID < 0 {
 		return fmt.Errorf("generate_image task_id must be positive")
 	}
-	if patch.Size != "" {
-		switch strings.ToUpper(strings.TrimSpace(patch.Size)) {
-		case "1K", "2K", "3K", "4K":
-		default:
-			return fmt.Errorf("generate_image size must be one of 1K, 2K, 3K, 4K")
+	if strings.TrimSpace(patch.Size) != "" {
+		size := strings.TrimSpace(patch.Size)
+		if strings.EqualFold(strings.TrimSpace(providerID), config.ImageProviderOpenAI) {
+			if err := validateOpenAIImageSize(size); err != nil {
+				return err
+			}
+		} else {
+			switch strings.ToUpper(size) {
+			case "1K", "2K", "3K", "4K":
+			default:
+				return fmt.Errorf("generate_image size must be one of 1K, 2K, 3K, 4K")
+			}
 		}
 	}
 	return validateTimeout(patch.TimeoutSeconds, patch.PollIntervalSeconds, patch.DownloadTimeoutSeconds)
+}
+
+func validateOpenAIImageSize(size string) error {
+	if strings.EqualFold(size, "auto") {
+		return nil
+	}
+	lower := strings.ToLower(size)
+	parts := strings.Split(lower, "x")
+	if len(parts) != 2 {
+		return fmt.Errorf("generate_image size must be auto or WIDTHxHEIGHT")
+	}
+	width, errWidth := strconv.Atoi(parts[0])
+	height, errHeight := strconv.Atoi(parts[1])
+	if errWidth != nil || errHeight != nil || width <= 0 || height <= 0 {
+		return fmt.Errorf("generate_image size must be auto or WIDTHxHEIGHT")
+	}
+	return nil
 }
 
 func validateASRProviderUpdate(patch mediaProviderUpdate) error {
@@ -424,7 +456,13 @@ func imageProviderConfigured(cfg *config.Config) bool {
 	if !ok {
 		return false
 	}
-	return strings.TrimSpace(profile.BaseURL) != "" && profile.APIKey.String() != ""
+	if strings.TrimSpace(profile.BaseURL) == "" || profile.APIKey.String() == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(active), config.ImageProviderOpenAI) {
+		return strings.TrimSpace(profile.Model) != ""
+	}
+	return true
 }
 
 func asrProviderConfigured(cfg *config.Config) bool {

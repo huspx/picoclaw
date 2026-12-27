@@ -33,6 +33,7 @@ interface MediaSettingsTabProps {
 interface ProviderDraft {
   base_url: string
   submit_path: string
+  edit_path: string
   query_path: string
   file_base_url: string
   model: string
@@ -58,6 +59,7 @@ function toProviderDraft(profile: MediaProviderConfig): ProviderDraft {
   return {
     base_url: profile.base_url ?? "",
     submit_path: profile.submit_path ?? "",
+    edit_path: profile.edit_path ?? "",
     query_path: profile.query_path ?? "",
     file_base_url: profile.file_base_url ?? "",
     model: profile.model ?? "",
@@ -90,6 +92,7 @@ function providerUpdate(provider: ProviderDraft): MediaProviderUpdate {
   return {
     base_url: provider.base_url.trim(),
     submit_path: provider.submit_path.trim(),
+    edit_path: provider.edit_path.trim(),
     query_path: provider.query_path.trim(),
     file_base_url: provider.file_base_url.trim(),
     model: provider.model.trim(),
@@ -297,7 +300,12 @@ export function MediaSettingsTab({
                               "pages.agent.tools.media.provider_agnes",
                               "Agnes (Image 2.5 Flash)",
                             )
-                          : id}
+                          : id === "openai"
+                            ? t(
+                                "pages.agent.tools.media.provider_openai",
+                                "OpenAI compatible",
+                              )
+                            : id}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -329,44 +337,75 @@ export function MediaSettingsTab({
                 }
               />
             </Field>
-            <Field
-              label={t("pages.agent.tools.media.query_path", "Query path")}
-            >
-              <Input
-                value={provider.query_path}
-                onChange={(e) =>
-                  patchProvider((c) => ({ ...c, query_path: e.target.value }))
-                }
-              />
-            </Field>
-            <Field
-              label={t(
-                "pages.agent.tools.media.file_base_url",
-                "File base URL",
-              )}
-            >
-              <Input
-                value={provider.file_base_url}
-                onChange={(e) =>
-                  patchProvider((c) => ({
-                    ...c,
-                    file_base_url: e.target.value,
-                  }))
-                }
-              />
-            </Field>
-            <Field label={t("pages.agent.tools.media.task_id", "Task ID")}>
-              <Input
-                type="number"
-                value={provider.task_id}
-                onChange={(e) =>
-                  patchProvider((c) => ({
-                    ...c,
-                    task_id: Number(e.target.value) || 0,
-                  }))
-                }
-              />
-            </Field>
+            {providerId === "openai" ? (
+              <Field
+                label={t(
+                  "pages.agent.tools.media.edit_path",
+                  "Edit path (image-to-image)",
+                )}
+                hint={t(
+                  "pages.agent.tools.media.edit_path_hint",
+                  "Multipart endpoint for single-reference image editing, e.g. /images/edits.",
+                )}
+              >
+                <Input
+                  value={provider.edit_path}
+                  onChange={(e) =>
+                    patchProvider((c) => ({
+                      ...c,
+                      edit_path: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+            ) : null}
+            {providerId !== "openai" ? (
+              <Field
+                label={t("pages.agent.tools.media.query_path", "Query path")}
+              >
+                <Input
+                  value={provider.query_path}
+                  onChange={(e) =>
+                    patchProvider((c) => ({
+                      ...c,
+                      query_path: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+            ) : null}
+            {providerId === "teleai" ? (
+              <Field
+                label={t(
+                  "pages.agent.tools.media.file_base_url",
+                  "File base URL",
+                )}
+              >
+                <Input
+                  value={provider.file_base_url}
+                  onChange={(e) =>
+                    patchProvider((c) => ({
+                      ...c,
+                      file_base_url: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+            ) : null}
+            {providerId === "teleai" ? (
+              <Field label={t("pages.agent.tools.media.task_id", "Task ID")}>
+                <Input
+                  type="number"
+                  value={provider.task_id}
+                  onChange={(e) =>
+                    patchProvider((c) => ({
+                      ...c,
+                      task_id: Number(e.target.value) || 0,
+                    }))
+                  }
+                />
+              </Field>
+            ) : null}
             {providerId === "agnes" ? (
               <Field label={t("pages.agent.tools.media.size", "Image size")}>
                 <Select
@@ -386,6 +425,26 @@ export function MediaSettingsTab({
                     ))}
                   </SelectContent>
                 </Select>
+              </Field>
+            ) : null}
+            {providerId === "openai" ? (
+              <Field
+                label={t(
+                  "pages.agent.tools.media.openai_size",
+                  "Default image size",
+                )}
+                hint={t(
+                  "pages.agent.tools.media.openai_size_hint",
+                  "Leave empty to derive from aspect_ratio, or set auto / WIDTHxHEIGHT.",
+                )}
+              >
+                <Input
+                  value={provider.size}
+                  placeholder="auto"
+                  onChange={(e) =>
+                    patchProvider((c) => ({ ...c, size: e.target.value }))
+                  }
+                />
               </Field>
             ) : null}
             <Field
@@ -439,22 +498,24 @@ export function MediaSettingsTab({
                 }
               />
             </Field>
-            <Field label={t("pages.agent.tools.media.app_id", "App ID")}>
-              <Input
-                value={provider.app_id}
-                placeholder={
-                  provider.app_id_set
-                    ? t(
-                        "pages.agent.tools.media.app_id_configured",
-                        "Configured; leave blank to keep",
-                      )
-                    : ""
-                }
-                onChange={(e) =>
-                  patchProvider((c) => ({ ...c, app_id: e.target.value }))
-                }
-              />
-            </Field>
+            {providerId === "teleai" ? (
+              <Field label={t("pages.agent.tools.media.app_id", "App ID")}>
+                <Input
+                  value={provider.app_id}
+                  placeholder={
+                    provider.app_id_set
+                      ? t(
+                          "pages.agent.tools.media.app_id_configured",
+                          "Configured; leave blank to keep",
+                        )
+                      : ""
+                  }
+                  onChange={(e) =>
+                    patchProvider((c) => ({ ...c, app_id: e.target.value }))
+                  }
+                />
+              </Field>
+            ) : null}
             <Field label={t("pages.agent.tools.media.api_key", "API Key")}>
               <Input
                 type="password"
@@ -490,21 +551,26 @@ export function MediaSettingsTab({
             >
               {t("pages.agent.tools.media.clear_key", "Clear stored API key")}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                patchProvider((c) => ({
-                  ...c,
-                  app_id: "",
-                  app_id_set: false,
-                  clear_app_id: true,
-                }))
-              }
-            >
-              {t("pages.agent.tools.media.clear_app_id", "Clear stored App ID")}
-            </Button>
+            {providerId === "teleai" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  patchProvider((c) => ({
+                    ...c,
+                    app_id: "",
+                    app_id_set: false,
+                    clear_app_id: true,
+                  }))
+                }
+              >
+                {t(
+                  "pages.agent.tools.media.clear_app_id",
+                  "Clear stored App ID",
+                )}
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>

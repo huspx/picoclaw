@@ -164,7 +164,7 @@ func (p *AgnesProvider) generateOne(ctx context.Context, prompt, ratio string) (
 			continue
 		}
 		if b64 := strings.TrimSpace(item.B64JSON); b64 != "" {
-			out = append(out, agnesBase64DataURI(b64))
+			out = append(out, imageDataURIFromBase64(b64))
 		}
 	}
 	if len(out) == 0 {
@@ -194,9 +194,13 @@ func agnesErrorMessage(raw []byte) string {
 	return strings.TrimSpace(string(raw))
 }
 
-func agnesBase64DataURI(b64 string) string {
-	// The API returns raw base64 in b64_json. Detect common image signatures so
-	// the downstream media validation sees an accurate MIME type.
+func imageProviderErrorMessage(raw []byte) string {
+	return agnesErrorMessage(raw)
+}
+
+func imageDataURIFromBase64(b64 string) string {
+	// Compatible APIs return raw base64 in b64_json. Detect common image
+	// signatures so downstream media validation sees an accurate MIME type.
 	decoded, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
 		return "data:image/png;base64," + b64

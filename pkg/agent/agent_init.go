@@ -524,6 +524,10 @@ func registerSharedTools(
 						return refined, err
 					})
 					generateImageTool.SetPromptNotifier(al.sendImagePromptNotice)
+					generateImageTool.SetReadPathPolicy(
+						cfg.Agents.Defaults.RestrictToWorkspace,
+						allowReadPaths,
+					)
 					agent.Tools.Register(generateImageTool)
 				}
 			}

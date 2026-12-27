@@ -194,14 +194,14 @@ web:
 
 ### `generate_image`
 
-`generate_image` 根据文本提示词通过已配置的图片生成 Provider 生成图片，经媒体存储登记后作为当前会话回复发送。**默认关闭**，默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。启用的 Provider 必须配置凭据。
+`generate_image` 根据文本提示词通过已配置的图片生成 Provider 生成图片，或传入参考图片执行图生图编辑，经媒体存储登记后作为当前会话回复发送。**默认关闭**，默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。启用的 Provider 必须配置凭据；`openai` 兼容 Provider 还必须配置模型名称。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `tools.generate_image.enabled` | bool | `false` | 启用图片生成工具 |
 | `tools.generate_image.chat_scope.private` | bool | `true` | 允许私聊使用 |
 | `tools.generate_image.chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用 |
-| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置（`teleai` 或 `agnes`） |
+| `tools.generate_image.active_provider` | string | `teleai` | 使用的 Provider 配置（`teleai`、`agnes` 或 `openai`） |
 
 工具参数（`additionalProperties: false`）：
 
@@ -211,6 +211,7 @@ web:
 | `aspect_ratio` | string | 否 | `1:1`、`9:16`、`16:9`、`4:3`、`3:4`、`2:3`、`3:2` 之一，默认 `1:1` |
 | `count` | integer | 否 | 生成张数 1–4，默认 `1` |
 | `quality` | string | 否 | `normal`、`highres`、`midres`、`lowres` 之一，默认 `normal` |
+| `image` | string | 否 | 图生图参考图片：`media://` 引用、workspace 内本地图片路径或公网 http(s) URL；提供后进入单参考图编辑模式，仅在 Provider 支持编辑时可用 |
 
 Provider 配置字段（`tools.generate_image.providers.<id>`）：
 
@@ -218,16 +219,17 @@ Provider 配置字段（`tools.generate_image.providers.<id>`）：
 |------|------|--------|------|
 | `base_url` | string | `https://api-maas.teleai.com.cn` | Provider API 地址 |
 | `submit_path` | string | `/aipaas/mllm/v1/aiGeneratedImage/multimodal` | 提交接口路径 |
+| `edit_path` | string | `/images/edits` | OpenAI 兼容 Provider 的单参考图编辑接口路径 |
 | `query_path` | string | `/aipaas/lm/v1/asyncResult/query` | 异步结果查询路径 |
 | `file_base_url` | string | `https://api-maas.teleai.com.cn/aipaas-file/lm` | 相对结果路径的前缀地址 |
 | `model` | string | `Xing-Image2.0` | 模型标识 |
 | `task_id` | int | `10001` | TeleAI Provider 任务编号 |
-| `size` | string | `2K` | Agnes 输出尺寸档位（`1K`、`2K`、`3K`、`4K`） |
+| `size` | string | `2K` | Agnes 输出尺寸档位（`1K`、`2K`、`3K`、`4K`）；OpenAI 兼容 Provider 可填 `auto` 或 `宽x高`（如 `1024x1024`），留空时按 `aspect_ratio` 推导 |
 | `timeout_seconds` | int | `600` | 从提交开始的总轮询超时（秒，范围 60–1800） |
 | `poll_interval_seconds` | int | `3` | 轮询间隔（秒，范围 1–10） |
 | `download_timeout_seconds` | int | `120` | 单张图片下载超时（秒） |
 
-默认预置两个 Provider：`teleai`（异步 Xing-Image2.0，提交 + 轮询 + 文件前缀）与 `agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，使用 `size` + `ratio` 与 `extra_body.response_format`），通过 `active_provider` 切换。
+默认预置三个 Provider：`teleai`（异步 Xing-Image2.0，提交 + 轮询 + 文件前缀）、`agnes`（`agnes-image-2.5-flash`，同步 `POST https://apihub.agnes-ai.cn/v1/images/generations`，使用 `size` + `ratio` 与 `extra_body.response_format`）与 `openai`（OpenAI 兼容同步接口：文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart），通过 `active_provider` 切换。`openai` 的默认模型名留空，需在后台或 `config.json` 中填写；`aspect_ratio` 在未显式配置 `size` 时映射为 `1024x1024` / `1024x1536` / `1536x1024`，`quality` 映射为 `low`/`medium`/`high`。
 
 调用图片 Provider 前，Agent 运行时会先用当前 Agent 文本模型执行一次快速、无工具的提示词润色：识别简短需求中提到的实体（例如鹈鹕、秦始皇）并展开为具体的外形特征、场景、构图、光线与风格，同时保留用户原始意图。该调用限定 20 秒 / 600 tokens，结果会归一化并截断至 2000 字符，失败时自动回退原始提示词；在发起生图请求前，运行时会先把最终提示词回复到原渠道（10 秒超时，发送失败仅记录警告，不阻断生图）。无需额外配置。
 
@@ -241,6 +243,8 @@ generate_image:
       app_id: "YOUR_TELEAI_APP_ID"
     agnes:
       api_key: "YOUR_AGNES_API_KEY"
+    openai:
+      api_key: "YOUR_OPENAI_API_KEY"
 ```
 
 ```json
@@ -268,6 +272,14 @@ generate_image:
           "model": "agnes-image-2.5-flash",
           "size": "2K",
           "timeout_seconds": 360,
+          "download_timeout_seconds": 120
+        },
+        "openai": {
+          "base_url": "https://api.openai.com/v1",
+          "submit_path": "/images/generations",
+          "edit_path": "/images/edits",
+          "model": "",
+          "timeout_seconds": 600,
           "download_timeout_seconds": 120
         }
       }

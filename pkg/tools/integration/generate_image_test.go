@@ -362,3 +362,94 @@ func TestGenerateImageContinuesWhenPromptNotifyFails(t *testing.T) {
 		t.Fatalf("provider prompt = %q, want 画一只橘猫", provider.got.Prompt)
 	}
 }
+
+type fakeEditableImageGenProvider struct {
+	fakeImageGenProvider
+	editRefs []string
+	editErr  error
+	gotEdit  imagegen.EditRequest
+}
+
+func (f *fakeEditableImageGenProvider) Edit(_ context.Context, req imagegen.EditRequest) ([]string, error) {
+	f.gotEdit = req
+	if f.editErr != nil {
+		return nil, f.editErr
+	}
+	return f.editRefs, nil
+}
+
+func TestGenerateImageEditUsesReferenceImage(t *testing.T) {
+	img := encodeTestImage(t, "png")
+	outputURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)
+	provider := &fakeEditableImageGenProvider{editRefs: []string{outputURI}}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	workspace := t.TempDir()
+	tool.workspace = workspace
+	refPath := filepath.Join(workspace, "ref.png")
+	if err := os.WriteFile(refPath, img, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{
+		"prompt": "把背景换成海边",
+		"image":  refPath,
+	})
+	if result.IsError {
+		t.Fatalf("Execute error: %s", result.ForLLM)
+	}
+	if len(result.Media) != 1 {
+		t.Fatalf("media refs = %d, want 1", len(result.Media))
+	}
+	if len(provider.gotEdit.Images) != 1 {
+		t.Fatalf("edit images = %d, want 1", len(provider.gotEdit.Images))
+	}
+	if string(provider.gotEdit.Images[0].Data) != string(img) {
+		t.Fatal("edit reference bytes mismatch")
+	}
+	if provider.gotEdit.Images[0].MIMEType != "image/png" {
+		t.Fatalf("edit reference MIME = %q", provider.gotEdit.Images[0].MIMEType)
+	}
+	if provider.gotEdit.Prompt != "把背景换成海边" {
+		t.Fatalf("edit prompt = %q", provider.gotEdit.Prompt)
+	}
+}
+
+func TestGenerateImageEditRejectsUnsupportedProvider(t *testing.T) {
+	provider := &fakeImageGenProvider{}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	workspace := t.TempDir()
+	tool.workspace = workspace
+	refPath := filepath.Join(workspace, "ref.png")
+	if err := os.WriteFile(refPath, encodeTestImage(t, "png"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	result := tool.Execute(ctx, map[string]any{"prompt": "edit", "image": refPath})
+	if !result.IsError || !strings.Contains(result.ForLLM, "does not support image editing") {
+		t.Fatalf("result = isError:%v text:%q", result.IsError, result.ForLLM)
+	}
+}
+
+func TestGenerateImageEditValidatesReferenceImage(t *testing.T) {
+	provider := &fakeEditableImageGenProvider{}
+	tool, _ := newGenerateImageTestTool(t, provider)
+	workspace := t.TempDir()
+	tool.workspace = workspace
+	badPath := filepath.Join(workspace, "bad.txt")
+	if err := os.WriteFile(badPath, []byte("not an image"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ctx := WithToolContext(context.Background(), "pico", "chat-1")
+	for _, image := range []string{
+		"ftp://example.test/ref.png",
+		"https://user:pass@example.test/ref.png",
+		badPath,
+		filepath.Join(t.TempDir(), "missing.png"),
+	} {
+		result := tool.Execute(ctx, map[string]any{"prompt": "edit", "image": image})
+		if !result.IsError {
+			t.Fatalf("image %q must be rejected", image)
+		}
+	}
+}

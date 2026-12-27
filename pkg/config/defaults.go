@@ -404,6 +404,13 @@ func DefaultConfig() *Config {
 						TimeoutSeconds:         360,
 						DownloadTimeoutSeconds: 120,
 					},
+					ImageProviderOpenAI: {
+						BaseURL:                "https://api.openai.com/v1",
+						SubmitPath:             "/images/generations",
+						EditPath:               "/images/edits",
+						TimeoutSeconds:         600,
+						DownloadTimeoutSeconds: 120,
+					},
 				},
 			},
 			TranscribeAudio: TranscribeAudioConfig{

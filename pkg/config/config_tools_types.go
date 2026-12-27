@@ -470,6 +470,7 @@ type ToolsConfig struct {
 const (
 	ImageProviderTeleAI = "teleai"
 	ImageProviderAgnes  = "agnes"
+	ImageProviderOpenAI = "openai"
 	ASRProviderTeleAI   = "teleai"
 	ASRProviderMimo     = "mimo"
 	ASRProviderWhisper  = "whisper"
@@ -490,6 +491,7 @@ type GenerateImageConfig struct {
 type GenerateImageProviderConfig struct {
 	BaseURL                string       `json:"base_url,omitempty"                 yaml:"-"`
 	SubmitPath             string       `json:"submit_path,omitempty"              yaml:"-"`
+	EditPath               string       `json:"edit_path,omitempty"                yaml:"-"`
 	QueryPath              string       `json:"query_path,omitempty"               yaml:"-"`
 	FileBaseURL            string       `json:"file_base_url,omitempty"            yaml:"-"`
 	Model                  string       `json:"model,omitempty"                    yaml:"-"`

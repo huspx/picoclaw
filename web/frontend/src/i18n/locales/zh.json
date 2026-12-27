@@ -1087,7 +1087,12 @@
           "cleaning_cache": "清理中...",
           "cache_clean_success": "已清理 {{count}} 张缓存图片。",
           "cache_clean_error": "清理图片缓存失败",
-          "clean_cache_hint": "仅删除超过一分钟的 generate-image-* 图片文件。"
+          "clean_cache_hint": "仅删除超过一分钟的 generate-image-* 图片文件。",
+          "provider_openai": "OpenAI 兼容",
+          "edit_path": "编辑路径（图生图）",
+          "edit_path_hint": "单参考图编辑的 multipart 接口路径，例如 /images/edits。",
+          "openai_size": "默认图片尺寸",
+          "openai_size_hint": "留空时按 aspect_ratio 自动推导，也可填 auto 或 宽x高。"
         }
       }
     },
