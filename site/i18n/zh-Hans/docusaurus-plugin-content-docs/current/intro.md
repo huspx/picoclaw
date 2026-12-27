@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.6** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.6
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.7** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.7
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.3.6 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.3.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,14 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.3.7 新特性
+
+1.3.7 加固群聊自动回复并恢复 Web 控制台安全，同时保持反向代理可用。
+
+- **群聊自动回复可靠性**：启用 `group_trigger.auto_reply` 强制 `mention_only=true`；候选评估走异步轻量路径，不占会话占位符与 worker 槽位，同一会话同时只评估一个候选；命中后以普通入站消息重新投递；会话释放且无新活跃轮次后才排空队列；所有支持群聊的渠道补齐机器人/自身消息过滤与候选去重。
+- **停止假排队回执**：忙碌会话收到自动回复触发消息时只记录被动消息，不再反复回复“已排队，当前任务结束后处理”；steering 与 continuation 统一使用解析后的会话键。
+- **恢复 CSRF 与 Pico 同源**：`/api/*` 写请求与 `/pico/ws` 校验 `Sec-Fetch-Site`/`Origin`/`Referer` 并按 `trusted_proxy_cidrs` 采信代理头；Pico 在 `allow_origins` 为空时恢复默认同源校验，Launcher 代理仅在该默认模式下剥离上游 `Origin`。
 
 ## 1.3.6 新特性
 

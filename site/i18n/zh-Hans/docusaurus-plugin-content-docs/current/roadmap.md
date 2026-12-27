@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.3.6 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.3.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.3.7 已交付
+
+- **群聊自动回复可靠性**：启用 `group_trigger.auto_reply` 强制 `mention_only=true`；候选评估走异步轻量路径，不占会话/worker 槽位（同会话一个），命中后以普通入站消息重新投递；会话释放且无新活跃轮次后才排空队列；统一 steering/continuation/聊天气泡绑定会话键；所有支持群聊的渠道补齐机器人/自身消息过滤与按消息 ID 的候选去重。
+- **恢复 Web 控制台 CSRF**：`/api/*` 写请求与 `/pico/ws` 校验 `Sec-Fetch-Site` 或 `Origin`/`Referer`；代理头仅信任 `trusted_proxy_cidrs`；带请求体的写请求要求 JSON（multipart 与无请求体豁免）；`/api/auth/setup` 复用同一校验。
+- **兼容代理的 Pico 默认同源**：`allow_origins: []` 恢复默认同源校验；Launcher 代理仅在该模式下移除上游 `Origin`，显式白名单原样转发。
+- 配置 Schema 与记忆 Schema 不变；无需迁移，无新增依赖。
 
 ## 1.3.6 已交付
 

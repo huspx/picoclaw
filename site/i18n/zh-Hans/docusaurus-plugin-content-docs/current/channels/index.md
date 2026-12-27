@@ -53,6 +53,11 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.3.7 新增
+
+- **群聊自动回复刷屏与排队回执修复**：启用 `group_trigger.auto_reply` 强制 `mention_only=true`，未 @ 消息只进入置信度门控；候选异步评估，不占会话占位符与 worker 槽位，命中后以普通入站消息重新投递；忙碌会话只记录被动消息，不再反复回复“已排队，当前任务结束后处理”。所有支持群聊的渠道补齐机器人/自身消息过滤与按消息 ID 的候选去重。
+- **后台自动回复开关**：渠道表单启用 `auto_reply` 时在表单与提交序列化两处同步强制 `mention_only=true`（RFC 7396 `null` 清空语义保持不变）。
+
 ## 1.3.6 新增
 
 - **上下文感知群聊自动回复（`group_trigger.auto_reply`）**：默认关闭，支持对非 @ 群消息进行轻量模型 JSON 置信度裁决（`judge_model` → `LightProvider` → `Provider`），内置三层防刷屏门控（冷却退避、小时配额、最小消息间隔）与 `heartbeat.quiet_hours` 勿扰静音。裁决在轻量路径执行，不占用会话槽位或 worker 信号量；开启时会强制同渠道 `mention_only=true`，未 @ 消息不会再落入普通回复。候选消息按消息 ID 去重、忽略机器人自身消息；已在 Telegram、Discord、Slack、飞书、钉钉、QQ、WhatsApp（Native/桥接）、OneBot、Matrix、LINE、VK、WeCom、DeltaChat 与 IRC 接入零副作用旁路候选投递。

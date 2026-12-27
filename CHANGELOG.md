@@ -1,10 +1,21 @@
 # 变更日志
 
-## 未发布
+## v1.3.7
+
+1.3.7 基于 `v1.3.6`（`cca9932c`），修复群聊自动回复刷屏与“已排队，当前任务结束后处理”假回执问题，并恢复 Web 控制台 CSRF/同源防护且兼容反向代理。完整说明见 [1.3.7 发布说明](docs/releases/v1.3.7.md)。
 
 ### 修复
 
-- **恢复 Web 控制台 CSRF/同源防护并兼容反向代理**：重新接入 `/api/*` 写请求与 `/pico/ws` 的 CSRF 校验（`Sec-Fetch-Site` 优先，回退 `Origin`/`Referer` 与有效外部主机比对；仅采信来自 `trusted_proxy_cidrs` 的 `X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded`），multipart 上传路由与无请求体写请求豁免 Content-Type 限制；恢复 Pico 通道 `allow_origins` 为空时的默认同源校验，并在 launcher 代理 `/pico/ws` 且 `allow_origins` 为空时移除浏览器 `Origin` 头，避免 Host 改写导致代理 WebSocket 握手失败（显式 `allow_origins` 白名单仍原样转发校验）。
+- **群聊自动回复刷屏与假排队回执（`c887b30a`）**：
+  - 开启 `group_trigger.auto_reply` 后同渠道强制 `mention_only=true`，未 @ 消息只进入自动回复候选裁决，不再落入普通完整回复。
+  - 候选评估改为独立异步轻量路径，不占用会话占位符和 worker 并发槽位；命中后以普通入站消息重新投递；同会话同时只评估一个候选。
+  - 会话占位符清理后再排空待处理队列，且仅在无新活跃轮次时排空；自动回复触发消息进入忙碌会话时只记录被动消息，不再反复回复“已排队，当前任务结束后处理”；统一 steering、continuation 与聊天气泡绑定后的实际会话键。
+  - 所有支持群聊的渠道补齐机器人/自身消息过滤与按消息 ID 的候选去重；自动回复候选投递覆盖 Telegram、Discord、Slack、飞书、钉钉、QQ、WhatsApp（Native/桥接）、OneBot、Matrix、LINE、VK、WeCom、DeltaChat 与 IRC。
+  - 前端渠道表单在启用 `auto_reply` 时同步强制 `mention_only=true`，序列化时再次保证该约束。
+- **恢复 Web 控制台 CSRF/同源防护（`02801ec4`）**：
+  - 重新接入 `/api/*` 写请求与 `/pico/ws` 的 CSRF 校验：`Sec-Fetch-Site` 优先（仅允许 `same-origin`），缺失时回退 `Origin`/`Referer` 与有效外部主机比对；`X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded` 仅在来自 `trusted_proxy_cidrs` 时采信；携带 Dashboard 会话 Cookie 但无浏览器元数据的写请求拒绝；`/api/auth/setup` 复用同一校验。
+  - 带请求体的 `/api/*` 写请求要求 `Content-Type: application/json`，multipart 上传路由与无请求体请求豁免。
+  - Pico 恢复 `allow_origins` 为空时的默认同源校验（无 `Origin` 的原生客户端放行）；Launcher 代理 `/pico/ws` 且 `allow_origins` 为空时移除上游浏览器 `Origin`，显式 `allow_origins` 白名单原样转发校验。
 
 ## v1.3.6
 

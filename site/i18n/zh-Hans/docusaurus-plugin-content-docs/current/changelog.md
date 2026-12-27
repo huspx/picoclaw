@@ -5,7 +5,17 @@ title: 更新日志
 
 # 更新日志
 
-## 1.3.6（当前稳定版）
+## 1.3.7（当前稳定版）
+
+1.3.7 修复群聊自动回复刷屏与“已排队，当前任务结束后处理”假回执，并恢复 Web 控制台 CSRF/同源防护且兼容反向代理。
+
+- **群聊自动回复可靠性**：启用 `group_trigger.auto_reply` 即强制同渠道 `mention_only=true`；候选评估走异步轻量路径，不占用会话占位符与 worker 槽位，同一会话同时只评估一个候选，命中后以普通入站消息重新投递；会话释放且无新活跃轮次后才排空待处理队列；Telegram、Discord、Slack、飞书、钉钉、QQ、WhatsApp（Native/桥接）、OneBot、Matrix、LINE、VK、WeCom、DeltaChat 与 IRC 补齐机器人/自身消息过滤与按消息 ID 的候选去重。
+- **停止假排队回执**：自动回复触发消息进入忙碌会话时只记录被动消息，不再反复回复“已排队，当前任务结束后处理”；统一 steering、continuation 与聊天气泡绑定的会话键。
+- **恢复 Web 控制台 CSRF**：`/api/*` 写请求与 `/pico/ws` 升级校验 `Sec-Fetch-Site`（仅允许 `same-origin`），缺失时回退 `Origin`/`Referer` 与有效外部主机比对，`X-Forwarded-*`/`Forwarded` 仅信任 `trusted_proxy_cidrs`，带 Dashboard 会话 Cookie 且无浏览器元数据的写请求拒绝，带请求体的写请求要求 JSON（multipart 与无请求体豁免）；`/api/auth/setup` 复用同一校验。
+- **兼容代理的 Pico 同源**：`allow_origins` 为空时 Pico 恢复默认同源校验；Launcher 代理 `/pico/ws` 只在默认模式下移除上游浏览器 `Origin`，显式 `allow_origins` 白名单原样转发校验。
+- **渠道表单修复**：前端启用自动回复时同步强制 `mention_only=true`。
+
+## 1.3.6（上一稳定版）
 
 1.3.6 补齐 **1.3.5 Web 后台全量接线**，并交付两项 **Wave 4.3** 特性：**多 Agent 可视化编辑页（`/agent/agents`）** 与 **上下文感知群聊自动回复（`group_trigger.auto_reply`）**。
 

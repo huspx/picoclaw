@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.6',
+    value: '1.3.7',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Web Dashboard Complete Wiring',
+    title: 'Group Auto-Reply Reliability',
     bodyId: 'release.backup-verified.body',
-    body: 'Timeline tab, topic cluster suggestions/approvals, capsule preview, multi-domain relationship switching, entry temporal editing with used_in dependencies, ledger key rotation/retraction UI, SSE events card, MCP refresh, and 5 core config forms.',
+    body: 'Enabling group_trigger.auto_reply now forces mention_only. Candidates are evaluated on an async lightweight path without holding a session placeholder or worker slot, one evaluation per session, with bot/self-message filtering and per-message dedup across all group-capable channels.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Multi-Agent Visual Editor',
+    title: 'No False Queue Receipts',
     bodyId: 'release.full-migration.body',
-    body: 'Dedicated /agent/agents page backed by GET/PUT /api/agents with full agents.list and dispatch rule validation, channel reference protection, Gateway restart signatures, 5-locale UI, and unit tests.',
+    body: 'Triggered auto-replies that land on a busy session record a passive message instead of repeating “queued until the current task finishes”. Pending inbound drains only after the session is released and no newer turn is active, and steering and continuation share one session key.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Context-Aware Group Auto-Reply',
+    title: 'Web Console CSRF Restored',
     bodyId: 'release.restore-safety.body',
-    body: 'Optional group_trigger.auto_reply with 3-layer rate limiting (cooldown/backoff, hourly quota, message spacing), quiet hours suppression, and a lightweight JSON confidence gate across 7 major channels.',
+    body: 'Mutating /api/* requests and /pico/ws upgrades enforce Sec-Fetch-Site or Origin/Referer checks, trust forwarded host/proto only from trusted_proxy_cidrs, require JSON for bodies with multipart and bodyless exemptions, and reuse the same check in /api/auth/setup.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Multi-Instance & Merge Patch Fixes',
+    title: 'Pico Same-Origin with Proxies',
     bodyId: 'release.backup-policy.body',
-    body: 'Unified channel.type || channel.name capability matching for multi-instance bots and WeCom, explicit null clearing for RFC 7396 Merge Patch, and new frontend wiring sync rules in AGENTS.md.',
+    body: 'Pico restores its default same-origin check when allow_origins is empty. The launcher strips the upstream Origin only in that default mode, so proxy WebSocket handshakes keep working while explicit allow_origins lists stay enforced.',
   },
 ];
 
@@ -66,44 +66,44 @@ const memoryGuarantees = [
   {
     icon: '🗂️',
     titleId: 'memory.domains.title',
-    title: 'Ownership domains',
+    title: 'Domains and routing',
     bodyId: 'memory.domains.body',
-    body: 'Every entry carries a domain_id. Exact dedupe, near-duplicate merging and scalar replacement never cross domains, and migration keeps old rows in an isolated legacy_unassigned domain.',
+    body: 'Every entry carries a domain_id; dedupe, near-duplicate merge, scalar replacement, capsules and personas never cross domains. domain_routes maps a channel or channel+chat to a domain, per-domain personas fall back to the global default, and uncategorized rows stay in legacy_unassigned.',
   },
   {
     icon: '🔐',
     titleId: 'memory.ledger.title',
     title: 'Independent forget ledger',
     bodyId: 'memory.ledger.body',
-    body: 'Forget writes an HMAC selector and target manifest to forget-ledger.db before the main database changes. The ledger stores no text and fails closed when its identity is missing or damaged.',
+    body: 'Forget writes a versioned HMAC selector and target manifest to forget-ledger.db before the main database changes. The ledger stores no text, fails closed on missing or damaged identity, supports HMAC key rotation (ledger_keys), syncs source retractions across backups, and pairs both databases in verified backups.',
   },
   {
     icon: '🧾',
     titleId: 'memory.receipts.title',
-    title: 'Per-backend receipts',
+    title: 'Per-backend receipts and leases',
     bodyId: 'memory.receipts.body',
-    body: 'JSONL and Seahorse cleanup record removed, verified_absent, unavailable or outcome_unknown per locator. A missing receipt or removed=0 is never treated as proof of completion.',
+    body: 'JSONL, Seahorse and Evolution cleanup record removed, verified_absent, unavailable or outcome_unknown per locator. Lease fencing stops stale workers, a missing receipt or removed=0 is never completion, and an interrupted run cannot be promoted to verified_absent.',
   },
   {
     icon: '🛡️',
     titleId: 'memory.egress.title',
     title: 'Send-point egress gate',
     bodyId: 'memory.egress.body',
-    body: 'When allowed_chat_recipients is set, every actual provider call must match: primary, fallback, retry, streaming, /btw, subagents and background summaries. Denial is non-retryable.',
+    body: 'With allowed_chat_recipients set, every actual provider call must match: primary, fallback, retry, streaming, /btw, subagents and summaries. Optional summary_enabled and allow_tool_forwarding guards keep private memory out of external tools; denials are non-retryable.',
   },
   {
     icon: '🚦',
     titleId: 'memory.recovery.title',
     title: 'Fail-closed recovery gate',
     bodyId: 'memory.recovery.body',
-    body: 'Pending or blocked intents and unresolved cleanup make long-term memory unavailable instead of silently serving stale state. Ordinary chat can continue without memory while you repair it.',
+    body: 'Pending or blocked intents, unresolved cleanup or an unverified applied obligation make long-term memory unavailable instead of serving stale state. Ordinary chat continues without memory, and the upgrade wizard remains an explicit owner action followed by a restart recheck.',
   },
   {
     icon: '🔎',
     titleId: 'memory.visibility.title',
-    title: 'Visibility before LIMIT',
+    title: 'Hybrid retrieval, visibility first',
     bodyId: 'memory.visibility.body',
-    body: 'Status, domain, realm, audience and TTL filters run in SQL before the candidate limit, including FTS and LIKE paths. Group and public chats only see realm=real and never private memories.',
+    body: 'Anchor, FTS5, LIKE, temporal, one-hop and optional chunked semantic channels share dedup and MMR; evidence floors return empty when no answer exists. Status, domain, realm, audience and TTL filters run in SQL before LIMIT; group and public chats only see realm=real and never private memory.',
   },
 ];
 
@@ -113,42 +113,42 @@ const features = [
     titleId: 'feature.binary.title',
     title: 'Single Go binary',
     bodyId: 'feature.binary.body',
-    body: 'Runs on x86_64, ARM64, ARMv7, RISC-V and LoongArch with Linux, macOS, Windows, Android/Termux and Docker. No external database server is required.',
+    body: 'Runs on x86_64, ARM64, ARMv7, RISC-V and LoongArch on Linux, macOS, Windows, Android/Termux and Docker with no external database. Config schema v3 keeps secrets in .security.yml, and older config files migrate automatically on load.',
   },
   {
     icon: '💬',
     titleId: 'feature.channels.title',
     title: 'Chat apps you already use',
     bodyId: 'feature.channels.body',
-    body: 'Telegram, Discord, Slack, Feishu, WeCom, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat and the native Pico WebSocket UI, with QQ MP3 voice, Weixin MP3 file delivery and five-language command menus.',
+    body: 'Telegram, Discord, Slack, Feishu, WeCom and WeCom App, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat, WhatsApp and WhatsApp Native, OneBot, Matrix (E2EE), Email, iMessage, MaixCam, Teams/Slack webhooks and native Pico WebSocket — with DM pairing, group triggers and auto-reply, group history, quoted replies, native approvals and five-language bot menus.',
   },
   {
     icon: '🔌',
     titleId: 'feature.providers.title',
-    title: 'Provider catalog',
+    title: 'Providers and model routing',
     bodyId: 'feature.providers.body',
-    body: 'OpenAI-compatible APIs, Anthropic, Gemini, Bedrock, Azure, and local runtimes, with fallback chains and a light model for side questions.',
+    body: 'OpenAI-compatible APIs, native Anthropic Messages, Gemini, Bedrock, Azure and local runtimes (Ollama, LM Studio, VLLM, LiteLLM), with fallback chains, persisted streaming cooldowns, a light model for side questions, multi-agent dispatch rules and optional intent routing weights.',
   },
   {
     icon: '🧰',
     titleId: 'feature.tools.title',
     title: 'Tools and automation',
     bodyId: 'feature.tools.body',
-    body: 'Files, shell, web search and fetch, messaging, media, MCP servers, skills, cron jobs, heartbeat tasks, hooks and async sub-agents.',
+    body: 'Workspace files, OOXML reader, guarded shell and programs with optional bwrap isolation, web search and fetch plus Zhihu and DeepSeek search, image search and generation, TTS/ASR, media delivery, MCP servers, skills, cron, heartbeat, hooks, async subagents, todo and approvals — with per-tool private/group switches.',
   },
   {
     icon: '📦',
     titleId: 'feature.portable.title',
-    title: 'Portable workspace',
+    title: 'Portable workspace and backups',
     bodyId: 'feature.portable.body',
-    body: 'The workspace contains no machine-specific absolute paths. Stop the process, keep memory.db and forget-ledger.db together, and move the directory to another machine.',
+    body: 'The workspace holds no machine-specific absolute paths. Stop the process, keep memory.db and forget-ledger.db together, and move it to another machine. Verified memory and full-installation archives use VACUUM INTO snapshots, queued restores, rollback copies and post-restore health checks.',
   },
   {
     icon: '📊',
     titleId: 'feature.dashboard.title',
     title: 'Companion dashboard',
     bodyId: 'feature.dashboard.body',
-    body: 'The launcher includes /memory for overview, search, review, relationship and persona editing, settings, migration, repair and the 0.7.26 upgrade wizard.',
+    body: 'The launcher offers password login with CSRF protection, /memory (overview, search, review, timeline, relationship, personas, governance, settings, database maintenance and upgrade wizard), plus channels, models, multi-agent routing, tools, cron, voice and log pages, secure Pico WebSocket chat and native approval cards.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.6: completes 1.3.5 Web dashboard wiring and ships Wave 4.3 multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply)."
+      description="PicoClaw 1.3.7: fixes group auto-reply spam and false busy-queue receipts, and restores Web console CSRF and Pico same-origin protection with reverse-proxy compatibility."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.6 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.7 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,12 +251,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.6</Translate>
+                <Translate id="release.title">New in 1.3.7</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.6 completes the 1.3.5 Web dashboard wiring and ships two Wave 4.3 features:
-                  the multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply).
+                  1.3.7 hardens group auto-reply: enabling it forces mention_only, candidate evaluation stays off
+                  the session and worker slots, false busy-queue receipts stop, and Web console CSRF plus Pico
+                  same-origin protection return without breaking reverse proxies.
                 </Translate>
               </p>
             </div>
@@ -272,7 +273,7 @@ function Home() {
           <div className="container">
             <div className={styles.sectionHeader}>
               <span className={styles.sectionKicker}>
-                <Translate id="memory.kicker">The 0.7 line</Translate>
+                <Translate id="memory.kicker">Long-term memory</Translate>
               </span>
               <h2>
                 <Translate id="memory.title">
@@ -281,9 +282,10 @@ function Home() {
               </h2>
               <p>
                 <Translate id="memory.subtitle">
-                  Schema v4 keeps long-term facts in SQLite, separates real
-                  facts from role-play, and makes forgetting, recovery and
-                  outbound use explicit, auditable operations.
+                  Schema v4 keeps long-term facts in SQLite as the only runtime source:
+                  domain isolation, review and versioned corrections, an independent
+                  forget ledger, fail-closed recovery, hybrid/semantic retrieval and
+                  explicit egress control.
                 </Translate>
               </p>
             </div>
@@ -363,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.6 release. The upstream project is sipeed/picoclaw.
+                the 1.3.7 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -58,6 +58,11 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.3.7
+
+- **Group auto-reply spam and queue-receipt fixes**: enabling `group_trigger.auto_reply` forces `mention_only=true` so unmentioned messages only enter the confidence gate. Candidates evaluate asynchronously without holding a session placeholder or worker slot; triggered candidates republish as normal inbound messages; busy sessions record passive updates instead of repeating “queued until the current task finishes”. All group-capable channels filter bot/self messages and deduplicate candidates by message ID.
+- **Dashboard auto-reply toggle**: enabling `auto_reply` in channel forms forces `mention_only=true` both in the form and when serializing the submitted config (RFC 7396 `null` clearing unchanged).
+
 ## New in 1.3.6
 
 - **Context-aware group auto-reply (`group_trigger.auto_reply`)**: opt-in evaluation for non-mentioned group messages with 3-layer rate limiting (cooldown/backoff, hourly quota, message spacing), `heartbeat.quiet_hours` suppression, and a lightweight JSON confidence gate (`judge_model` → `LightProvider` → `Provider`). Evaluation runs on a lightweight path without reserving a session slot or worker semaphore; enabling it forces `mention_only=true` for the channel so unmentioned messages never fall through to normal replies. Candidates are deduplicated by message ID, and bot-authored messages are ignored. Side-effect-free candidate publishing is wired across Telegram, Discord, Slack, Feishu, DingTalk, QQ, WhatsApp (Native/bridge), OneBot, Matrix, LINE, VK, WeCom, DeltaChat and IRC.

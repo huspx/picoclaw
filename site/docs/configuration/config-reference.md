@@ -13,6 +13,13 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## 1.3.7 behavior notes (no new fields)
+
+Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.7 adds no config fields:
+
+- `group_trigger.auto_reply`: enabling it now forces `mention_only=true` for the channel; candidate evaluation no longer reserves a session slot or worker semaphore, and bot/self messages are ignored with per-message deduplication.
+- Launcher CSRF honors `X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded` only from `trusted_proxy_cidrs`; set that CIDR when exposing the dashboard through a reverse proxy or tunnel.
+
 ## New optional sections in 1.3.6
 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.6 adds:

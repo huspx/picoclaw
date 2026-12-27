@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.3.6 · 当前稳定版"
+    "message": "v1.3.7 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.3.6 新特性"
+    "message": "1.3.7 新特性"
   },
   "release.subtitle": {
-    "message": "1.3.6 补齐 1.3.5 全部 Web 后台接线，并交付两项 Wave 4.3 特性：多 Agent 可视化编辑页（/agent/agents）与上下文感知群聊自动回复（group_trigger.auto_reply）。"
+    "message": "1.3.7 加固群聊自动回复：启用即强制 mention_only，候选评估不占会话与 worker 槽位，停止“已排队”假回执；同时恢复 Web 控制台 CSRF 与 Pico 同源防护且保持反向代理可用。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -174,49 +174,49 @@
     "message": "只读字段 available_channels 不再回传，保存设置不再报 unknown field。保存后仍需 /reload 或重启，因为热重载默认关闭。"
   },
   "memory.kicker": {
-    "message": "0.7 系列"
+    "message": "长期记忆"
   },
   "memory.title": {
     "message": "受治理的记忆，而不是猜测"
   },
   "memory.subtitle": {
-    "message": "Schema v4 将长期事实保存在 SQLite，区分真实事实与角色扮演，并把遗忘、恢复与外发变成显式、可审计的操作。"
+    "message": "Schema v4 让 SQLite 成为唯一运行时事实源：归属域隔离、复核与版本化修正、独立遗忘账本、故障关闭恢复、混合/可选语义检索，以及显式外发控制。"
   },
   "memory.domains.title": {
-    "message": "归属域隔离"
+    "message": "归属域与路由"
   },
   "memory.domains.body": {
-    "message": "每条记忆都有 domain_id。精确去重、近似合并与标量替换都不跨域；迁移把旧数据放入隔离的 legacy_unassigned 域。"
+    "message": "每条条目都带 domain_id，去重、近似合并、标量替换、capsule 与 persona 都不跨域；domain_routes 可按渠道或渠道+会话路由到域，persona 按域隔离并回退全局默认，未分类数据留在 legacy_unassigned。"
   },
   "memory.ledger.title": {
     "message": "独立遗忘账本"
   },
   "memory.ledger.body": {
-    "message": "遗忘会先把 HMAC 选择器与目标清单写入 forget-ledger.db，再修改主库。账本不存正文，身份缺失或损坏时故障关闭。"
+    "message": "遗忘会先把版本化 HMAC 选择器与目标清单写入 forget-ledger.db，再修改主库。账本不存正文，身份缺失或损坏时故障关闭，支持 HMAC 密钥轮换（ledger_keys）、跨备份来源撤回同步与主库+账本配对备份校验。"
   },
   "memory.receipts.title": {
-    "message": "分后端回执"
+    "message": "分后端回执与租约"
   },
   "memory.receipts.body": {
-    "message": "JSONL 与 Seahorse 清理按 locator 记录 removed、verified_absent、unavailable 或 outcome_unknown。缺回执或 removed=0 绝不视为完成。"
+    "message": "JSONL、Seahorse 与 Evolution 清理按 locator 记录 removed、verified_absent、unavailable 或 outcome_unknown；租约 fencing 阻止过期 worker 覆盖结果，缺回执或 removed=0 绝不视为完成，中断的 running 不会升级为 verified_absent。"
   },
   "memory.egress.title": {
     "message": "发送点外发门禁"
   },
   "memory.egress.body": {
-    "message": "设置 allowed_chat_recipients 后，每次真实 Provider 调用都必须匹配：主调用、fallback、重试、流式、/btw、子代理与后台摘要。拒绝不可重试。"
+    "message": "设置 allowed_chat_recipients 后，每次真实 Provider 调用都必须匹配：主调用、fallback、重试、流式、/btw、子代理与摘要。可选的 summary_enabled 与 allow_tool_forwarding 守卫防止私密记忆进入外部工具；拒绝不可重试。"
   },
   "memory.recovery.title": {
     "message": "故障关闭的恢复门禁"
   },
   "memory.recovery.body": {
-    "message": "存在未决 intent 或未完成清理时，长期记忆不可用，而不是悄悄返回旧状态。普通聊天可以在无记忆状态下继续。"
+    "message": "未决/阻塞 intent、未完成清理或无法核验的 applied 义务会让长期记忆不可用，而不是返回旧状态；普通聊天可在无记忆状态下继续，升级向导保持 owner 显式操作并在重启后复查。"
   },
   "memory.visibility.title": {
-    "message": "LIMIT 之前完成可见性过滤"
+    "message": "混合检索与可见性优先"
   },
   "memory.visibility.body": {
-    "message": "状态、域、realm、受众与 TTL 过滤在 SQL 的候选上限之前执行，包括 FTS 与 LIKE 路径。群聊与公开会话只允许 realm=real，且永远看不到私密记忆。"
+    "message": "锚点、FTS5、LIKE、时间、1-Hop 与可选分块语义通道共享去重与 MMR，证据门槛不足时返回空；状态、域、realm、受众与 TTL 过滤在 SQL 的 LIMIT 之前执行，群聊与公开会话只允许 realm=real 且永远看不到私密记忆。"
   },
   "memory.cta.guide": {
     "message": "阅读记忆指南"
@@ -231,37 +231,37 @@
     "message": "单一 Go 二进制"
   },
   "feature.binary.body": {
-    "message": "支持 x86_64、ARM64、ARMv7、RISC-V 与 LoongArch，可运行于 Linux、macOS、Windows、Android/Termux 与 Docker，无需外部数据库服务。"
+    "message": "支持 x86_64、ARM64、ARMv7、RISC-V 与 LoongArch，可运行于 Linux、macOS、Windows、Android/Termux 与 Docker，无需外部数据库；配置 Schema v3 支持 .security.yml 隔离密钥，旧配置加载时自动迁移。"
   },
   "feature.channels.title": {
     "message": "接入常用聊天应用"
   },
   "feature.channels.body": {
-    "message": "Telegram、Discord、Slack、飞书、企业微信、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat 以及原生 Pico WebSocket UI；QQ 发送 MP3 语音、微信发送 MP3 文件，并提供五语言命令菜单。"
+    "message": "Telegram、Discord、Slack、飞书、企业微信与企业微信应用、微信、QQ、钉钉、LINE、IRC、MQTT、VK、DeltaChat、WhatsApp 与 WhatsApp Native、OneBot、Matrix（E2EE）、邮件、iMessage、MaixCam、Teams/Slack Webhook 以及原生 Pico WebSocket；支持 DM 配对、群触发与自动回复、群历史、引用回复、原生审批与五语言机器人菜单。"
   },
   "feature.providers.title": {
-    "message": "Provider 目录"
+    "message": "Provider 与模型路由"
   },
   "feature.providers.body": {
-    "message": "OpenAI 兼容 API、Anthropic、Gemini、Bedrock、Azure、本地运行时，支持 fallback 链与旁路轻量模型。"
+    "message": "OpenAI 兼容 API、原生 Anthropic Messages、Gemini、Bedrock、Azure 与本地运行时（Ollama、LM Studio、VLLM、LiteLLM），支持 fallback 链、流式冷却持久化、旁路轻量模型、多 Agent 分发规则与可选意图路由权重。"
   },
   "feature.tools.title": {
     "message": "工具与自动化"
   },
   "feature.tools.body": {
-    "message": "文件、Shell、网页搜索与抓取、消息、媒体、MCP Server、Skills、Cron、Heartbeat、Hooks 与异步子代理。"
+    "message": "工作区文件、OOXML 读取、带可选 bwrap 隔离的受控 Shell/程序执行、网页搜索与抓取及知乎/DeepSeek 搜索、图片搜索与生成、TTS/ASR、媒体投递、MCP Server、Skills、Cron、Heartbeat、Hooks、异步子代理、Todo 与审批；每个工具支持私聊/群聊双开关。"
   },
   "feature.portable.title": {
-    "message": "可迁移 workspace"
+    "message": "可迁移 workspace 与备份"
   },
   "feature.portable.body": {
-    "message": "workspace 不含机器相关绝对路径。停止进程后，把 memory.db 与 forget-ledger.db 成对迁移，即可在新机器继续使用。"
+    "message": "workspace 不含机器相关绝对路径。停止进程后把 memory.db 与 forget-ledger.db 成对迁移，即可在新机器继续使用；经校验的记忆/整机归档使用 VACUUM INTO 快照、排队还原、回滚副本与恢复后健康检查。"
   },
   "feature.dashboard.title": {
     "message": "陪伴控制台"
   },
   "feature.dashboard.body": {
-    "message": "Launcher 内置 /memory：总览、搜索、复核、关系与人设编辑、设置、迁移、修复以及 0.7.26 一次性升级向导。"
+    "message": "Launcher 提供带 CSRF 防护的密码登录、/memory（总览、搜索、复核、时间线、关系、人设、治理、设置、数据库维护与升级向导），以及渠道、模型、多 Agent 路由、工具、Cron、语音与日志页面、安全 Pico WebSocket 聊天和原生审批卡片。"
   },
   "quickstart.kicker": {
     "message": "两条命令"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.6 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.7 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"
@@ -674,28 +674,28 @@
     "message": "新增可选的 `run_program` 工具，用 argv 数组执行 allowlist 程序，不经过 shell；`exec` 仍是私聊 shell 维护脚本入口。"
   },
   "release.backup-verified.title": {
-    "message": "Provider 与多模态"
+    "message": "群聊自动回复可靠性"
   },
   "release.backup-verified.body": {
-    "message": "Anthropic 原生流式与提示词缓存、Gemini cache token 统计、流式冷却持久化、非 UTF-8 web_fetch 解码、OOXML read_office 文档读取工具，以及 Whisper/OpenAI TTS 提供商。"
+    "message": "启用 group_trigger.auto_reply 即强制 mention_only；候选改为异步轻量评估，不占会话占位符与 worker 槽位，同一会话同时只评估一个候选；全部支持群聊的渠道补齐机器人/自身消息过滤与按消息 ID 的候选去重。"
   },
   "release.full-migration.title": {
-    "message": "记忆与治理"
+    "message": "停止“已排队”假回执"
   },
   "release.full-migration.body": {
-    "message": "账本 HMAC 密钥轮换（ledger_keys）与跨备份 origin_retractions 同步、/incognito 临时无记忆会话、持久化 MemoryUseManifest、事件时间抽取、主题建议/时间线、偏好提案，以及 summary_enabled/allow_tool_forwarding 守卫。"
+    "message": "自动回复命中忙碌会话时只记录被动消息，不再反复回复“已排队，当前任务结束后处理”；会话释放后且无新活跃轮次时才排空待处理队列，并统一 steering、continuation 与聊天气泡绑定的会话键。"
   },
   "release.restore-safety.title": {
-    "message": "运维、可观测性与 Pico Web"
+    "message": "恢复 Web 控制台 CSRF"
   },
   "release.restore-safety.body": {
-    "message": "todo 持久化、Cron gronx/tz 校验与运行历史、Outbox 退避与 /outbox 命令、独立用量账本与预算熔断、动态 /ready 与 Gateway SSE、更新器回滚、备份上传下载，以及 Pico Web 审批卡片/非图片上传/会话操作。"
+    "message": "`/api/*` 写请求与 `/pico/ws` 升级重新校验 `Sec-Fetch-Site`，缺失时回退 `Origin`/`Referer` 与有效外部主机比对；代理头仅信任 `trusted_proxy_cidrs`；带请求体的写请求要求 JSON，multipart 与无请求体请求豁免；`/api/auth/setup` 复用同一校验。"
   },
   "release.backup-policy.title": {
-    "message": "主动关怀与路由"
+    "message": "兼容反向代理的 Pico 同源"
   },
   "release.backup-policy.body": {
-    "message": "勿扰时段、承诺提议、生日纪念日扫描、多目标私聊主动召回、IdentityLinks 与 /whoami、4 渠道 MediaResultSender、多模态路由修复及可选意图权重。主库 Schema v4、配置 Schema v3 不变，0 新增依赖。"
+    "message": "`allow_origins` 为空时 Pico 恢复默认同源校验；Launcher 代理 `/pico/ws` 只在默认模式下移除上游浏览器 `Origin`，显式 `allow_origins` 白名单仍原样转发校验。"
   },
   "release.silk.title": {
     "message": "SILK 语音条"

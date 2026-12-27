@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.6 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.7 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.7
+
+- **Group auto-reply reliability**: enabling `group_trigger.auto_reply` forces `mention_only=true`; candidate evaluation runs asynchronously off the session/worker path (one per session), triggered candidates republish as normal inbound messages, pending queues drain only after session release, session keys are unified across steering/continuation/chat binding, and all group-capable channels filter bot/self messages and deduplicate candidates by message ID.
+- **Web console CSRF restored**: `/api/*` mutations and `/pico/ws` enforce `Sec-Fetch-Site` or `Origin`/`Referer`; forwarded host/proto are trusted only from `trusted_proxy_cidrs`; JSON content-type required for bodies with multipart and bodyless exemptions; `/api/auth/setup` reuses the same check.
+- **Pico default same-origin with proxy compatibility**: `allow_origins: []` enforces default same-origin; the launcher strips upstream `Origin` only in that mode, while explicit allowlists are forwarded unchanged.
+- Config schema and memory schema unchanged; no migration and no new dependencies.
 
 ## Shipped in 1.3.6
 

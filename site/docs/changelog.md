@@ -5,11 +5,17 @@ title: Changelog
 
 # Changelog
 
-## Unreleased
+## 1.3.7 — current stable
 
-- **Web console CSRF and same-origin protection restored with reverse-proxy compatibility**: `/api/*` mutations and `/pico/ws` upgrades are checked with `Sec-Fetch-Site` first, then `Origin`/`Referer` against the effective external host (`X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded` trusted only from `trusted_proxy_cidrs`); multipart upload routes and bodyless requests are exempt from the JSON Content-Type requirement. Pico’s default same-origin check is restored when `allow_origins` is empty, and the launcher strips the browser `Origin` header when proxying `/pico/ws` upstream only while `allow_origins` is empty so rewritten Host headers no longer break proxied WebSocket handshakes (explicit `allow_origins` lists are forwarded unchanged).
+1.3.7 fixes group auto-reply spam and false busy-queue receipts, and restores Web console CSRF and Pico same-origin protection with reverse-proxy compatibility.
 
-## 1.3.6 — current stable
+- **Group auto-reply reliability**: enabling `group_trigger.auto_reply` forces `mention_only=true`. Candidate evaluation runs on an async lightweight path without reserving a session placeholder or worker slot, at most one evaluation per session, and a triggered candidate is republished as a normal inbound message. Pending inbound drains only after the session is released and no newer turn is active. Bot/self-message filtering and per-message candidate dedup are applied across all group-capable channels (Telegram, Discord, Slack, Feishu, DingTalk, QQ, WhatsApp Native/bridge, OneBot, Matrix, LINE, VK, WeCom, DeltaChat, IRC).
+- **No false queue receipts**: auto-reply-triggered messages that land on a busy session record a passive message instead of replying “queued until the current task finishes”. Steering, continuation and chat-binding session keys are unified.
+- **Web console CSRF restored**: `/api/*` mutations and `/pico/ws` upgrades enforce `Sec-Fetch-Site` (`same-origin` only), fall back to `Origin`/`Referer` against the effective external host, trust `X-Forwarded-*`/`Forwarded` only from `trusted_proxy_cidrs`, reject session-cookie requests without browser metadata, and require JSON for bodies with multipart and bodyless exemptions. `/api/auth/setup` reuses the same check.
+- **Pico same-origin with proxies**: Pico restores the default same-origin check when `allow_origins` is empty; the launcher strips the upstream browser `Origin` only in that default mode, while explicit `allow_origins` lists are forwarded unchanged.
+- **Dashboard form fix**: enabling auto-reply in channel forms also forces `mention_only=true` on save.
+
+## 1.3.6 — previous stable
 
 1.3.6 completes the **1.3.5 Web dashboard wiring** and delivers two **Wave 4.3** features: the **multi-agent visual editor (`/agent/agents`)** and **context-aware group auto-reply (`group_trigger.auto_reply`)**.
 

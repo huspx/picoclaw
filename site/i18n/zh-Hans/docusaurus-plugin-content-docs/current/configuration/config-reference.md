@@ -13,6 +13,13 @@ title: 完整配置参考
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
+## 1.3.7 行为说明（无新增字段）
+
+配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.7 不新增配置字段：
+
+- `group_trigger.auto_reply`：启用时强制同渠道 `mention_only=true`；候选评估不再占用会话槽位或 worker 信号量；机器人/自身消息被忽略并按消息 ID 去重。
+- Launcher CSRF 仅在请求来自 `trusted_proxy_cidrs` 时采信 `X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded`；通过反向代理或隧道暴露控制台时请配置该 CIDR。
+
 ## 1.3.6 新增可选配置
 
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.6 新增：

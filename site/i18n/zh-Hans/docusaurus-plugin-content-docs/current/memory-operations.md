@@ -8,6 +8,10 @@ sidebar_label: 运维与恢复
 
 长期记忆采用故障关闭策略。缺对象的数据库、身份损坏的账本、未解决的遗忘义务或不完整的清理，都会让长期记忆在 owner 处理前不可用。普通聊天可以在无记忆状态下继续，dashboard 与 CLI 仍可用于修复。
 
+## 1.3.7 行为说明
+
+- 记忆 Schema 与 API 无变更：1.3.7 的修复集中在群聊自动回复的会话/队列处理与 Web 控制台 CSRF/Pico 同源校验。
+
 ## 1.3.6 后台接线补齐
 
 - `GET /api/memory/entries/{id}/inspect` 现已透传 `used_in` 反向依赖；`Store.Update` 支持校验并持久化事件时间字段。
