@@ -34,6 +34,7 @@ func TestOpenAIProviderGenerateRequestAndResponses(t *testing.T) {
 		if got := r.Header.Get("Authorization"); got != "Bearer openai-image-key" {
 			t.Errorf("Authorization = %q", got)
 		}
+		requests++
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decode body: %v", err)
@@ -41,24 +42,32 @@ func TestOpenAIProviderGenerateRequestAndResponses(t *testing.T) {
 		if body["model"] != "gpt-image-test" || body["prompt"] != "一只橘猫" {
 			t.Errorf("request body = %#v", body)
 		}
-		if body["size"] != "1536x1024" {
-			t.Errorf("size = %#v, want 1536x1024", body["size"])
-		}
-		if body["n"] != float64(2) {
-			t.Errorf("n = %#v, want 2", body["n"])
-		}
-		if body["quality"] != "high" {
-			t.Errorf("quality = %#v, want high", body["quality"])
-		}
 		if _, exists := body["response_format"]; exists {
 			t.Errorf("response_format must not be sent by default: %#v", body)
 		}
-		requests++
 		if requests == 1 {
+			if body["size"] != "1536x1024" {
+				t.Errorf("size = %#v, want 1536x1024", body["size"])
+			}
+			if body["n"] != float64(2) {
+				t.Errorf("n = %#v, want 2", body["n"])
+			}
+			if body["quality"] != "high" {
+				t.Errorf("quality = %#v, want high", body["quality"])
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": []any{map[string]any{"url": "https://cdn.example.test/out.png"}},
 			})
 			return
+		}
+		if body["size"] != "1024x1024" {
+			t.Errorf("default size = %#v, want 1024x1024", body["size"])
+		}
+		if body["n"] != float64(1) {
+			t.Errorf("default n = %#v, want 1", body["n"])
+		}
+		if _, exists := body["quality"]; exists {
+			t.Errorf("default quality must be omitted: %#v", body)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []any{
