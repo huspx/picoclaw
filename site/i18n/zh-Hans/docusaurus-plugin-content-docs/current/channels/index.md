@@ -53,6 +53,12 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.3.6 新增
+
+- **上下文感知群聊自动回复（`group_trigger.auto_reply`）**：默认关闭，支持对非 @ 群消息进行轻量模型 JSON 置信度裁决（`judge_model` → `LightProvider` → `Provider`），内置三层防刷屏门控（冷却退避、小时配额、最小消息间隔）与 `heartbeat.quiet_hours` 勿扰静音；已在 Telegram、Discord、Slack、飞书、钉钉、WhatsApp Native、QQ 接入零副作用旁路候选投递。
+- **后台表单全覆盖**：共享 `GroupTriggerConfigField` 按 `channel.type || channel.name` 兼容 7 大主流渠道、多实例机器人与 WeCom 分支，并在清空可选字段时显式提交 `null` 以兼容 RFC 7396 Merge Patch。
+- 平台接收非 @ 群消息前提：Telegram 关闭 Group Privacy Mode、Discord 开启 Message Content Intent、飞书订阅 `im.message.receive_v1`、QQ 官方机器人默认通常仅推送 @ 群事件。
+
 ## 1.3.5 新增
 
 - **Pico Web 升级**：原生审批卡片、非图片文件上传，以及会话搜索、重命名、导出与分叉。

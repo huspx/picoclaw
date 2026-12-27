@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.5** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.5
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.6** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.6
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.3.5 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.3.6 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,14 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.3.6 新特性
+
+1.3.6 补齐 **1.3.5 全部 Web 后台接线**，并交付两项 **Wave 4.3** 特性（主库 Schema **v4**、配置 Schema **v3**，无需迁移，旧 `config.json` 可直接加载，**0 新增依赖**）。
+
+- **Web 后台全量接线补齐**：新增时间线 Tab、自动主题聚类建议/审批、Capsule 预览、多域关系状态切换、条目事件时间编辑与 `used_in` 依赖、账本密钥环/来源撤回明细与密钥轮换、筛选导出与 `proactive_anniversary_advance_days`、日志页认证 SSE 运行事件面板、MCP 手动刷新按钮，以及 5 组核心配置表单。
+- **多 Agent 可视化编辑页（`/agent/agents`）**：配合 `GET/PUT /api/agents` 接口提供 Agent 列表与分发规则可视化编辑、引用保护、Gateway 重启签名、5 套 locale 文案与单测。
+- **上下文感知群聊自动回复（`group_trigger.auto_reply`）**：默认关闭，内置三层防刷屏门控（冷却退避/小时配额/最小消息间隔）、`heartbeat.quiet_hours` 勿扰静音与轻量模型 JSON 置信度裁决；覆盖 7 大主流群聊渠道及多实例机器人并修复 RFC 7396 `null` 清空语义。
 
 ## 1.3.5 新特性
 

@@ -1,5 +1,26 @@
 # 变更日志
 
+## v1.3.6
+
+1.3.6 基于 `v1.3.5`（`9ecf5a07`）完成 **1.3.5 Web 后台全量接线补齐**，并交付 **Wave 4.3 两项核心特性**：**多 Agent 可视化编辑页（`/agent/agents`）** 与 **上下文感知群聊自动回复（`group_trigger.auto_reply`）**。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；0 新增依赖；严禁 SILK 出站，严守 S-4 不重加更新器签名校验。完整说明见 [1.3.6 发布说明](docs/releases/v1.3.6.md)。
+
+### 新增
+
+- **1.3.5 Web 后台全量接线补齐（`bf6878a7`、`c8bc3da0`）**：后端补齐 `InspectResult.UsedIn`、`Store.Update` 事件时间字段校验与持久化、`LedgerHealth` 来源撤回明细与计数、owner-only `POST /api/memory/ledger/rotate-key`（强制 `confirm=true`）；前端补齐「时间线」Tab、自动主题聚类建议/审批与 Capsule 预览、多域关系状态切换、条目事件时间编辑与 `used_in` 依赖展示、账本密钥环/来源撤回明细与密钥轮换、NDJSON 筛选导出、`proactive_anniversary_advance_days`、日志页认证 SSE 运行事件面板、MCP 手动刷新按钮，以及核心配置页 5 组结构化表单（`quiet_hours`、`usage_budget`、`identity_links`、`routing`、Seahorse `context_manager_config`）。
+- **多 Agent 可视化编辑页（`960aef9c`、`0c382f9a`）**：补齐 `agents.list` / `agents.dispatch.rules` 校验、`GET/PUT /api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 页面、5 套 i18n 文案与前端单测。
+- **上下文感知群聊自动回复（`e04f721f`、`7378caa1`）**：`GroupTriggerConfig` 新增可选 `auto_reply`（默认关闭），内置三层防刷屏限频（冷却/小时配额/最小消息间隔与连续退避）、`Heartbeat.QuietHours` 勿扰静音与轻量模型 JSON 置信度裁决（`judge_model` → `LightProvider` → `Provider`）；在 Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 实现零副作用旁路候选投递，并新增前端共享 `GroupTriggerConfigField` 配置表单。
+
+### 修复与工程规范
+
+- **多实例渠道与 RFC 7396 Merge Patch 修复（`44356c44`）**：按 `channel.type || channel.name` 统一判定 `supportsGroupTrigger`（覆盖多实例与 WeCom 分支），清空可选数字、`judge_model`、群名单时显式提交 `null` 删除旧键。
+- **CI 预检修复（`ac3ca222`）**：标注 `LedgerHealth` 有意的 `nilerr` 随载荷返回行为。
+- **前端工程规范升级（`b2efc668`）**：`AGENTS.md` 新增前后端功能接线同步（5.4）与前端校验/零依赖单测门禁（5.5）。
+
+### 升级与已知边界
+
+- 主库 Schema 仍为 **v4**，配置 Schema 仍为 **v3**，无需迁移，旧 `config.json` 直接加载。
+- 启用群聊自动回复需确保平台侧已开通非 @ 群消息接收权限；Wave 4.3 其余长期扩展项及 7 个未接入引用消息的渠道仍待后续。
+
 ## v1.3.5
 
 1.3.5 基于 `v1.3.1`（`81d9795b`）完整交付 **Phase 1 → Phase 6** 全部 14 个子项（提交 `957b6645`），涵盖 Anthropic 原生流式与路由统一（决策 1B）、零依赖多模态、Seahorse/Evolution 隔离与 `/incognito` 无痕模式、零迁移多域伴侣状态与 `capsule`、遗忘账本多密钥轮换与来源撤回、完整持久 `MemoryUseManifest`、自动事件时间抽取、B 段主题建议/时间线与 `summary_enabled`/`allow_tool_forwarding` 接线（决策 2A）、Cron/Todo/Outbox/`IdentityLinks` 与无头运维 CLI、独立 Token 用量账本与 Gateway SSE 观测、Dashboard 更新回滚/备份上传下载/MCP 动态刷新、Pico Web 深化与原生审批按钮、勿扰时段与承诺/纪念日闭环，以及沟通偏好提案审批与情感意图路由。主库 Schema 保持 v4、配置 Schema 保持 v3，无需数据库迁移；0 新增依赖；严禁 SILK 出站，严守 S-4 不重加更新器签名校验。完整说明见 [1.3.5 发布说明](docs/releases/v1.3.5.md)。

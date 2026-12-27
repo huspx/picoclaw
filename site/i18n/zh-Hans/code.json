@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.3.5 · 当前稳定版"
+    "message": "v1.3.6 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.3.5 新特性"
+    "message": "1.3.6 新特性"
   },
   "release.subtitle": {
-    "message": "1.3.5 完成 Phase 1–6：Provider 流式与缓存、read_office 与 Whisper/OpenAI TTS、账本轮换与 /incognito 会话、todo 持久化与 Cron 历史、独立用量账本与预算熔断、Pico Web 审批卡片与上传、勿扰时段与可选意图路由。主库 Schema v4、配置 Schema v3 不变，无需迁移，0 新增依赖。"
+    "message": "1.3.6 补齐 1.3.5 全部 Web 后台接线，并交付两项 Wave 4.3 特性：多 Agent 可视化编辑页（/agent/agents）与上下文感知群聊自动回复（group_trigger.auto_reply）。主库 Schema v4、配置 Schema v3 不变，无需迁移，0 新增依赖。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.5 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.3.6 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

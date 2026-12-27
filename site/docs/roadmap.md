@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.5 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.6 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.6
+
+- **1.3.5 Web dashboard wiring completed**: Timeline tab, topic cluster suggestions/approvals, Capsule preview, multi-domain relationship switching, entry temporal editing with `used_in`, ledger key rotation/retraction UI, filtered NDJSON export, `proactive_anniversary_advance_days`, SSE Gateway events card, MCP refresh button, and 5 core config forms.
+- **Multi-agent visual editor (Wave 4.3)**: `/agent/agents` 2-tab page backed by `GET/PUT /api/agents` with validation, channel reference checks and Gateway restart signatures.
+- **Context-aware group auto-reply (Wave 4.3)**: optional `group_trigger.auto_reply` with 3-layer rate limiting/backoff, `heartbeat.quiet_hours` suppression, lightweight JSON confidence gate across 7 major channels, multi-instance channel support, and RFC 7396 `null` clearing.
+- Memory schema **v4** and config schema **v3** unchanged; no migration and **0 new dependencies**.
 
 ## Shipped in 1.3.5
 

@@ -5,7 +5,16 @@ title: Changelog
 
 # Changelog
 
-## 1.3.5 — current stable
+## 1.3.6 — current stable
+
+1.3.6 completes the **1.3.5 Web dashboard wiring** and delivers two **Wave 4.3** features: the **multi-agent visual editor (`/agent/agents`)** and **context-aware group auto-reply (`group_trigger.auto_reply`)**. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, no migration is required, and **0 new dependencies** were added.
+
+- **Web dashboard wiring**: backend adds `InspectResult.UsedIn`, `Store.Update` temporal fields, `LedgerHealth` origin retractions summary (with `nilerr` annotation), and owner-only `POST /api/memory/ledger/rotate-key`; frontend adds Timeline tab, cluster suggestions/approvals, capsule preview, multi-domain relationship switching, temporal edits/`used_in`, ledger key rotation UI, filtered NDJSON export, `proactive_anniversary_advance_days`, SSE events card, MCP refresh button, and 5 core config forms.
+- **Multi-agent visual editor**: adds `agents.list` / `agents.dispatch.rules` validation, `GET/PUT /api/agents`, Gateway restart signatures, and the 2-tab `/agent/agents` Dashboard page with 5-locale copy and tests.
+- **Context-aware group auto-reply**: adds optional `group_trigger.auto_reply` with 3-layer rate limiting (cooldown/backoff, hourly cap, message spacing), `heartbeat.quiet_hours` suppression, lightweight JSON confidence judge, side-effect-free candidate publishing across Telegram, Discord, Slack, Feishu, DingTalk, WhatsApp Native and QQ, multi-instance channel support, and explicit `null` clearing for RFC 7396 Merge Patch.
+- **Engineering standards**: adds frontend wiring sync (5.4) and verification gate (5.5) rules to `AGENTS.md`.
+
+## 1.3.5 — previous stable
 
 1.3.5 completes Phases 1–6 spanning provider streaming/caching, multimodal tools, memory governance, operations/observability, Pico Web UX, proactive care and routing. Memory schema stays **v4**, config schema stays **v3**, existing `config.json` files load directly, no migration is required, and **0 new dependencies** were added.
 

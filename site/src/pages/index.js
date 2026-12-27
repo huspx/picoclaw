@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.5',
+    value: '1.3.6',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Provider & Multimodal',
+    title: 'Web Dashboard Complete Wiring',
     bodyId: 'release.backup-verified.body',
-    body: 'Anthropic native streaming and prompt caching, Gemini cache token usage, persistent streaming cooldowns, non-UTF-8 web_fetch decoding, OOXML read_office tool, and Whisper/OpenAI TTS providers.',
+    body: 'Timeline tab, topic cluster suggestions/approvals, capsule preview, multi-domain relationship switching, entry temporal editing with used_in dependencies, ledger key rotation/retraction UI, SSE events card, MCP refresh, and 5 core config forms.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Memory & Governance',
+    title: 'Multi-Agent Visual Editor',
     bodyId: 'release.full-migration.body',
-    body: 'Ledger HMAC key rotation (ledger_keys) and cross-backup origin retractions, /incognito ephemeral sessions, persistent MemoryUseManifest, event-time extraction, topic suggestions/timeline, preference proposals, and summary_enabled/allow_tool_forwarding guards.',
+    body: 'Dedicated /agent/agents page backed by GET/PUT /api/agents with full agents.list and dispatch rule validation, channel reference protection, Gateway restart signatures, 5-locale UI, and unit tests.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Ops, Observability & Pico Web',
+    title: 'Context-Aware Group Auto-Reply',
     bodyId: 'release.restore-safety.body',
-    body: 'Persistent todo store, cron gronx/tz validation and run history, outbox backoff and /outbox CLI, standalone usage ledger and budget breaker, dynamic /ready and Gateway SSE, updater rollback, backup upload/download, and Pico Web approval cards/non-image uploads/session actions.',
+    body: 'Optional group_trigger.auto_reply with 3-layer rate limiting (cooldown/backoff, hourly quota, message spacing), quiet hours suppression, and a lightweight JSON confidence gate across 7 major channels.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Proactive Care & Routing',
+    title: 'Multi-Instance & Merge Patch Fixes',
     bodyId: 'release.backup-policy.body',
-    body: 'Quiet hours, commitment proposals, anniversary scans, multi-target private proactive recall, IdentityLinks and /whoami, 4-channel MediaResultSender, multimodal routing fixes, and opt-in intent weights. Memory schema v4 and config schema v3 unchanged; 0 new dependencies.',
+    body: 'Unified channel.type || channel.name capability matching for multi-instance bots and WeCom, explicit null clearing for RFC 7396 Merge Patch, and new frontend wiring sync rules in AGENTS.md.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.5: Phase 1–6 release covering Anthropic native streaming/cache, Gemini cache usage, read_office, Whisper/OpenAI TTS, ledger key rotation, /incognito, MemoryUseManifest, persistent todo, cron gronx/tz/history, usage budget ledger, Pico Web approval cards and uploads, quiet hours and opt-in intent routing. Schema v4 and config schema v3 unchanged, 0 new dependencies."
+      description="PicoClaw 1.3.6: completes 1.3.5 Web dashboard wiring and ships Wave 4.3 multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply). Schema v4 and config schema v3 unchanged, 0 new dependencies."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.5 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.6 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,12 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.5</Translate>
+                <Translate id="release.title">New in 1.3.6</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.5 ships Phases 1–6: provider streaming and caching, read_office and Whisper/OpenAI TTS,
-                  memory ledger rotation and /incognito sessions, persistent todo and cron history,
-                  standalone usage budgets, Pico Web approval cards and uploads, quiet hours, and opt-in intent routing.
+                  1.3.6 completes the 1.3.5 Web dashboard wiring and ships two Wave 4.3 features:
+                  the multi-agent visual editor (/agent/agents) and context-aware group auto-reply (group_trigger.auto_reply).
                   Memory schema v4 and config schema v3 are unchanged; no migration and 0 new dependencies.
                 </Translate>
               </p>
@@ -365,7 +364,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.5 release. The upstream project is sipeed/picoclaw.
+                the 1.3.6 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.5**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.6**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.3.5 version numbers are an independent release line and do not correspond to
+0.7–1.3.6 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.3.5 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.3.6 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,14 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.3.6
+
+1.3.6 completes the **1.3.5 Web dashboard wiring** and ships two **Wave 4.3** features (memory schema **v4**, config schema **v3**, no migration, existing `config.json` loads directly, **0 new dependencies**).
+
+- **Web dashboard complete wiring** — adds the Timeline tab, topic cluster suggestions/approvals, Capsule preview, multi-domain relationship switching, entry temporal editing with `used_in` dependencies, ledger key rotation/retraction details, filtered NDJSON export, `proactive_anniversary_advance_days`, authenticated SSE Gateway events card, MCP refresh button, and 5 structured core config forms.
+- **Multi-agent visual editor (`/agent/agents`)** — backed by `GET/PUT /api/agents` with config validation, channel reference protection, Gateway restart signatures, 5-locale UI, and unit tests.
+- **Context-aware group auto-reply (`group_trigger.auto_reply`)** — opt-in 3-layer anti-spam gating (cooldown/backoff, hourly quota, message spacing), `heartbeat.quiet_hours` suppression, lightweight JSON confidence judge, side-effect-free candidate publishing across 7 major channels, multi-instance form support, and RFC 7396 `null` clearing.
 
 ## What's new in 1.3.5
 

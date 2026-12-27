@@ -1,7 +1,7 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；在 `v1.3.5` 之上已完成全部剩余 Web 后台接线补齐（本地提交 `bf6878a7`、`c8bc3da0`，待推送 CI，暂未发版）；Wave 4.3 长期扩展池仍按需单独立项
-> 代码基线：`v1.3.5` + 本地 Web 后台全量接线补齐（`957b6645` → `c8bc3da0`，暂未推送/发版）
+> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；Wave 4.3 其余长期扩展池仍按需单独立项
+> 代码基线：`v1.3.6`（`9ecf5a07` → `ac3ca222`），主库 Schema v4、配置 Schema v3 不变
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
@@ -271,8 +271,8 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
 | **CalDAV 日历 / S3 或 WebDAV 异地备份** | 需外部服务凭据与同步策略配置 | 凭据只写 `.security.yml`，备份沿用校验约束 |
-| **上下文感知群聊自动回复** | 本地已完成，待推送 CI（`e04f721f`、`7378caa1`） | 新增可选 `group_trigger.auto_reply`（`confidence_threshold` 0.78、`cooldown_seconds` 180、`max_replies_per_hour` 4、`min_messages_between_replies` 5、`min_message_chars` 8、`context_messages` 12、`judge_model`、`respect_quiet_hours` true、`allowed_groups`/`denied_groups`），三层限频退避 + 勿扰静音 + 轻量模型 JSON 置信度裁决；Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 旁路零副作用投递，共享 `GroupTriggerConfigField` 前端表单已覆盖 7 个主流渠道 |
-| **多 Agent 可视化编辑页** | 本地已完成，待推送 CI（`960aef9c`、`0c382f9a`） | 0 新依赖，补齐 `agents.list` / `agents.dispatch.rules` 校验、`/api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 可视化编辑页，保存沿用配置写锁与校验 |
+| **上下文感知群聊自动回复** | **已随 `v1.3.6` 交付**（`e04f721f`、`7378caa1`、`44356c44`） | 新增可选 `group_trigger.auto_reply`（`confidence_threshold` 0.78、`cooldown_seconds` 180、`max_replies_per_hour` 4、`min_messages_between_replies` 5、`min_message_chars` 8、`context_messages` 12、`judge_model`、`respect_quiet_hours` true、`allowed_groups`/`denied_groups`），三层限频退避 + 勿扰静音 + 轻量模型 JSON 置信度裁决；Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 旁路零副作用投递，共享 `GroupTriggerConfigField` 前端表单覆盖 7 个主流渠道与多实例机器人并修复 RFC 7396 `null` 清空语义 |
+| **多 Agent 可视化编辑页** | **已随 `v1.3.6` 交付**（`960aef9c`、`0c382f9a`） | 0 新依赖，补齐 `agents.list` / `agents.dispatch.rules` 校验、`/api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 可视化编辑页，保存沿用配置写锁与校验 |
 | **Matrix E2EE 验证 UX** | 补设备验证、密钥备份/SSSS 与交叉签名交互 | 保留现有加密收发基线 |
 
 ---
@@ -290,9 +290,9 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
 | **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
 
-### v1.3.5 后续收口：Web 后台全量接线补齐（`bf6878a7`、`c8bc3da0`，待推送 CI）
+### v1.3.6 收口：Web 后台全量接线补齐与两项 Wave 4.3 特性（`bf6878a7` → `ac3ca222`）
 
-在不改变主库 Schema v4、配置 Schema v3 且零新增依赖的前提下，已于本地完成 1.3.5 全部剩余 Web 后台前后端接线（暂未推送远端、暂未发版）：
+在不改变主库 Schema v4、配置 Schema v3 且零新增依赖的前提下，随 `v1.3.6` 完整交付 1.3.5 剩余 Web 后台前后端接线、多 Agent 可视化编辑页与上下文感知群聊自动回复：
 
 - **后端增强（`bf6878a7`）**：
   1. `InspectResult.UsedIn`（`pkg/memstore/types.go`、`pkg/memstore/governance.go`）：`GET /api/memory/entries/{id}/inspect` 透传 `used_in` 反向依赖（复用 `DependentChildrenForEntry`）。

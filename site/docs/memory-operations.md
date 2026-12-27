@@ -11,6 +11,11 @@ damaged identity, an unresolved forget obligation or an incomplete cleanup all m
 long-term memory unavailable until an owner resolves them. Ordinary chat can continue
 without memory while the dashboard and CLI remain available for repair.
 
+## 1.3.6 Dashboard wiring updates
+
+- `GET /api/memory/entries/{id}/inspect` now includes `used_in` reverse dependencies; `Store.Update` validates and persists event-time fields.
+- `GET /api/memory/ledger/health` exposes `origin_retractions_total`, `origin_retractions_pending` and recent `origin_retractions`, and owner-only `POST /api/memory/ledger/rotate-key` (requires `confirm=true`) is wired in the Governance tab alongside the Timeline tab, topic cluster suggestions/approvals, capsule preview, multi-domain relationship switching and filtered NDJSON export.
+
 ## 1.3.5 ledger, backup and export updates
 
 - **HMAC key rotation & origin retractions**: `forget-ledger.db` gains `ledger_keys` for HMAC key rotation and `origin_retractions` to sync retractions across backups and restores.

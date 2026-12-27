@@ -58,6 +58,12 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.3.6
+
+- **Context-aware group auto-reply (`group_trigger.auto_reply`)**: opt-in evaluation for non-mentioned group messages with 3-layer rate limiting (cooldown/backoff, hourly quota, message spacing), `heartbeat.quiet_hours` suppression, and a lightweight JSON confidence gate (`judge_model` → `LightProvider` → `Provider`). Side-effect-free candidate publishing is wired across Telegram, Discord, Slack, Feishu, DingTalk, WhatsApp Native and QQ.
+- **Dashboard form coverage**: shared `GroupTriggerConfigField` supports all 7 major channels, multi-instance bots and WeCom via `channel.type || channel.name`, and sends explicit `null` when clearing optional fields for RFC 7396 Merge Patch.
+- Platform prerequisites for non-mentioned group messages: disable Telegram Group Privacy Mode, enable Discord Message Content Intent, subscribe to Feishu `im.message.receive_v1`, and note that QQ Official Bots normally deliver `@`-only group events by default.
+
 ## New in 1.3.5
 
 - **Pico Web upgrades** — native approval cards, non-image file uploads, and session search, rename, export and fork.

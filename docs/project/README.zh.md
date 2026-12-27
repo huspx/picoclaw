@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.5）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.6）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.3.5 是当前稳定版本。** 本版本基于 `v1.3.1`（`81d9795b`）完整交付 **Phase 1 → Phase 6** 全部 14 个子项（提交 `957b6645`）：Anthropic 原生流式与路由统一（决策 1B，`alibaba-coding-anthropic` 默认 `DisablePromptCache: true`）、Gemini `CachedContentTokenCount`、流式冷却持久化、`web_fetch` 非 UTF-8 解码、零依赖 OOXML `read_office` 工具、Whisper ASR 与 OpenAI TTS（默认 MP3）；Seahorse 配置透传与异步 `sessionKey` 修复、Evolution `resourcelock` 清理、`/incognito` 无痕会话模式、零迁移多域 `relationship_state` 与 `capsule`、`forget-ledger.db` 多密钥轮换（`ledger_keys`）与来源撤回（`origin_retractions`）；完整持久 `MemoryUseManifest`、LLM/确定性事件时间抽取、B 段自动主题聚类建议与共同经历时间线、`summary_enabled` 外部摘要与 `allow_tool_forwarding` 防泄露守卫（决策 2A）；Cron `gronx`/IANA 时区校验/`RunJobNow`/20 条环形历史、持久化 `TodoTool`、Outbox `resourcelock`/退避重放/`/outbox`、4 渠道 `MediaResultSender`、统一 `IdentityLinks` 与 `/whoami`、共享校验/探测下沉与无头运维 CLI；独立 `token-usage.db`（`0600`）覆盖 15 处 LLM 调用点与预算熔断、Gateway 认证 SSE 与 Launcher 代理/观测页、Updater 回滚（严守 S-4，修复 X-7）、备份归档下载/上传与 `/api/memory/export` 筛选、动态 `/ready`、`POST /api/gateway/reload`、`bwrap` 隔离状态、MCP `ToolListChangedHandler` 动态刷新与 `.artifacts/mcp/` TTL 清理、Pico Web 非图片附件/会话管理/原生审批按钮；勿扰时段、承诺提议/查询、纪念日年度扫描、多目标私聊主动关怀、沟通偏好提案审批、纯图与引用图片路由修复（`HasReplyMedia`）及可选情感/复杂意图路由。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无迁移、0 新增依赖。升级说明见 [1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md)、[1.2.7 发布说明](../releases/v1.2.7.md) 及更早版本发布说明。
+**1.3.6 是当前稳定版本。** 本版本基于 `v1.3.5`（`9ecf5a07`）补齐 **1.3.5 全部剩余 Web 后台接线**（`bf6878a7`、`c8bc3da0`），并交付 **Wave 4.3 两项核心特性**：**多 Agent 可视化编辑页**（`/agent/agents`、`GET/PUT /api/agents`）与 **上下文感知群聊自动回复**（`group_trigger.auto_reply`，三层防刷屏限频退避、`heartbeat.quiet_hours` 勿扰静音与轻量模型 JSON 置信度裁决，覆盖 Telegram、Discord、Slack、飞书、钉钉、WhatsApp Native、QQ 及多实例机器人），同时修复 RFC 7396 Merge Patch 清空语义并升级 `AGENTS.md` 前端接线与门禁规范。主库 Schema 保持 **v4**，配置 Schema 保持 **v3**，无迁移、0 新增依赖。升级说明见 [1.3.6 发布说明](../releases/v1.3.6.md)、[1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,8 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.3.5 | 当前稳定版 | 完整交付 Phase 1–6（`957b6645`）：Anthropic 原生流式/路由（1B）、冷却持久化、`web_fetch` 非 UTF-8、`read_office`、Whisper/OpenAI TTS；Seahorse/Evolution 隔离、`/incognito`、零迁移多域 `relationship_state`/`capsule`、`forget-ledger.db` 多密钥轮换与来源撤回；持久 `MemoryUseManifest`、事件时间抽取、主题建议/时间线、`summary_enabled`/`allow_tool_forwarding`（2A）；Cron 校验/历史/`RunJobNow`、持久化 `TodoTool`、Outbox 重放/`MediaResultSender`、`IdentityLinks`/`/whoami`、无头运维 CLI；`token-usage.db` + Gateway SSE、Updater 回滚（S-4，修复 X-7）、备份下载/上传、MCP 动态刷新、Pico Web 深化与原生审批按钮；勿扰时段、承诺/纪念日、偏好提案审批、媒体路由与情感意图路由。Schema v4/v3 不变、0 新依赖 |
+| 1.3.6 | 当前稳定版 | 补齐 1.3.5 Web 后台全量接线（`used_in`、事件时间编辑、账本来源撤回明细与密钥轮换、时间线/聚类/Capsule/多域关系 UI、SSE 事件面板、MCP 刷新、5 组核心配置表单）；交付 Wave 4.3 多 Agent 可视化编辑页（`/agent/agents`、`/api/agents`）与上下文感知群聊自动回复（`group_trigger.auto_reply`，三层限频退避、勿扰静音、轻量裁决、7 大主流渠道及多实例/Merge Patch `null` 清空修复）。Schema v4/v3 不变、0 新依赖 |
+| 1.3.5 | 上一稳定版 | 完整交付 Phase 1–6（`957b6645`）：Anthropic 原生流式/路由（1B）、冷却持久化、`web_fetch` 非 UTF-8、`read_office`、Whisper/OpenAI TTS；Seahorse/Evolution 隔离、`/incognito`、零迁移多域 `relationship_state`/`capsule`、`forget-ledger.db` 多密钥轮换与来源撤回；持久 `MemoryUseManifest`、事件时间抽取、主题建议/时间线、`summary_enabled`/`allow_tool_forwarding`（2A）；Cron 校验/历史/`RunJobNow`、持久化 `TodoTool`、Outbox 重放/`MediaResultSender`、`IdentityLinks`/`/whoami`、无头运维 CLI；`token-usage.db` + Gateway SSE、Updater 回滚（S-4，修复 X-7）、备份下载/上传、MCP 动态刷新、Pico Web 深化与原生审批按钮；勿扰时段、承诺/纪念日、偏好提案审批、媒体路由与情感意图路由。Schema v4/v3 不变、0 新依赖 |
 | 1.3.1 | 上一稳定版 | `send_image` 接入 DeepSeek 图片搜索与以图搜图（`image` 支持 URL、`media://` 或 workspace 路径，本地 Base64，DeepSeek `text_to_image`/`image_to_image`）；QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书统一引用消息，图片下载、文件/语音/视频仅摘要；Schema/配置不变、无新依赖 |
 | 1.3.0 | 上一稳定版 | 按渠道 DM 配对码（`dm_policy` 默认 `pairing`）、14 个 `DirectOnly` 命令作用域与群菜单隐藏、脱敏审批摘要 + Telegram/飞书/QQ 原生按钮、群历史早退归档/钉钉与多 Bot/企微隔离 + 审计修复（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码（`golang.org/x/image v0.49.0`）、生图润色提示词先回发原渠道 |
 | 1.2.7 | 上一稳定版 | Agnes Image 2.5 Flash 图片渠道（`apihub.agnes-ai.cn`，与 TeleAI 切换）、`generate_image` 提示词 LLM 润色、独立 `generate-image-*` 图片缓存与手动清理、TeleAI 短语音 ASR + MiMo ASR、代码审计整改、聊天列表虚拟化（`@tanstack/react-virtual`）、五语言文案与文档/站点同步 |
@@ -102,7 +103,7 @@ v4 之后没有主库 Schema 变更。1.3.5 基于 1.3.1 完整交付 Phase 1–
 - Office Connector 不是 IM 渠道。
 - 各平台真实账号仍需部署验收。
 - Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 仍未接入入站引用消息。
-- Wave 4.3 长期扩展池尚未立项/实施。
+- Wave 4.3 其余长期扩展池项尚未立项/实施。
 - 动画 WebP 暂不支持解码，自动回退其他候选格式。
 - `question` 待回答 15 分钟后过期。
 - 图片搜索不提供原生表情消息。

@@ -8,6 +8,11 @@ sidebar_label: 运维与恢复
 
 长期记忆采用故障关闭策略。缺对象的数据库、身份损坏的账本、未解决的遗忘义务或不完整的清理，都会让长期记忆在 owner 处理前不可用。普通聊天可以在无记忆状态下继续，dashboard 与 CLI 仍可用于修复。
 
+## 1.3.6 后台接线补齐
+
+- `GET /api/memory/entries/{id}/inspect` 现已透传 `used_in` 反向依赖；`Store.Update` 支持校验并持久化事件时间字段。
+- `GET /api/memory/ledger/health` 暴露 `origin_retractions_total`、`origin_retractions_pending` 与最近 `origin_retractions`；治理页接入 owner-only `POST /api/memory/ledger/rotate-key`（强制 `confirm=true`），并补齐时间线 Tab、自动主题聚类建议/审批、Capsule 预览、多域关系切换与筛选 NDJSON 导出。
+
 ## 1.3.5 账本、备份与导出更新
 
 - **HMAC 密钥轮换与撤回同步**：`forget-ledger.db` 新增 `ledger_keys`（HMAC 密钥轮换）与 `origin_retractions`（跨备份与还原的撤回同步）。
