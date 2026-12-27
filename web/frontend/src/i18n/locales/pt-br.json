@@ -518,7 +518,18 @@
       "sendMarkdown": "Enviar Markdown",
       "transport": "Transporte",
       "webhookPath": "Caminho do webhook",
-      "appIdPlaceholder": "Digite o App ID"
+      "appIdPlaceholder": "Digite o App ID",
+      "groupAutoReplyEnabled": "Resposta automática contextual",
+      "groupAutoReplyThreshold": "Limite de confiança",
+      "groupAutoReplyCooldown": "Intervalo (segundos)",
+      "groupAutoReplyMaxPerHour": "Máx. respostas / hora",
+      "groupAutoReplyMinMessages": "Mín. mensagens entre respostas",
+      "groupAutoReplyMinChars": "Mín. caracteres",
+      "groupAutoReplyContextMessages": "Mensagens de contexto",
+      "groupAutoReplyJudgeModel": "Modelo avaliador (opcional)",
+      "groupAutoReplyQuietHours": "Respeitar horário silencioso",
+      "groupAutoReplyAllowedGroups": "Grupos permitidos (opcional)",
+      "groupAutoReplyDeniedGroups": "Grupos bloqueados (opcional)"
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -663,7 +674,19 @@
         "receiveAllGroupMessages": "Receber todas as mensagens do grupo, não apenas @menções. Ative primeiro a permissão receive-all do QQ; group_trigger ainda se aplica.",
         "sendMarkdown": "Enviar mensagens Markdown em vez de texto simples.",
         "transport": "Transporte WebSocket (padrão) ou callback Webhook. Webhook requer o servidor HTTP compartilhado do gateway e uma URL HTTPS pública de callback.",
-        "homeserver": "URL do servidor Matrix (ex.: https://matrix.org)."
+        "homeserver": "URL do servidor Matrix (ex.: https://matrix.org).",
+        "groupAutoReplyEnabled": "Desativado por padrão. Avalia mensagens sem menção com modelo leve e limites rígidos.",
+        "groupAutoReplyThreshold": "Intervalo [0.5, 1.0]. Valores maiores são mais conservadores.",
+        "groupAutoReplyCooldown": "Segundos mínimos entre respostas no mesmo grupo (padrão 180).",
+        "groupAutoReplyMaxPerHour": "Máximo de respostas por hora por grupo (1–60, padrão 4).",
+        "groupAutoReplyMinMessages": "Mensagens mínimas entre respostas (padrão 5).",
+        "groupAutoReplyMinChars": "Ignorar mensagens mais curtas (padrão 8).",
+        "groupAutoReplyContextMessages": "Mensagens recentes enviadas ao avaliador (1–30, padrão 12).",
+        "groupAutoReplyJudgeModel": "Padrão: routing.light_model ou modelo principal.",
+        "groupAutoReplyQuietHours": "Reutiliza heartbeat.quiet_hours.",
+        "groupAutoReplyAllowedGroups": "Vazio permite todos exceto bloqueados.",
+        "groupAutoReplyDeniedGroups": "Tem prioridade sobre a lista de permitidos.",
+        "groupAutoReplyPlatformNote": "Nota: requer permissões para ler mensagens sem @ (Telegram Privacy Mode / Discord Message Content Intent)."
       }
     },
     "mqtt": {

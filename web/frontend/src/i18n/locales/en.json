@@ -616,7 +616,18 @@
       "autoTopicOnMention": "Open topic on mention",
       "nativeCommandPanel": "Native command panel",
       "assistantCenterCard": "Assistant center card",
-      "appIdPlaceholder": "Enter App ID"
+      "appIdPlaceholder": "Enter App ID",
+      "groupAutoReplyEnabled": "Context-aware auto-reply",
+      "groupAutoReplyThreshold": "Confidence threshold",
+      "groupAutoReplyCooldown": "Cooldown (seconds)",
+      "groupAutoReplyMaxPerHour": "Max replies / hour",
+      "groupAutoReplyMinMessages": "Min messages between replies",
+      "groupAutoReplyMinChars": "Min message chars",
+      "groupAutoReplyContextMessages": "Context messages",
+      "groupAutoReplyJudgeModel": "Judge model (optional)",
+      "groupAutoReplyQuietHours": "Respect quiet hours",
+      "groupAutoReplyAllowedGroups": "Allowed groups (optional)",
+      "groupAutoReplyDeniedGroups": "Denied groups (optional)"
     },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
@@ -761,7 +772,19 @@
         "autoTopicOnMention": "When the bot is mentioned in a group, open a thread and treat later messages in it as mentions.",
         "nativeCommandPanel": "Turn /menu card buttons into working command shortcuts. Falls back to /menu text when unavailable.",
         "assistantCenterCard": "Send the command menu card after /new.",
-        "homeserver": "Matrix homeserver URL (e.g. https://matrix.org)."
+        "homeserver": "Matrix homeserver URL (e.g. https://matrix.org).",
+        "groupAutoReplyEnabled": "Evaluate non-mentioned group messages with a lightweight judge model and strict rate limits. Off by default.",
+        "groupAutoReplyThreshold": "Range [0.5, 1.0]. Higher values reply more conservatively.",
+        "groupAutoReplyCooldown": "Minimum seconds between auto-replies in the same group (default 180).",
+        "groupAutoReplyMaxPerHour": "Maximum auto-replies per group per hour (1–60, default 4).",
+        "groupAutoReplyMinMessages": "Require at least this many new messages between auto-replies (default 5).",
+        "groupAutoReplyMinChars": "Ignore short chatter below this character count (default 8).",
+        "groupAutoReplyContextMessages": "Recent archived group messages passed to the judge model (1–30, default 12).",
+        "groupAutoReplyJudgeModel": "Defaults to routing.light_model or the agent's primary model.",
+        "groupAutoReplyQuietHours": "Reuse heartbeat.quiet_hours to suppress auto-replies during quiet windows.",
+        "groupAutoReplyAllowedGroups": "Leave empty to allow all groups not listed in denied groups.",
+        "groupAutoReplyDeniedGroups": "Groups listed here never trigger auto-replies (takes precedence over allowlist).",
+        "groupAutoReplyPlatformNote": "Platform note: receiving non-@ group messages requires platform permissions (e.g. disable Telegram Privacy Mode, enable Discord Message Content Intent). Enable Group History archive for best context awareness."
       }
     },
     "validation": {

@@ -13,6 +13,8 @@ import { getSecretInputPlaceholder } from "@/components/channels/channel-config-
 import { Field, KeyInput } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 
+import { GroupTriggerConfigField } from "./group-trigger-config-field"
+
 interface SlackFormProps {
   config: ChannelConfig
   onChange: (key: string, value: unknown) => void
@@ -92,6 +94,14 @@ export function SlackForm({
             registerFlusher={registerArrayFieldFlusher}
             resetVersion={arrayFieldResetVersion}
           />
+          <div>
+            <GroupTriggerConfigField
+              value={config.group_trigger}
+              onChange={(next) => onChange("group_trigger", next)}
+              registerFlusher={registerArrayFieldFlusher}
+              resetVersion={arrayFieldResetVersion}
+            />
+          </div>
         </CardContent>
       </Card>
     </div>

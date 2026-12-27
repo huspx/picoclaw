@@ -1,0 +1,58 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+
+import { serializeGroupTriggerConfig } from "@/components/channels/channel-forms/group-trigger-utils"
+
+describe("serializeGroupTriggerConfig", () => {
+  it("normalizes prefixes and clamps auto_reply bounds", () => {
+    const out = serializeGroupTriggerConfig({
+      mention_only: true,
+      prefixes: [" /ask ", "", "/bot"],
+      auto_reply: {
+        enabled: true,
+        confidence_threshold: 0.85,
+        cooldown_seconds: 180,
+        max_replies_per_hour: 99,
+        min_messages_between_replies: 5,
+        min_message_chars: 10,
+        context_messages: 40,
+        judge_model: " mini-model ",
+        respect_quiet_hours: true,
+        allowed_groups: [" g1 ", ""],
+        denied_groups: ["g2"],
+      },
+    })
+
+    assert.deepEqual(out, {
+      mention_only: true,
+      prefixes: ["/ask", "/bot"],
+      auto_reply: {
+        enabled: true,
+        confidence_threshold: 0.85,
+        cooldown_seconds: 180,
+        max_replies_per_hour: 60,
+        min_messages_between_replies: 5,
+        min_message_chars: 10,
+        context_messages: 30,
+        judge_model: "mini-model",
+        respect_quiet_hours: true,
+        allowed_groups: ["g1"],
+        denied_groups: ["g2"],
+      },
+    })
+  })
+
+  it("preserves explicit enabled: false auto_reply object so disabling persists", () => {
+    const out = serializeGroupTriggerConfig({
+      mention_only: true,
+      prefixes: [],
+      auto_reply: { enabled: false },
+    })
+
+    assert.deepEqual(out, {
+      mention_only: true,
+      prefixes: [],
+      auto_reply: { enabled: false },
+    })
+  })
+})

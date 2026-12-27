@@ -15,6 +15,8 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { GroupTriggerConfigField } from "./group-trigger-config-field"
+
 interface FeishuFormProps {
   config: ChannelConfig
   onChange: (key: string, value: unknown) => void
@@ -35,13 +37,6 @@ function asBool(value: unknown): boolean {
   return typeof value === "boolean" ? value : false
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>
-  }
-  return {}
-}
-
 export function FeishuForm({
   config,
   onChange,
@@ -51,7 +46,6 @@ export function FeishuForm({
   arrayFieldResetVersion,
 }: FeishuFormProps) {
   const { t } = useTranslation()
-  const groupTriggerConfig = asRecord(config.group_trigger)
 
   return (
     <div className="space-y-6">
@@ -150,17 +144,12 @@ export function FeishuForm({
       <Card className="py-3 shadow-sm">
         <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
           <div>
-            <SwitchCardField
-              label={t("channels.field.groupTriggerMentionOnly")}
-              hint={t("channels.form.desc.groupTriggerMentionOnly")}
-              checked={asBool(groupTriggerConfig.mention_only)}
-              onCheckedChange={(checked) => {
-                onChange("group_trigger", {
-                  ...groupTriggerConfig,
-                  mention_only: checked,
-                })
-              }}
-              ariaLabel={t("channels.field.groupTriggerMentionOnly")}
+            <GroupTriggerConfigField
+              value={config.group_trigger}
+              onChange={(next) => onChange("group_trigger", next)}
+              registerFlusher={registerArrayFieldFlusher}
+              resetVersion={arrayFieldResetVersion}
+              showPrefixes={false}
             />
           </div>
 

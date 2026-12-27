@@ -30,6 +30,7 @@ import { DingTalkForm } from "@/components/channels/channel-forms/dingtalk-form"
 import { DiscordForm } from "@/components/channels/channel-forms/discord-form"
 import { FeishuForm } from "@/components/channels/channel-forms/feishu-form"
 import { GenericForm } from "@/components/channels/channel-forms/generic-form"
+import { serializeGroupTriggerConfig } from "@/components/channels/channel-forms/group-trigger-utils"
 import { MqttForm } from "@/components/channels/channel-forms/mqtt-form"
 import { QqForm } from "@/components/channels/channel-forms/qq-form"
 import { SlackForm } from "@/components/channels/channel-forms/slack-form"
@@ -101,14 +102,7 @@ function setConfigValueByPath(
 }
 
 function serializeGroupTriggerForSubmit(value: unknown): unknown {
-  const groupTrigger = asRecord(value)
-  if (Object.keys(groupTrigger).length === 0) {
-    return value
-  }
-  return {
-    ...groupTrigger,
-    prefixes: serializeStringArrayForSubmit(groupTrigger.prefixes),
-  }
+  return serializeGroupTriggerConfig(value)
 }
 
 const CHANNEL_COMMON_CONFIG_KEYS = new Set([
@@ -793,6 +787,7 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
               hiddenKeys={[...hiddenKeys, "reply_format", "card_menu"]}
               requiredKeys={requiredKeys}
               supportsStreaming
+              supportsGroupTrigger
               fieldErrors={fieldErrors}
               registerArrayFieldFlusher={registerArrayFieldFlusher}
               arrayFieldResetVersion={arrayFieldResetVersion}
@@ -852,6 +847,13 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
             hiddenKeys={hiddenKeys}
             requiredKeys={requiredKeys}
             supportsStreaming={channel?.name === "pico"}
+            supportsGroupTrigger={
+              channel?.name === "whatsapp_native" ||
+              channel?.name === "whatsapp" ||
+              channel?.name === "onebot" ||
+              channel?.name === "matrix" ||
+              channel?.name === "line"
+            }
             fieldErrors={fieldErrors}
             registerArrayFieldFlusher={registerArrayFieldFlusher}
             arrayFieldResetVersion={arrayFieldResetVersion}

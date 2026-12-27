@@ -21,6 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import { GroupTriggerConfigField } from "./group-trigger-config-field"
+
 interface QqFormProps {
   config: ChannelConfig
   onChange: (key: string, value: unknown) => void
@@ -41,13 +43,6 @@ function asBool(value: unknown): boolean {
   return value === true
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>
-  }
-  return {}
-}
-
 function asNumberInput(value: unknown): string {
   if (typeof value === "number") return String(value)
   if (typeof value === "string" && value !== "") return value
@@ -63,7 +58,6 @@ export function QqForm({
   arrayFieldResetVersion,
 }: QqFormProps) {
   const { t } = useTranslation()
-  const groupTriggerConfig = asRecord(config.group_trigger)
   const transport =
     asString(config.transport).trim().toLowerCase() || "websocket"
 
@@ -212,36 +206,13 @@ export function QqForm({
           />
 
           <div>
-            <SwitchCardField
-              label={t("channels.field.groupTriggerMentionOnly")}
-              hint={t("channels.form.desc.groupTriggerMentionOnly")}
-              checked={asBool(groupTriggerConfig.mention_only)}
-              onCheckedChange={(checked) =>
-                onChange("group_trigger", {
-                  ...groupTriggerConfig,
-                  mention_only: checked,
-                })
-              }
-              ariaLabel={t("channels.field.groupTriggerMentionOnly")}
+            <GroupTriggerConfigField
+              value={config.group_trigger}
+              onChange={(next) => onChange("group_trigger", next)}
+              registerFlusher={registerArrayFieldFlusher}
+              resetVersion={arrayFieldResetVersion}
             />
           </div>
-
-          <ChannelArrayListField
-            label={t("channels.field.groupTriggerPrefixes")}
-            hint={t("channels.form.desc.groupTriggerPrefixes")}
-            value={asStringArray(groupTriggerConfig.prefixes)}
-            onChange={(value) =>
-              onChange("group_trigger", {
-                ...groupTriggerConfig,
-                prefixes: value,
-              })
-            }
-            placeholder={t("channels.field.groupTriggerPrefixesPlaceholder")}
-            parser={parseAllowFromInput}
-            fieldPath="group_trigger.prefixes"
-            registerFlusher={registerArrayFieldFlusher}
-            resetVersion={arrayFieldResetVersion}
-          />
 
           <div>
             <SwitchCardField

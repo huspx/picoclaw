@@ -518,7 +518,18 @@
       "sendMarkdown": "Markdown পাঠান",
       "transport": "ট্রান্সপোর্ট",
       "webhookPath": "ওয়েবহুক পাথ",
-      "appIdPlaceholder": "App ID লিখুন"
+      "appIdPlaceholder": "App ID লিখুন",
+      "groupAutoReplyEnabled": "কনটেক্সট-সচেতন অটো-রিপ্লাই",
+      "groupAutoReplyThreshold": "আস্থার সীমা",
+      "groupAutoReplyCooldown": "কুলডাউন (সেকেন্ড)",
+      "groupAutoReplyMaxPerHour": "ঘণ্টায় সর্বোচ্চ উত্তর",
+      "groupAutoReplyMinMessages": "সর্বনিম্ন বার্তা ব্যবধান",
+      "groupAutoReplyMinChars": "সর্বনিম্ন অক্ষর",
+      "groupAutoReplyContextMessages": "কনটেক্সট বার্তা",
+      "groupAutoReplyJudgeModel": "জাজ মডেল (ঐচ্ছিক)",
+      "groupAutoReplyQuietHours": "নীরব সময় মানুন",
+      "groupAutoReplyAllowedGroups": "অনুমোদিত গ্রুপ (ঐচ্ছিক)",
+      "groupAutoReplyDeniedGroups": "নিষিদ্ধ গ্রুপ (ঐচ্ছিক)"
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -663,7 +674,19 @@
         "receiveAllGroupMessages": "শুধু @উল্লেখ নয়, প্রতিটি গ্রুপ বার্তা গ্রহণ করুন। আগে QQ-এর receive-all অনুমতি সক্রিয় করুন; group_trigger এখনও প্রযোজ্য।",
         "sendMarkdown": "সাধারণ টেক্সটের বদলে Markdown বার্তা পাঠান।",
         "transport": "WebSocket (ডিফল্ট) বা Webhook কলব্যাক ট্রান্সপোর্ট। Webhook-এর জন্য শেয়ার করা গেটওয়ে HTTP সার্ভার এবং পাবলিক HTTPS কলব্যাক URL প্রয়োজন।",
-        "homeserver": "Matrix হোমসার্ভার URL (যেমন https://matrix.org)।"
+        "homeserver": "Matrix হোমসার্ভার URL (যেমন https://matrix.org)।",
+        "groupAutoReplyEnabled": "ডিফল্ট বন্ধ। হালকা মডেল ও কঠোর রেট লিমিটসহ মেনশন-ছাড়া বার্তা মূল্যায়ন করে।",
+        "groupAutoReplyThreshold": "সীমা [0.5, 1.0]। বেশি মান মানে আরও সংযত উত্তর।",
+        "groupAutoReplyCooldown": "একই গ্রুপে সর্বনিম্ন বিরতি সেকেন্ড (ডিফল্ট 180)।",
+        "groupAutoReplyMaxPerHour": "প্রতি গ্রুপে ঘণ্টায় সর্বোচ্চ উত্তর (1–60, ডিফল্ট 4)।",
+        "groupAutoReplyMinMessages": "উত্তরের মাঝে সর্বনিম্ন নতুন বার্তা (ডিফল্ট 5)।",
+        "groupAutoReplyMinChars": "ছোট বার্তা উপেক্ষা করুন (ডিফল্ট 8)।",
+        "groupAutoReplyContextMessages": "সাম্প্রতিক গ্রুপ বার্তা সংখ্যা (1–30, ডিফল্ট 12)।",
+        "groupAutoReplyJudgeModel": "ডিফল্ট: routing.light_model বা মূল মডেল।",
+        "groupAutoReplyQuietHours": "heartbeat.quiet_hours ব্যবহার করে।",
+        "groupAutoReplyAllowedGroups": "খালি রাখলে নিষিদ্ধ ছাড়া সব গ্রুপ অনুমোদিত।",
+        "groupAutoReplyDeniedGroups": "অনুমোদিত তালিকার চেয়ে অগ্রাধিকার বেশি।",
+        "groupAutoReplyPlatformNote": "নোট: মেনশন-ছাড়া বার্তার জন্য প্ল্যাটফর্ম অনুমতি প্রয়োজন।"
       }
     },
     "validation": {

@@ -17,6 +17,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { GroupTriggerConfigField } from "./group-trigger-config-field"
 import { StreamingConfigField } from "./streaming-config-field"
 
 interface GenericFormProps {
@@ -26,6 +27,7 @@ interface GenericFormProps {
   hiddenKeys?: string[]
   requiredKeys?: string[]
   supportsStreaming?: boolean
+  supportsGroupTrigger?: boolean
   fieldErrors?: Record<string, string>
   registerArrayFieldFlusher?: (
     fieldPath: string,
@@ -89,6 +91,7 @@ export function GenericForm({
   hiddenKeys = [],
   requiredKeys = [],
   supportsStreaming = false,
+  supportsGroupTrigger = false,
   fieldErrors = {},
   registerArrayFieldFlusher,
   arrayFieldResetVersion,
@@ -96,7 +99,6 @@ export function GenericForm({
   const { t } = useTranslation()
   const hiddenFieldSet = new Set(hiddenKeys)
   const requiredFieldSet = new Set(requiredKeys)
-  const groupTriggerConfig = asRecord(config.group_trigger)
   const typingConfig = asRecord(config.typing)
   const placeholderConfig = asRecord(config.placeholder)
   const placeholderEnabled = asBool(placeholderConfig.enabled)
@@ -275,7 +277,7 @@ export function GenericForm({
       !hiddenFieldSet.has("allow_origins")) ||
     (config.allow_token_query !== undefined &&
       !hiddenFieldSet.has("allow_token_query")) ||
-    (config.group_trigger !== undefined &&
+    ((supportsGroupTrigger || config.group_trigger !== undefined) &&
       !hiddenFieldSet.has("group_trigger")) ||
     (config.typing !== undefined && !hiddenFieldSet.has("typing")) ||
     (config.placeholder !== undefined && !hiddenFieldSet.has("placeholder")) ||
@@ -340,40 +342,16 @@ export function GenericForm({
                 </div>
               )}
 
-            {config.group_trigger !== undefined &&
+            {(supportsGroupTrigger || config.group_trigger !== undefined) &&
               !hiddenFieldSet.has("group_trigger") && (
-                <>
-                  <div>
-                    <SwitchCardField
-                      label={t("channels.field.groupTriggerMentionOnly")}
-                      hint={t("channels.form.desc.groupTriggerMentionOnly")}
-                      checked={asBool(groupTriggerConfig.mention_only)}
-                      onCheckedChange={(checked) =>
-                        onChange("group_trigger", {
-                          ...groupTriggerConfig,
-                          mention_only: checked,
-                        })
-                      }
-                      ariaLabel={t("channels.field.groupTriggerMentionOnly")}
-                    />
-                  </div>
-
-                  <ChannelArrayListField
-                    label={t("channels.field.groupTriggerPrefixes")}
-                    hint={t("channels.form.desc.groupTriggerPrefixes")}
-                    value={asStringArray(groupTriggerConfig.prefixes)}
-                    onChange={(value) =>
-                      onChange("group_trigger", {
-                        ...groupTriggerConfig,
-                        prefixes: value,
-                      })
-                    }
-                    placeholder={t("channels.field.groupTriggerPrefixes")}
-                    fieldPath="group_trigger.prefixes"
+                <div>
+                  <GroupTriggerConfigField
+                    value={config.group_trigger}
+                    onChange={(next) => onChange("group_trigger", next)}
                     registerFlusher={registerArrayFieldFlusher}
                     resetVersion={arrayFieldResetVersion}
                   />
-                </>
+                </div>
               )}
 
             {config.typing !== undefined && !hiddenFieldSet.has("typing") && (

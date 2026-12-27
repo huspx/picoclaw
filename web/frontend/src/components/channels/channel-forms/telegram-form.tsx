@@ -14,6 +14,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { GroupTriggerConfigField } from "./group-trigger-config-field"
 import { StreamingConfigField } from "./streaming-config-field"
 
 interface TelegramFormProps {
@@ -207,6 +208,15 @@ export function TelegramForm({
                 onChange("use_rich_messages", checked)
               }
               ariaLabel={t("channels.field.useRichMessages")}
+            />
+          </div>
+
+          <div>
+            <GroupTriggerConfigField
+              value={config.group_trigger}
+              onChange={(next) => onChange("group_trigger", next)}
+              registerFlusher={registerArrayFieldFlusher}
+              resetVersion={arrayFieldResetVersion}
             />
           </div>
         </CardContent>

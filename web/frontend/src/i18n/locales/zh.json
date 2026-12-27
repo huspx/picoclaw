@@ -616,7 +616,18 @@
       "autoTopicOnMention": "提及时开启话题",
       "nativeCommandPanel": "原生命令面板",
       "assistantCenterCard": "助手中心卡片",
-      "appIdPlaceholder": "输入 App ID"
+      "appIdPlaceholder": "输入 App ID",
+      "groupAutoReplyEnabled": "上下文感知群聊自动回复",
+      "groupAutoReplyThreshold": "置信度阈值",
+      "groupAutoReplyCooldown": "单群冷却时间（秒）",
+      "groupAutoReplyMaxPerHour": "每小时上限",
+      "groupAutoReplyMinMessages": "最小间隔消息数",
+      "groupAutoReplyMinChars": "最短消息字数",
+      "groupAutoReplyContextMessages": "上下文消息条数",
+      "groupAutoReplyJudgeModel": "裁决模型（可选）",
+      "groupAutoReplyQuietHours": "遵守勿扰时段",
+      "groupAutoReplyAllowedGroups": "允许群白名单（可选）",
+      "groupAutoReplyDeniedGroups": "禁止群黑名单（可选）"
     },
     "page": {
       "notFound": "不支持频道“{{name}}”。",
@@ -761,7 +772,19 @@
         "autoTopicOnMention": "群聊中被提及时自动开启话题线程，后续同线程消息无需再次 @。",
         "nativeCommandPanel": "让 /menu 卡片按钮真正执行命令；不可用时回退 /menu 文本菜单。",
         "assistantCenterCard": "/new 之后发送命令菜单卡片。",
-        "homeserver": "Matrix 主服务器地址（例如 https://matrix.org）。"
+        "homeserver": "Matrix 主服务器地址（例如 https://matrix.org）。",
+        "groupAutoReplyEnabled": "默认关闭。开启后对未 @ / 未命中前缀的群消息通过轻量模型裁决并严格限频防刷屏。",
+        "groupAutoReplyThreshold": "范围 [0.5, 1.0]，数值越高越克制（默认 0.78）。",
+        "groupAutoReplyCooldown": "同一群两次自动回复之间的最小秒数（默认 180 秒）。",
+        "groupAutoReplyMaxPerHour": "同一群每小时最多自动回复次数（1–60，默认 4）。",
+        "groupAutoReplyMinMessages": "两次自动回复之间至少间隔的新群消息数（默认 5）。",
+        "groupAutoReplyMinChars": "忽略短于此字数的水群短句（默认 8）。",
+        "groupAutoReplyContextMessages": "传给裁决模型的最近群历史消息条数（1–30，默认 12）。",
+        "groupAutoReplyJudgeModel": "留空默认使用 routing.light_model 或目标 Agent 主模型。",
+        "groupAutoReplyQuietHours": "复用 heartbeat.quiet_hours，勿扰时段内自动静音。",
+        "groupAutoReplyAllowedGroups": "留空表示除黑名单外的全部群聊均可评估。",
+        "groupAutoReplyDeniedGroups": "黑名单优先级高于白名单，命中群绝不触发自动回复。",
+        "groupAutoReplyPlatformNote": "平台提示：接收非 @ 群消息需开启对应平台权限（如 Telegram 关闭 Privacy Mode、Discord 开启 Message Content Intent；QQ 官方群默认仅推送 @ 事件）。建议同时在「工具 → 群历史」开启归档以获得最佳上下文感知。"
       }
     },
     "validation": {

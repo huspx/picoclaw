@@ -518,7 +518,18 @@
       "sendMarkdown": "Odesílat Markdown",
       "transport": "Přeprava",
       "webhookPath": "Cesta webhooku",
-      "appIdPlaceholder": "Zadejte App ID"
+      "appIdPlaceholder": "Zadejte App ID",
+      "groupAutoReplyEnabled": "Kontextová automatická odpověď",
+      "groupAutoReplyThreshold": "Práh spolehlivosti",
+      "groupAutoReplyCooldown": "Prodleva (sekundy)",
+      "groupAutoReplyMaxPerHour": "Max. odpovědí / hod",
+      "groupAutoReplyMinMessages": "Min. zpráv mezi odpověďmi",
+      "groupAutoReplyMinChars": "Min. délka zprávy",
+      "groupAutoReplyContextMessages": "Kontextové zprávy",
+      "groupAutoReplyJudgeModel": "Hodnotící model (volitelný)",
+      "groupAutoReplyQuietHours": "Respektovat tichý režim",
+      "groupAutoReplyAllowedGroups": "Povolené skupiny (volitelné)",
+      "groupAutoReplyDeniedGroups": "Zakázané skupiny (volitelné)"
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -663,7 +674,19 @@
         "receiveAllGroupMessages": "Přijímat každou zprávu skupiny, nejen @zmínky. Nejprve povolte oprávnění receive-all v QQ; group_trigger stále platí.",
         "sendMarkdown": "Odesílat zprávy Markdown místo prostého textu.",
         "transport": "Přeprava WebSocket (výchozí) nebo webhook callback. Webhook vyžaduje sdílený HTTP server brány a veřejnou HTTPS URL callbacku.",
-        "homeserver": "URL domovského serveru Matrix (např. https://matrix.org)."
+        "homeserver": "URL domovského serveru Matrix (např. https://matrix.org).",
+        "groupAutoReplyEnabled": "Ve výchozím nastavení vypnuto. Vyhodnocuje zprávy bez zmínky s přísnými limity.",
+        "groupAutoReplyThreshold": "Rozsah [0.5, 1.0]. Vyšší hodnota znamená méně časté odpovědi.",
+        "groupAutoReplyCooldown": "Minimální prodleva ve skupině v sekundách (výchozí 180).",
+        "groupAutoReplyMaxPerHour": "Maximum odpovědí za hodinu ve skupině (1–60, výchozí 4).",
+        "groupAutoReplyMinMessages": "Minimum nových zpráv mezi odpověďmi (výchozí 5).",
+        "groupAutoReplyMinChars": "Ignorovat kratší zprávy (výchozí 8).",
+        "groupAutoReplyContextMessages": "Počet nedávných zpráv pro model (1–30, výchozí 12).",
+        "groupAutoReplyJudgeModel": "Výchozí: routing.light_model nebo hlavní model.",
+        "groupAutoReplyQuietHours": "Využívá heartbeat.quiet_hours.",
+        "groupAutoReplyAllowedGroups": "Prázdné povolí všechny nezakázané skupiny.",
+        "groupAutoReplyDeniedGroups": "Má přednost před seznamem povolených.",
+        "groupAutoReplyPlatformNote": "Pozn.: vyžaduje oprávnění pro zprávy bez @ (Telegram Privacy Mode / Discord Message Content Intent)."
       }
     },
     "validation": {
