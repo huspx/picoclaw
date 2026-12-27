@@ -71,6 +71,9 @@ func ValidateAll(cfg *Config) []string {
 		seenNorm := make(map[string]string, len(cfg.Agents.List))
 		defaultCount := 0
 		for i, agentCfg := range cfg.Agents.List {
+			if agentCfg.Default {
+				defaultCount++
+			}
 			rawID := strings.TrimSpace(agentCfg.ID)
 			if rawID == "" {
 				errs = append(errs, fmt.Sprintf("agents.list[%d].id is required", i))
@@ -87,9 +90,6 @@ func ValidateAll(cfg *Config) []string {
 			}
 			agentIDs[strings.ToLower(rawID)] = struct{}{}
 			agentIDs[normID] = struct{}{}
-			if agentCfg.Default {
-				defaultCount++
-			}
 		}
 		if defaultCount > 1 {
 			errs = append(errs, "agents.list has multiple default agents")
