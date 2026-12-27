@@ -21,6 +21,7 @@ import { Route as LogsRouteImport } from './routes/logs'
 import { Route as MemoryRouteImport } from './routes/memory'
 import { Route as ModelsRouteImport } from './routes/models'
 import { Route as VoiceRouteImport } from './routes/voice'
+import { Route as AgentAgentsRouteImport } from './routes/agent/agents'
 import { Route as AgentHubRouteImport } from './routes/agent/hub'
 import { Route as AgentSkillsRouteImport } from './routes/agent/skills'
 import { Route as AgentToolsRouteImport } from './routes/agent/tools'
@@ -87,6 +88,11 @@ const VoiceRoute = VoiceRouteImport.update({
   path: '/voice',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgentAgentsRoute = AgentAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
+  getParentRoute: () => AgentRoute,
+} as any)
 const AgentHubRoute = AgentHubRouteImport.update({
   id: '/hub',
   path: '/hub',
@@ -126,6 +132,7 @@ export interface FileRoutesByFullPath {
   '/memory': typeof MemoryRoute
   '/models': typeof ModelsRoute
   '/voice': typeof VoiceRoute
+  '/agent/agents': typeof AgentAgentsRoute
   '/agent/hub': typeof AgentHubRoute
   '/agent/skills': typeof AgentSkillsRoute
   '/agent/tools': typeof AgentToolsRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/memory': typeof MemoryRoute
   '/models': typeof ModelsRoute
   '/voice': typeof VoiceRoute
+  '/agent/agents': typeof AgentAgentsRoute
   '/agent/hub': typeof AgentHubRoute
   '/agent/skills': typeof AgentSkillsRoute
   '/agent/tools': typeof AgentToolsRoute
@@ -165,6 +173,7 @@ export interface FileRoutesById {
   '/memory': typeof MemoryRoute
   '/models': typeof ModelsRoute
   '/voice': typeof VoiceRoute
+  '/agent/agents': typeof AgentAgentsRoute
   '/agent/hub': typeof AgentHubRoute
   '/agent/skills': typeof AgentSkillsRoute
   '/agent/tools': typeof AgentToolsRoute
@@ -186,6 +195,7 @@ export interface FileRouteTypes {
     | '/memory'
     | '/models'
     | '/voice'
+    | '/agent/agents'
     | '/agent/hub'
     | '/agent/skills'
     | '/agent/tools'
@@ -205,6 +215,7 @@ export interface FileRouteTypes {
     | '/memory'
     | '/models'
     | '/voice'
+    | '/agent/agents'
     | '/agent/hub'
     | '/agent/skills'
     | '/agent/tools'
@@ -224,6 +235,7 @@ export interface FileRouteTypes {
     | '/memory'
     | '/models'
     | '/voice'
+    | '/agent/agents'
     | '/agent/hub'
     | '/agent/skills'
     | '/agent/tools'
@@ -332,6 +344,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VoiceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agent/agents': {
+      id: '/agent/agents'
+      path: '/agents'
+      fullPath: '/agent/agents'
+      preLoaderRoute: typeof AgentAgentsRouteImport
+      parentRoute: typeof AgentRoute
+    }
     '/agent/hub': {
       id: '/agent/hub'
       path: '/hub'
@@ -383,12 +402,14 @@ const ChannelsRouteRouteWithChildren = ChannelsRouteRoute._addFileChildren(
 )
 
 interface AgentRouteChildren {
+  AgentAgentsRoute: typeof AgentAgentsRoute
   AgentHubRoute: typeof AgentHubRoute
   AgentSkillsRoute: typeof AgentSkillsRoute
   AgentToolsRoute: typeof AgentToolsRoute
 }
 
 const AgentRouteChildren: AgentRouteChildren = {
+  AgentAgentsRoute: AgentAgentsRoute,
   AgentHubRoute: AgentHubRoute,
   AgentSkillsRoute: AgentSkillsRoute,
   AgentToolsRoute: AgentToolsRoute,

@@ -8,6 +8,7 @@ import {
   IconChevronsUp,
   IconListDetails,
   IconMessageCircle,
+  IconRobot,
   IconSearch,
   IconSettings,
   IconSparkles,
@@ -135,6 +136,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       {
         ...baseNavGroups[2],
         items: [
+          {
+            title: "navigation.agents",
+            url: "/agent/agents",
+            icon: IconRobot,
+            translateTitle: true,
+          },
           {
             title: "navigation.hub",
             url: "/agent/hub",
