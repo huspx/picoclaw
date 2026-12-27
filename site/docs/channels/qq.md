@@ -99,7 +99,7 @@ PicoClaw handles these QQ bot message types:
 ### Key Behaviors
 
 - **Group allowlist**: `allowed_groups` is an optional group OpenID allowlist. Empty allows every group; messages, interactions, and cron jobs from other groups are rejected. Session-scoped IDs such as `group:<openid>` are normalized to the bare `group_openid` before persistence and delivery.
-- **Group chats default to @mention**: AT events always count as a mention. Full group messages follow `group_trigger`; with no trigger configured, the bot responds to every message.
+- **Group chats default to @mention**: AT events always count as a mention. Full group messages follow `group_trigger`; when `group_trigger.auto_reply` is enabled, `mention_only: true` is forced so unmentioned messages only enter the confidence gate; with no trigger configured, the bot responds to every message. Bot-authored messages (`author.bot`/`is_you`) are ignored and group messages are deduplicated by platform message ID.
 - **Message deduplication**: PicoClaw tracks processed message IDs to prevent duplicate processing
 - **Token auto-refresh**: The bot SDK automatically manages access token renewal
 - **WebSocket mode**: Uses the QQ Bot SDK's WebSocket connection for real-time message delivery

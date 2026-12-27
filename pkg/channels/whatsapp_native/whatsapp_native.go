@@ -92,7 +92,12 @@ func NewWhatsAppNativeChannel(
 	bus *bus.MessageBus,
 	storePath string,
 ) (channels.Channel, error) {
-	base := channels.NewBaseChannel(name, cfg, bus, bc.AllowFrom, channels.WithMaxMessageLength(65536))
+	base := channels.NewBaseChannel(name, cfg, bus, bc.AllowFrom,
+		channels.WithMaxMessageLength(65536),
+		channels.WithGroupTrigger(bc.GroupTrigger),
+		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
+	)
 	if storePath == "" {
 		storePath = "whatsapp"
 	}
@@ -442,6 +447,34 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 		})
 		return
 	}
+	if isGroup {
+		if !c.IsAllowedSender(sender) {
+			return
+		}
+		if respond, cleaned := c.ShouldRespondInGroup(mentioned, content); !respond {
+			historyContent := content
+			if historyContent == "" {
+				historyContent = whatsappHistoryMediaPlaceholder(msg)
+			}
+			if strings.TrimSpace(historyContent) != "" {
+				metadata := buildWhatsAppInboundMetadata(evt, chatID, senderID, quotedID, quotedBot, true)
+				inboundCtx := bus.InboundContext{
+					Channel:   "whatsapp",
+					ChatID:    chatID,
+					SenderID:  senderID,
+					MessageID: evt.Info.ID,
+					ChatType:  "group",
+					Mentioned: mentioned,
+					Raw:       metadata,
+				}
+				c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
+				c.PublishGroupAutoReplyCandidate(context.Background(), chatID, content, inboundCtx, sender)
+			}
+			return
+		} else {
+			content = cleaned
+		}
+	}
 	if !isGroup {
 		if !c.AuthorizeDM(context.Background(), sender, func(replyCtx context.Context, text string) error {
 			c.mu.Lock()
@@ -461,8 +494,6 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 		}) {
 			return
 		}
-	} else if !c.IsAllowedSender(sender) {
-		return
 	}
 
 	if content == "" {

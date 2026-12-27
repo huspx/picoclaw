@@ -141,7 +141,6 @@ const GROUP_TRIGGER_CHANNEL_TYPES = new Set([
   "matrix",
   "line",
   "wecom",
-  "wecom_app",
 ])
 
 function normalizeConfig(

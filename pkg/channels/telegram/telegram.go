@@ -1370,6 +1370,9 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 	if user == nil {
 		return fmt.Errorf("message sender (user) is nil")
 	}
+	if user.IsBot {
+		return nil
+	}
 
 	platformID := fmt.Sprintf("%d", user.ID)
 	sender := bus.SenderInfo{

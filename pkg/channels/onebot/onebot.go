@@ -969,6 +969,13 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 	if selfID == 0 {
 		selfID = atomic.LoadInt64(&c.selfID)
 	}
+	if selfID > 0 && userID == selfID {
+		logger.DebugCF("onebot", "Ignoring own message", map[string]any{
+			"message_id": messageID,
+			"user_id":    userID,
+		})
+		return
+	}
 
 	// Compute scope for media store before parsing (parsing may download files)
 	var chatIDForScope string
@@ -1033,6 +1040,13 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 		metadata["reply_to_message_id"] = parsed.ReplyTo
 	}
 
+	senderInfo := bus.SenderInfo{
+		Platform:    "onebot",
+		PlatformID:  senderID,
+		CanonicalID: identity.BuildCanonicalID("onebot", senderID),
+		DisplayName: sender.Nickname,
+	}
+
 	switch raw.MessageType {
 	case "private":
 		chatID = "private:" + senderID
@@ -1063,6 +1077,17 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 				"is_mentioned": isBotMentioned,
 				"content_len":  len(content),
 			})
+			inboundCtx := bus.InboundContext{
+				Channel:   c.Name(),
+				ChatID:    chatID,
+				ChatType:  "group",
+				SenderID:  senderID,
+				MessageID: messageID,
+				Mentioned: isBotMentioned,
+				Raw:       metadata,
+			}
+			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, senderInfo)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, senderInfo)
 			return
 		}
 		content = strippedContent
@@ -1089,13 +1114,6 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 	}
 
 	c.lastMessageID.Store(chatID, messageID)
-
-	senderInfo := bus.SenderInfo{
-		Platform:    "onebot",
-		PlatformID:  senderID,
-		CanonicalID: identity.BuildCanonicalID("onebot", senderID),
-		DisplayName: sender.Nickname,
-	}
 
 	if !c.IsAllowedSender(senderInfo) {
 		logger.DebugCF("onebot", "Message rejected by allowlist (senderInfo)", map[string]any{

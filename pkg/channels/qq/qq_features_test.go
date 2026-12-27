@@ -625,3 +625,57 @@ func TestQQReplyReferenceExtractsText(t *testing.T) {
 		t.Fatalf("reply reference metadata = %#v", ref)
 	}
 }
+
+func TestHandleGroupMessageData_IgnoresBotAndDeduplicates(t *testing.T) {
+	ch, messageBus := newTestQQChannel(t, &config.QQSettings{})
+	ch.BaseChannel = channels.NewBaseChannel("qq", nil, messageBus, nil,
+		channels.WithGroupTrigger(config.GroupTriggerConfig{
+			MentionOnly: true,
+			AutoReply:   &config.GroupAutoReplyConfig{Enabled: true, MinMessageChars: 1},
+		}),
+	)
+
+	// The bot's own echoed message must never enter either the normal or the
+	// auto-reply path.
+	if err := ch.handleGroupMessageData(&qqGroupMessageData{
+		ID:          "self-1",
+		GroupOpenID: "group-1",
+		Content:     "bot reply",
+		Author:      &qqMessageAuthor{MemberOpenID: "member-bot", Bot: true},
+	}, false); err != nil {
+		t.Fatalf("bot message: %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		t.Fatalf("bot-authored message must be ignored: %+v", inbound)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// Duplicate delivery of the same unmentioned message must publish only one
+	// auto-reply candidate.
+	msg := &qqGroupMessageData{
+		ID:          "dup-1",
+		GroupOpenID: "group-1",
+		Content:     "anyone know how to configure cron?",
+		Author:      &qqMessageAuthor{MemberOpenID: "member-1"},
+	}
+	if err := ch.handleGroupMessageData(msg, false); err != nil {
+		t.Fatalf("first delivery: %v", err)
+	}
+	if err := ch.handleGroupMessageData(msg, false); err != nil {
+		t.Fatalf("second delivery: %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		if !inbound.Context.AutoReplyCandidate {
+			t.Fatalf("expected auto-reply candidate, got %+v", inbound.Context)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected one auto-reply candidate")
+	}
+	select {
+	case extra := <-messageBus.InboundChan():
+		t.Fatalf("duplicate delivery published twice: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

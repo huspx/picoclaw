@@ -578,14 +578,16 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 	}
 
 	var (
-		content             string
-		quoteText           string
-		mediaRefs           []string
-		replyReference      *bus.ReplyReference
-		groupTriggerChecked bool
-		err                 error
+		content        string
+		quoteText      string
+		mediaRefs      []string
+		replyReference *bus.ReplyReference
+		err            error
 	)
 	scope := channels.BuildMediaScope(c.Name(), actualChatID, msg.MsgID)
+	// Determine the content label before any media download so unmentioned
+	// group messages can be evaluated with zero media side effects.
+	var mediaPayloadInfo *mediaPayload
 	switch msg.MsgType {
 	case "text":
 		if msg.Text != nil {
@@ -596,67 +598,81 @@ func (c *WeComChannel) dispatchIncoming(reqID string, msg wecomIncomingMessage) 
 			content = strings.TrimSpace(msg.Voice.Content)
 		}
 	case "image":
-		if peerKind == "group" {
-			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
-				return nil
-			}
-			groupTriggerChecked = true
-		}
 		content = "[image]"
 		if msg.Image == nil {
 			return fmt.Errorf("image payload is empty")
 		}
-		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
-			url:    msg.Image.URL,
-			aesKey: msg.Image.AESKey,
-		}, "image", ".jpg")
+		mediaPayloadInfo = &mediaPayload{url: msg.Image.URL, aesKey: msg.Image.AESKey}
 	case "file":
-		if peerKind == "group" {
-			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
-				return nil
-			}
-			groupTriggerChecked = true
-		}
 		content = "[file]"
 		if msg.File == nil {
 			return fmt.Errorf("file payload is empty")
 		}
-		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
-			url:    msg.File.URL,
-			aesKey: msg.File.AESKey,
-		}, "file", ".bin")
+		mediaPayloadInfo = &mediaPayload{url: msg.File.URL, aesKey: msg.File.AESKey}
 	case "video":
-		if peerKind == "group" {
-			if respond, _ := c.ShouldRespondInGroup(false, ""); !respond {
-				return nil
-			}
-			groupTriggerChecked = true
-		}
 		content = "[video]"
 		if msg.Video == nil {
 			return fmt.Errorf("video payload is empty")
 		}
-		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, &mediaPayload{
-			url:    msg.Video.URL,
-			aesKey: msg.Video.AESKey,
-		}, "video", ".mp4")
+		mediaPayloadInfo = &mediaPayload{url: msg.Video.URL, aesKey: msg.Video.AESKey}
 	case "mixed":
-		content, mediaRefs, err = c.collectMixedMedia(c.ctx, scope, msg)
+		// Extract text for the group trigger gate without downloading media.
+		if msg.Mixed != nil {
+			var parts []string
+			for _, item := range msg.Mixed.MsgItem {
+				if item.Text != nil && strings.TrimSpace(item.Text.Content) != "" {
+					parts = append(parts, strings.TrimSpace(item.Text.Content))
+				} else if item.MsgType != "" {
+					parts = append(parts, "["+item.MsgType+"]")
+				}
+			}
+			content = strings.Join(parts, "\n")
+		}
 	default:
 		return c.respondImmediate(reqID, "Unsupported WeCom message type: "+msg.MsgType)
 	}
-	if err != nil {
-		return err
-	}
 	isMentioned := false
-	if peerKind == "group" && !groupTriggerChecked {
+	if peerKind == "group" {
 		var cleaned string
 		isMentioned, cleaned = extractWeComMention(content)
 		respond, filtered := c.ShouldRespondInGroup(isMentioned, cleaned)
 		if !respond {
+			metadata := map[string]string{
+				"channel":   "wecom",
+				"req_id":    reqID,
+				"chat_id":   actualChatID,
+				"chat_type": msg.ChatType,
+				"msg_id":    msg.MsgID,
+				"msg_type":  msg.MsgType,
+			}
+			inboundCtx := bus.InboundContext{
+				Channel:   c.Name(),
+				Account:   strings.TrimSpace(msg.AIBotID),
+				ChatID:    actualChatID,
+				ChatType:  "group",
+				SenderID:  senderID,
+				MessageID: msg.MsgID,
+				Mentioned: isMentioned,
+				Raw:       metadata,
+			}
+			c.CaptureGroupHistory(actualChatID, cleaned, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, actualChatID, cleaned, inboundCtx, sender)
 			return nil
 		}
 		content = filtered
+	}
+	switch msg.MsgType {
+	case "image":
+		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, mediaPayloadInfo, "image", ".jpg")
+	case "file":
+		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, mediaPayloadInfo, "file", ".bin")
+	case "video":
+		mediaRefs, err = c.collectSingleMedia(c.ctx, scope, msg.MsgID, mediaPayloadInfo, "video", ".mp4")
+	case "mixed":
+		content, mediaRefs, err = c.collectMixedMedia(c.ctx, scope, msg)
+	}
+	if err != nil {
+		return err
 	}
 
 	// The channel answers the command menu itself so it also works when the

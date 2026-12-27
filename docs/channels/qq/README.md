@@ -116,8 +116,10 @@ rejected. Session-scoped IDs such as `group:<openid>` are normalized to the bare
 - Full group messages follow `group_trigger`:
   - `mention_only: true` ignores messages that do not mention the bot.
   - `prefixes` responds only to matching prefixes.
+  - When `group_trigger.auto_reply` is enabled, `mention_only: true` is forced automatically so unmentioned messages only enter the confidence gate instead of a normal reply.
   - With no trigger configured, the bot responds to every message. Use a trigger when
     enabling `receive_all_group_messages`.
+- Messages authored by the bot itself (`author.bot`/`is_you`) or by other bots are ignored, and group messages are deduplicated by platform message ID so duplicate deliveries do not create duplicate auto-reply candidates.
 
 ## Transport
 

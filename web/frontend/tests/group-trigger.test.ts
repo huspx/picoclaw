@@ -80,3 +80,27 @@ describe("serializeGroupTriggerConfig", () => {
     })
   })
 })
+
+describe("serializeGroupTriggerConfig auto_reply safety", () => {
+  it("forces mention_only when auto_reply is enabled", () => {
+    const out = serializeGroupTriggerConfig({
+      mention_only: false,
+      auto_reply: { enabled: true },
+    })
+    assert.deepEqual(out, {
+      mention_only: true,
+      auto_reply: { enabled: true },
+    })
+  })
+
+  it("does not rewrite mention_only when auto_reply is disabled", () => {
+    const out = serializeGroupTriggerConfig({
+      mention_only: false,
+      auto_reply: { enabled: false },
+    })
+    assert.deepEqual(out, {
+      mention_only: false,
+      auto_reply: { enabled: false },
+    })
+  })
+})

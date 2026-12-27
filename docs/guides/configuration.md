@@ -1263,7 +1263,7 @@ Command cron jobs can execute shell commands. By default, remote channels cannot
 
 ### Context-Aware Group Auto-Reply
 
-Channels can opt in to evaluating non-mentioned group messages with `channels.<name>.group_trigger.auto_reply` (disabled by default):
+Channels can opt in to evaluating non-mentioned group messages with `channels.<name>.group_trigger.auto_reply` (disabled by default). Enabling it also forces `group_trigger.mention_only=true` for that channel during config load, so unmentioned messages only enter the confidence gate and never fall through to a normal full turn. Candidate evaluation runs on a lightweight path without reserving a session slot or worker semaphore; supported on Telegram, Discord, Slack, Feishu, DingTalk, QQ, WhatsApp (Native/bridge), OneBot, Matrix, LINE, VK, WeCom, DeltaChat and IRC:
 
 | Field | Default | Description |
 | ----- | ------- | ----------- |

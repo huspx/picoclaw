@@ -26,6 +26,22 @@ func Validate(cfg *Config) error {
 	return errors.Join(joined...)
 }
 
+// NormalizeGroupAutoReply enforces the auto-reply safety invariant without
+// rejecting existing config files: once context-aware group auto-reply is
+// enabled, unmentioned messages are decided by its confidence gate instead of
+// falling through to a normal full turn. Loading a config that predates this
+// invariant therefore turns mention_only on for that channel.
+func NormalizeGroupAutoReply(channels ChannelsConfig) {
+	for _, bc := range channels {
+		if bc == nil {
+			continue
+		}
+		if ar := bc.GroupTrigger.AutoReply; ar != nil && ar.Enabled {
+			bc.GroupTrigger.MentionOnly = true
+		}
+	}
+}
+
 // ValidateAll checks the config for common errors before saving or starting.
 // It returns a list of human-readable error strings; empty means valid.
 func ValidateAll(cfg *Config) []string {

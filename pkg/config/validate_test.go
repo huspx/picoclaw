@@ -208,3 +208,24 @@ func TestValidate_GroupAutoReply(t *testing.T) {
 		t.Fatalf("unexpected AllowsGroup behavior")
 	}
 }
+
+func TestNormalizeGroupAutoReply_EnablesMentionOnly(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Channels["tg"] = &Channel{
+		Type: ChannelTelegram,
+		GroupTrigger: GroupTriggerConfig{
+			MentionOnly: false,
+			AutoReply:   &GroupAutoReplyConfig{Enabled: true},
+		},
+	}
+	NormalizeGroupAutoReply(cfg.Channels)
+	if !cfg.Channels["tg"].GroupTrigger.MentionOnly {
+		t.Fatal("enabled auto_reply must force mention_only")
+	}
+
+	cfg.Channels["tg"].GroupTrigger.AutoReply.Enabled = false
+	NormalizeGroupAutoReply(cfg.Channels)
+	if !cfg.Channels["tg"].GroupTrigger.MentionOnly {
+		t.Fatal("disabling auto_reply must not rewrite an existing mention_only setting")
+	}
+}

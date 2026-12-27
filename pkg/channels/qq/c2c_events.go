@@ -106,6 +106,9 @@ func (c *QQChannel) handleC2CMessageData(data *qqC2CMessageData) error {
 	if data == nil {
 		return nil
 	}
+	if data.Author != nil && (data.Author.Bot || data.Author.IsYou) {
+		return nil
+	}
 	if c.isDuplicate(data.ID) {
 		return nil
 	}

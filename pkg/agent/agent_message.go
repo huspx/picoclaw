@@ -20,14 +20,18 @@ func (al *AgentLoop) buildContinuationTarget(msg bus.InboundMessage) (*continuat
 		return nil, nil
 	}
 
-	route, _, err := al.resolveMessageRoute(msg)
+	route, agent, err := al.resolveMessageRoute(msg)
 	if err != nil {
 		return nil, err
 	}
 	allocation := al.allocateRouteSession(route, msg)
+	baseKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
+	if agent != nil {
+		_, baseKey = al.applyChatBinding(msg, agent.ID, baseKey)
+	}
 
 	return &continuationTarget{
-		SessionKey: resolveScopeKey(allocation.SessionKey, msg.SessionKey),
+		SessionKey: baseKey,
 		Channel:    msg.Channel,
 		ChatID:     msg.ChatID,
 	}, nil

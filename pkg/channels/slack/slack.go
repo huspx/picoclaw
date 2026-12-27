@@ -398,12 +398,14 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	if content == "" && ev.Message != nil {
 		content = ev.Message.Text
 	}
+	explicitMention := c.botUserID != "" && strings.Contains(content, fmt.Sprintf("<@%s>", c.botUserID))
 	content = c.stripBotMention(content)
 
 	// In non-DM channels, apply group trigger filtering. Explicitly allowlisted
 	// bot messages are treated as intentional mentions.
 	if !strings.HasPrefix(channelID, "D") {
-		respond, cleaned := c.ShouldRespondInGroup(isBotMessage, content)
+		mentioned := isBotMessage || explicitMention
+		respond, cleaned := c.ShouldRespondInGroup(mentioned, content)
 		if !respond {
 			inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, "channel")
 			if historyContent := slackHistoryContent(content, ev); historyContent != "" {
@@ -592,7 +594,7 @@ func (c *SlackChannel) botMessageAllowed(ev *slackevents.MessageEvent) bool {
 }
 
 func (c *SlackChannel) handleAppMention(ev *slackevents.AppMentionEvent) {
-	if ev.User == c.botUserID {
+	if ev.User == c.botUserID || ev.BotID != "" {
 		return
 	}
 

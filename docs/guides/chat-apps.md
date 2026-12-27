@@ -702,7 +702,7 @@ For full configuration options see [MQTT Channel Docs](../channels/mqtt/README.m
 
 ## Context-Aware Group Auto-Reply
 
-Non-mentioned group messages can be evaluated by a lightweight JSON confidence gate (`group_trigger.auto_reply`, disabled by default) with three-layer anti-spam protection: per-group cooldown (with backoff after consecutive auto-replies), hourly quota, and minimum message spacing, plus `heartbeat.quiet_hours` suppression. Candidate publishing is side-effect free (no typing indicator, reaction, placeholder, or media download before the gate approves).
+Non-mentioned group messages can be evaluated by a lightweight JSON confidence gate (`group_trigger.auto_reply`, disabled by default) with three-layer anti-spam protection: per-group cooldown (with backoff after consecutive auto-replies), hourly quota, and minimum message spacing, plus `heartbeat.quiet_hours` suppression. Candidate publishing is side-effect free (no typing indicator, reaction, placeholder, or media download before the gate approves) and runs without reserving a session slot or worker semaphore. Enabling `auto_reply` forces `mention_only=true` for that channel so unmentioned messages never fall through to a normal full turn. Candidates are deduplicated by message ID, and bot-authored/self messages are ignored.
 
 Platform requirements for receiving non-mentioned group messages:
 

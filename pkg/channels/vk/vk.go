@@ -178,8 +178,23 @@ func (c *VKChannel) handleMessage(msg object.MessagesMessage) {
 		if isMentioned {
 			text = c.stripBotMention(text)
 		}
+		metadata := map[string]string{
+			"user_id":  userID,
+			"is_group": "true",
+		}
+		inboundCtx := bus.InboundContext{
+			Channel:   c.Name(),
+			ChatID:    chatID,
+			ChatType:  "group",
+			SenderID:  userID,
+			MessageID: strconv.Itoa(msg.ConversationMessageID),
+			Mentioned: isMentioned,
+			Raw:       metadata,
+		}
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, text)
 		if !respond {
+			c.CaptureGroupHistory(chatID, text, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, text, inboundCtx, sender)
 			return
 		}
 		text = cleaned

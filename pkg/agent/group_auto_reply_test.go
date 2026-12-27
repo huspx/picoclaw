@@ -210,3 +210,62 @@ func TestEvaluateGroupAutoReplyCandidate(t *testing.T) {
 		}
 	})
 }
+
+func TestGroupAutoReplyCandidateDoesNotReserveSessionOrWorker(t *testing.T) {
+	cfg := config.DefaultConfig()
+	ch := cfg.Channels.Get("telegram")
+	if ch == nil {
+		ch = &config.Channel{Type: "telegram", Enabled: true}
+		cfg.Channels["telegram"] = ch
+	}
+	ch.Enabled = true
+	ch.GroupTrigger.MentionOnly = true
+	ch.GroupTrigger.AutoReply = &config.GroupAutoReplyConfig{
+		Enabled:             true,
+		ConfidenceThreshold: 0.78,
+		CooldownSeconds:     180,
+		MaxRepliesPerHour:   4,
+	}
+	judge := &stubGroupJudgeProvider{response: `{"should_reply":false,"confidence":0.2,"reason":"not relevant"}`}
+	al := newTestGroupAutoReplyLoop(cfg, judge, time.Now())
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	al.bus = msgBus
+
+	msg := bus.InboundMessage{
+		Channel: "telegram",
+		ChatID:  "-100123",
+		Content: "anyone know how to configure cron timezone?",
+		Context: bus.InboundContext{
+			Channel:            "telegram",
+			ChatID:             "-100123",
+			ChatType:           "group",
+			AutoReplyCandidate: true,
+		},
+	}
+	al.dispatchGroupAutoReplyCandidate(context.Background(), msg)
+
+	if _, loaded := al.activeTurnStates.Load(al.resolveSteeringTargetSessionForTest(t, msg)); loaded {
+		t.Fatal("candidate evaluation must not reserve activeTurnStates")
+	}
+	if len(al.getWorkerSem()) != 0 {
+		t.Fatal("candidate evaluation must not touch the worker semaphore")
+	}
+	if judge.calls != 1 {
+		t.Fatalf("judge calls = %d, want 1", judge.calls)
+	}
+	select {
+	case got := <-al.bus.InboundChan():
+		t.Fatalf("declined candidate must not be republished: %+v", got)
+	default:
+	}
+}
+
+func (al *AgentLoop) resolveSteeringTargetSessionForTest(t *testing.T, msg bus.InboundMessage) string {
+	t.Helper()
+	key, _, ok := al.resolveSteeringTarget(msg)
+	if !ok {
+		t.Fatal("expected routable candidate")
+	}
+	return key
+}

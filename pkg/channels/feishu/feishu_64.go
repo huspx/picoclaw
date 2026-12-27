@@ -704,6 +704,10 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 
 	message := event.Event.Message
 	sender := event.Event.Sender
+	if sender != nil && sender.SenderType != nil &&
+		strings.EqualFold(strings.TrimSpace(*sender.SenderType), "bot") {
+		return nil
+	}
 
 	chatID := stringValue(message.ChatId)
 	if chatID == "" {

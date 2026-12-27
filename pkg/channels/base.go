@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -131,6 +132,8 @@ type BaseChannel struct {
 	pairingChannelKey   string
 	dmPolicy            string
 	identityLinks       map[string][]string
+	autoReplySeenOnce   sync.Once
+	autoReplySeen       *BoundedCache[string, struct{}]
 }
 
 func NewBaseChannel(
@@ -159,8 +162,25 @@ func NewBaseChannel(
 	for _, opt := range opts {
 		opt(bc)
 	}
+	bc.ensureAutoReplySeen()
 
 	return bc
+}
+
+func (c *BaseChannel) autoReplySeenCache() *BoundedCache[string, struct{}] {
+	if c == nil {
+		return nil
+	}
+	c.autoReplySeenOnce.Do(func() {
+		if c.autoReplySeen == nil {
+			c.autoReplySeen = NewBoundedCache[string, struct{}](4096, 10*time.Minute)
+		}
+	})
+	return c.autoReplySeen
+}
+
+func (c *BaseChannel) ensureAutoReplySeen() {
+	_ = c.autoReplySeenCache()
 }
 
 // MaxMessageLength returns the maximum message length (in runes) for this channel.
@@ -195,6 +215,24 @@ func (c *BaseChannel) ShouldRespondInGroup(isMentioned bool, content string) (bo
 	// Mentioned → always respond
 	if isMentioned {
 		return true, strings.TrimSpace(content)
+	}
+
+	// Auto-reply handles unmentioned group messages through the confidence
+	// gate. They must never fall through to a normal full turn just because no
+	// message trigger was configured.
+	if ar := gt.AutoReply; ar != nil && ar.Enabled {
+		if gt.MentionOnly {
+			return false, content
+		}
+		if len(gt.Prefixes) > 0 {
+			for _, prefix := range gt.Prefixes {
+				if prefix != "" && strings.HasPrefix(content, prefix) {
+					return true, strings.TrimSpace(strings.TrimPrefix(content, prefix))
+				}
+			}
+			return false, content
+		}
+		return false, content
 	}
 
 	// mention_only → require mention
@@ -542,6 +580,11 @@ func (c *BaseChannel) PublishGroupAutoReplyCandidate(
 	}
 	if !ar.AllowsGroup(deliveryChatID) || (inboundCtx.ChatID != "" && !ar.AllowsGroup(inboundCtx.ChatID)) {
 		return false
+	}
+	if seen := c.autoReplySeenCache(); seen != nil && strings.TrimSpace(inboundCtx.MessageID) != "" {
+		if !seen.AddIfAbsent(c.name+":"+deliveryChatID+":"+strings.TrimSpace(inboundCtx.MessageID), struct{}{}) {
+			return false
+		}
 	}
 	var sender bus.SenderInfo
 	if len(senderOpts) > 0 {

@@ -17,7 +17,7 @@ title: 完整配置参考
 
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.6 新增：
 
-- `channels.<name>.group_trigger.auto_reply`：可选的上下文感知群聊自动回复配置（`enabled`、`confidence_threshold` 默认 `0.78`、`cooldown_seconds` 默认 `180`、`max_replies_per_hour` 默认 `4`、`min_messages_between_replies` 默认 `5`、`min_message_chars` 默认 `8`、`context_messages` 默认 `12`、`judge_model`、`respect_quiet_hours` 默认 `true`、`allowed_groups`、`denied_groups`）。
+- `channels.<name>.group_trigger.auto_reply`：可选的上下文感知群聊自动回复配置（`enabled`、`confidence_threshold` 默认 `0.78`、`cooldown_seconds` 默认 `180`、`max_replies_per_hour` 默认 `4`、`min_messages_between_replies` 默认 `5`、`min_message_chars` 默认 `8`、`context_messages` 默认 `12`、`judge_model`、`respect_quiet_hours` 默认 `true`、`allowed_groups`、`denied_groups`）。启用时会强制同渠道 `mention_only=true`；候选裁决不占用会话槽位或 worker 信号量。
 - 后台 `/agent/agents` 可视化编辑页（对应 `GET/PUT /api/agents`），用于管理 `agents.list` 与 `agents.dispatch.rules`（含校验与 Gateway 重启签名）。
 
 ## 1.3.5 新增可选配置

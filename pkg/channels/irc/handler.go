@@ -97,6 +97,21 @@ func (c *IRCChannel) onPrivmsg(conn *ircevent.Connection, e ircmsg.Message) {
 		}
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
+			metadata := map[string]string{
+				"platform": "irc",
+				"server":   c.config.Server,
+				"channel":  target,
+			}
+			inboundCtx := bus.InboundContext{
+				Channel:   "irc",
+				ChatID:    chatID,
+				ChatType:  "group",
+				SenderID:  nick,
+				Mentioned: isMentioned,
+				Raw:       metadata,
+			}
+			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, sender)
 			return
 		}
 		content = cleaned

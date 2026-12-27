@@ -670,3 +670,42 @@ func TestBaseChannelWithIdentityLinks(t *testing.T) {
 		t.Fatal("expected unlinked sender to be rejected by IsDMAllowed")
 	}
 }
+
+func TestShouldRespondInGroup_AutoReplyGatesUnmentioned(t *testing.T) {
+	ch := NewBaseChannel("telegram", nil, nil, nil, WithGroupTrigger(config.GroupTriggerConfig{
+		AutoReply: &config.GroupAutoReplyConfig{Enabled: true},
+	}))
+	if respond, _ := ch.ShouldRespondInGroup(false, "does anyone know cron?"); respond {
+		t.Fatal("unmentioned message must not fall through to a normal turn when auto_reply is enabled")
+	}
+	if respond, _ := ch.ShouldRespondInGroup(true, "hello bot"); !respond {
+		t.Fatal("mention must always respond")
+	}
+}
+
+func TestPublishGroupAutoReplyCandidate_DeduplicatesByMessageID(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	ch := NewBaseChannel("telegram", nil, msgBus, nil, WithGroupTrigger(config.GroupTriggerConfig{
+		MentionOnly: true,
+		AutoReply:   &config.GroupAutoReplyConfig{Enabled: true, MinMessageChars: 1},
+	}))
+	ctx := context.Background()
+	inboundCtx := bus.InboundContext{Channel: "telegram", ChatType: "group", SenderID: "u1", MessageID: "dup-1"}
+	if !ch.PublishGroupAutoReplyCandidate(ctx, "g1", "duplicate candidate message", inboundCtx) {
+		t.Fatal("first candidate should publish")
+	}
+	if ch.PublishGroupAutoReplyCandidate(ctx, "g1", "duplicate candidate message", inboundCtx) {
+		t.Fatal("duplicate message ID must not publish twice")
+	}
+	select {
+	case <-msgBus.InboundChan():
+	default:
+		t.Fatal("expected one candidate on the bus")
+	}
+	select {
+	case extra := <-msgBus.InboundChan():
+		t.Fatalf("unexpected duplicate candidate: %+v", extra)
+	default:
+	}
+}

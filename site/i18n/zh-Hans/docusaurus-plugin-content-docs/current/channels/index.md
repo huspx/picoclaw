@@ -55,7 +55,7 @@ picoclaw gateway
 
 ## 1.3.6 新增
 
-- **上下文感知群聊自动回复（`group_trigger.auto_reply`）**：默认关闭，支持对非 @ 群消息进行轻量模型 JSON 置信度裁决（`judge_model` → `LightProvider` → `Provider`），内置三层防刷屏门控（冷却退避、小时配额、最小消息间隔）与 `heartbeat.quiet_hours` 勿扰静音；已在 Telegram、Discord、Slack、飞书、钉钉、WhatsApp Native、QQ 接入零副作用旁路候选投递。
+- **上下文感知群聊自动回复（`group_trigger.auto_reply`）**：默认关闭，支持对非 @ 群消息进行轻量模型 JSON 置信度裁决（`judge_model` → `LightProvider` → `Provider`），内置三层防刷屏门控（冷却退避、小时配额、最小消息间隔）与 `heartbeat.quiet_hours` 勿扰静音。裁决在轻量路径执行，不占用会话槽位或 worker 信号量；开启时会强制同渠道 `mention_only=true`，未 @ 消息不会再落入普通回复。候选消息按消息 ID 去重、忽略机器人自身消息；已在 Telegram、Discord、Slack、飞书、钉钉、QQ、WhatsApp（Native/桥接）、OneBot、Matrix、LINE、VK、WeCom、DeltaChat 与 IRC 接入零副作用旁路候选投递。
 - **后台表单全覆盖**：共享 `GroupTriggerConfigField` 按 `channel.type || channel.name` 兼容 7 大主流渠道、多实例机器人与 WeCom 分支，并在清空可选字段时显式提交 `null` 以兼容 RFC 7396 Merge Patch。
 - 平台接收非 @ 群消息前提：Telegram 关闭 Group Privacy Mode、Discord 开启 Message Content Intent、飞书订阅 `im.message.receive_v1`、QQ 官方机器人默认通常仅推送 @ 群事件。
 

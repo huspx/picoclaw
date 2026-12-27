@@ -212,6 +212,36 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 			return
 		}
 		if !c.groupTriggerAllowed(ctx, roomID, content, mentionsBot, replyTo) {
+			chatID := roomID
+			if threadRoot != "" {
+				chatID += threadSuffix + threadRoot
+			}
+			body := content.Body
+			if body == "" {
+				body = mediaAnnotation(content.MsgType, content.Body)
+			}
+			raw := map[string]string{
+				"room_id":        roomID,
+				"event_id":       event.EventID,
+				"is_direct":      "false",
+				"sender_user_id": event.Sender,
+			}
+			if threadRoot != "" {
+				raw["thread_root"] = threadRoot
+			}
+			inboundCtx := bus.InboundContext{
+				Channel:          c.Name(),
+				ChatID:           chatID,
+				ChatType:         "group",
+				TopicID:          threadRoot,
+				SenderID:         event.Sender,
+				MessageID:        event.EventID,
+				Mentioned:        mentionsBot,
+				ReplyToMessageID: replyTo,
+				Raw:              raw,
+			}
+			c.CaptureGroupHistory(chatID, body, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(ctx, chatID, body, inboundCtx, sender)
 			return
 		}
 	}

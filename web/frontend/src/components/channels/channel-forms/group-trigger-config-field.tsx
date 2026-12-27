@@ -65,13 +65,21 @@ export function GroupTriggerConfigField({
   const autoReplyEnabled = asBool(autoReply.enabled, false)
 
   const patchAutoReply = (patch: Record<string, unknown>) => {
-    onChange({
+    const nextAutoReply = {
+      ...autoReply,
+      ...patch,
+    }
+    const next: Record<string, unknown> = {
       ...groupTrigger,
-      auto_reply: {
-        ...autoReply,
-        ...patch,
-      },
-    })
+      auto_reply: nextAutoReply,
+    }
+    // Auto-reply evaluates unmentioned group messages through its confidence
+    // gate. Keep mention_only enabled so they never fall through to normal
+    // full-turn replies when auto-reply is switched on.
+    if (nextAutoReply.enabled === true) {
+      next.mention_only = true
+    }
+    onChange(next)
   }
 
   return (

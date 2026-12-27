@@ -105,7 +105,9 @@ QQ 入站语音只使用平台提供的 `asr_refer_text`。字段缺失或为空
 - 群全量消息遵循 `group_trigger`：
   - `mention_only: true` 时忽略未 @ 机器人的消息。
   - `prefixes` 只响应匹配前缀的消息。
+  - 开启 `group_trigger.auto_reply` 时自动强制 `mention_only: true`，未 @ 消息只进入置信度裁决，不会直接触发普通回复。
   - 未配置触发条件时，机器人会响应所有消息；开启 `receive_all_group_messages` 时建议配置触发条件。
+- 机器人自身（`author.bot`/`is_you`）与其他机器人消息会被忽略，群消息按平台消息 ID 去重；重复投递不会重复生成自动回复候选。
 
 ## 传输层
 

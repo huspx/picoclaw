@@ -188,6 +188,9 @@ func (c *LINEChannel) processEvent(event webhook.EventInterface) {
 	}
 
 	senderID, chatID, sourceType := c.resolveSource(msgEvent.Source)
+	if c.botUserID != "" && senderID == c.botUserID {
+		return
+	}
 	isGroup := sourceType == "group" || sourceType == "room"
 	sender := bus.SenderInfo{
 		Platform:    "line",
@@ -316,11 +319,26 @@ func (c *LINEChannel) processEvent(event webhook.EventInterface) {
 
 	// In group chats, apply unified group trigger filtering
 	if isGroup {
+		metadata := map[string]string{
+			"platform":    "line",
+			"source_type": sourceType,
+		}
+		inboundCtx := bus.InboundContext{
+			Channel:   c.Name(),
+			ChatID:    chatID,
+			ChatType:  "group",
+			SenderID:  senderID,
+			MessageID: messageID,
+			Mentioned: isMentioned,
+			Raw:       metadata,
+		}
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			logger.DebugCF("line", "Ignoring group message by group trigger", map[string]any{
 				"chat_id": chatID,
 			})
+			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, sender)
 			return
 		}
 		content = cleaned

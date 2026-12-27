@@ -199,10 +199,10 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	if data == nil {
 		return nil
 	}
-	mentioned = mentioned || data.mentionsBot()
-	if mentioned && c.isDuplicate(data.ID) {
+	if data.Author != nil && (data.Author.Bot || data.Author.IsYou) {
 		return nil
 	}
+	mentioned = mentioned || data.mentionsBot()
 
 	chatID := data.chatID()
 	senderID := data.senderID()
@@ -244,13 +244,23 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		content = qqStructuredFallback(data)
 	}
 
+	// Deduplicate each delivery class separately. A message may be delivered
+	// once as GROUP_MESSAGE_CREATE and again as GROUP_AT_MESSAGE_CREATE with
+	// the same ID; the AT delivery must still be handled. Repeated full-message
+	// deliveries and repeated AT deliveries are each deduplicated.
+	dedupKey := "full:" + data.ID
+	if mentioned {
+		dedupKey = "at:" + data.ID
+	}
+	if c.isDuplicate(dedupKey) {
+		return nil
+	}
+
 	// AT events always count as a mention. Full-message events rely on the
 	// configured group trigger (mention_only / prefixes). Check the trigger
 	// before downloading attachments so ignored messages do not create media.
 	respond, cleaned := c.ShouldRespondInGroup(mentioned, content)
 	if !respond {
-		// Record non-triggered group messages without calling isDuplicate or
-		// downloading attachments; SQLite deduplicates by message ID.
 		inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
 		if historyContent := qqGroupHistoryContent(content, data.Attachments); historyContent != "" {
 			c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
@@ -259,12 +269,6 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 		return nil
 	}
 	content = cleaned
-
-	// Do not dedup ignored full messages: the platform may deliver the same
-	// message again as GROUP_AT_MESSAGE_CREATE, which must still be processed.
-	if !mentioned && c.isDuplicate(data.ID) {
-		return nil
-	}
 
 	hasVoice, voiceText := qqVoiceASRText(data.Attachments)
 	if hasVoice {

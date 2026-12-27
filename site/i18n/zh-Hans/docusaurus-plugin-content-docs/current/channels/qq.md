@@ -99,7 +99,7 @@ PicoClaw 处理以下 QQ 机器人消息类型：
 ### 关键行为
 
 - **群白名单**：`allowed_groups` 是可选的群 OpenID 白名单。留空允许所有群；其他群的消息、互动回调和定时任务会被拒绝。`group:<openid>` 这类会话作用域 ID 会在持久化和发送前归一化为裸 `group_openid`。
-- **群聊默认 @提及**：AT 事件始终视为 mention；群全量消息遵循 `group_trigger`，未配置触发条件时会响应所有消息。
+- **群聊默认 @提及**：AT 事件始终视为 mention；群全量消息遵循 `group_trigger`。开启 `group_trigger.auto_reply` 时会强制 `mention_only: true`，未 @ 消息只进入置信度裁决；未配置触发条件时会响应所有消息。机器人自身消息（`author.bot`/`is_you`）会被忽略，群消息按平台消息 ID 去重。
 - **消息去重**：PicoClaw 跟踪已处理的消息 ID，防止重复处理
 - **Token 自动刷新**：Bot SDK 自动管理 access token 的续期
 - **WebSocket 模式**：使用 QQ Bot SDK 的 WebSocket 连接实现实时消息投递

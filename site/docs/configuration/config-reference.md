@@ -17,7 +17,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.6 adds:
 
-- `channels.<name>.group_trigger.auto_reply`: optional context-aware group auto-reply (`enabled`, `confidence_threshold` default `0.78`, `cooldown_seconds` default `180`, `max_replies_per_hour` default `4`, `min_messages_between_replies` default `5`, `min_message_chars` default `8`, `context_messages` default `12`, `judge_model`, `respect_quiet_hours` default `true`, `allowed_groups`, `denied_groups`).
+- `channels.<name>.group_trigger.auto_reply`: optional context-aware group auto-reply (`enabled`, `confidence_threshold` default `0.78`, `cooldown_seconds` default `180`, `max_replies_per_hour` default `4`, `min_messages_between_replies` default `5`, `min_message_chars` default `8`, `context_messages` default `12`, `judge_model`, `respect_quiet_hours` default `true`, `allowed_groups`, `denied_groups`). Enabling it forces `mention_only=true` for the channel; candidate evaluation does not reserve a session slot or worker semaphore.
 - `/agent/agents` visual editor backed by `GET/PUT /api/agents` for `agents.list` and `agents.dispatch.rules` (with full validation and Gateway restart signatures).
 
 ## New optional sections in 1.3.5

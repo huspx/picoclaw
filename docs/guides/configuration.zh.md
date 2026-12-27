@@ -1025,7 +1025,7 @@ picoclaw cron add --name "Ping" --message "heartbeat" --every 300 \
 
 ### 上下文感知群聊自动回复
 
-可在渠道配置 `channels.<name>.group_trigger.auto_reply` 中按需启用对非 @ 群消息的上下文评估与自动回复（默认关闭）：
+可在渠道配置 `channels.<name>.group_trigger.auto_reply` 中按需启用对非 @ 群消息的上下文评估与自动回复（默认关闭）。启用时加载器会强制把同渠道 `group_trigger.mention_only` 置为 `true`，未 @ 消息只进入置信度裁决，不会再落入普通全量回复；裁决在独立轻量路径执行，不占用会话槽位或 worker 信号量。支持 Telegram、Discord、Slack、飞书、钉钉、QQ、WhatsApp（Native/桥接）、OneBot、Matrix、LINE、VK、WeCom、DeltaChat 与 IRC 群/频道：
 
 | 字段 | 默认值 | 说明 |
 | ---- | ------ | ---- |

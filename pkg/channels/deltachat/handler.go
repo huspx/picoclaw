@@ -217,18 +217,35 @@ func (c *DeltaChatChannel) handleMessage(messageID int64) {
 	}
 
 	isMentioned := false
+	var groupCtx bus.InboundContext
+	var groupMetadata map[string]string
 	if isGroup {
 		botName := c.config.DisplayName
 		if botName == "" {
 			botName = c.selfAddr
 		}
 		isMentioned = mentionsBot(content, botName, c.selfAddr)
+		groupMetadata = map[string]string{
+			"platform":  config.ChannelDeltaChat,
+			"chat_name": chat.Name,
+		}
+		groupCtx = bus.InboundContext{
+			Channel:   config.ChannelDeltaChat,
+			ChatID:    chatID,
+			ChatType:  "group",
+			SenderID:  senderAddr,
+			MessageID: messageIDStr,
+			Mentioned: isMentioned,
+			Raw:       groupMetadata,
+		}
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			logger.DebugCF("deltachat", "Drop: group trigger not satisfied", map[string]any{
 				"chat_id":   msg.ChatID,
 				"mentioned": isMentioned,
 			})
+			c.CaptureGroupHistory(chatID, content, mediaRefs, groupCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, groupCtx, sender)
 			return
 		}
 		content = cleaned

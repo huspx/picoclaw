@@ -59,6 +59,7 @@ type AgentLoop struct {
 	mediaStore        media.MediaStore
 	groupHistory      *grouphistory.Store
 	groupAutoReply    *groupAutoReplyLimiter
+	autoReplySessions sync.Map // session key -> struct{} while a candidate turn is running
 	proactiveSync     *proactive.SessionSync
 	turnJournal       *turnJournalStore
 	transcriber       asr.Transcriber
@@ -163,6 +164,7 @@ const (
 	metadataKeyReplyToMessage  = "reply_to_message_id"
 	metadataKeyParentPeerKind  = "parent_peer_kind"
 	metadataKeyParentPeerID    = "parent_peer_id"
+	metadataKeyGroupAutoReply  = "group_auto_reply"
 )
 
 // registerSharedTools registers tools that are shared across all agents (web, message, spawn).
@@ -197,11 +199,18 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				return nil
 			}
 
+			// Auto-reply candidates are evaluated asynchronously off the inbound
+			// loop and never reserve the session or a worker slot. A triggered
+			// candidate is republished as a normal inbound message so it goes
+			// through the regular routing and queue rules.
+			if msg.Context.AutoReplyCandidate {
+				go al.dispatchGroupAutoReplyCandidate(ctx, msg)
+				continue
+			}
+
 			// Approval decisions must bypass the session queue: the active turn
-			// is blocked waiting for them. Auto-reply candidates never handle
-			// approvals, commands, or busy/steering queues.
-			if !msg.Context.AutoReplyCandidate &&
-				(al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg)) {
+			// is blocked waiting for them.
+			if al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg) {
 				continue
 			}
 
@@ -226,7 +235,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				phase:  TurnPhaseSetup,
 			}
 			if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
-				if msg.Context.AutoReplyCandidate {
+				if msg.Context.Raw != nil && msg.Context.Raw[metadataKeyGroupAutoReply] == "true" {
 					al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
 					continue
 				}
@@ -306,13 +315,16 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 								al.releaseSessionTurnState(sessionKey, ts)
 							}
 						}
-						return
-					}
-					if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
+					} else if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
 						if ts, ok := actual.(*turnState); ok && strings.HasPrefix(ts.turnID, pendingTurnPrefix) {
 							// Placeholder still present — runTurn never replaced it.
 							al.releaseSessionTurnState(sessionKey, ts)
 						}
+					}
+					// Drain only when no newer turn owns this session. The active
+					// turn already cleared its state before this defer runs.
+					if _, active := al.activeTurnStates.Load(sessionKey); !active {
+						al.drainPendingInbound(sessionKey)
 					}
 				}()
 
@@ -331,18 +343,11 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}()
 				defer func() { <-workerSem }() // Release slot
 
-				if m.Context.AutoReplyCandidate {
-					triggered, _ := al.evaluateGroupAutoReplyCandidate(ctx, m, sessionKey, agentID)
-					if !triggered {
-						releaseSession = true
-						return
+				if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
+					if m.Context.Raw == nil || m.Context.Raw[metadataKeyGroupAutoReply] != "true" {
+						al.groupAutoReply.RecordExplicitReply(groupAutoReplyKey(m.Channel, m.ChatID))
 					}
-					m.Context.AutoReplyCandidate = false
-				} else if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
-					al.groupAutoReply.RecordExplicitReply(groupAutoReplyKey(m.Channel, m.ChatID))
 				}
-
-				defer al.drainPendingInbound(sessionKey)
 
 				if al.channelManager != nil {
 					defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)

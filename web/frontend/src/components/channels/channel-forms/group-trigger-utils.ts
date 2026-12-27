@@ -123,6 +123,11 @@ export function serializeGroupTriggerConfig(value: unknown): unknown {
       serializedAR.enabled === false ||
       Object.keys(serializedAR).some((k) => k !== "enabled")
     ) {
+      if (serializedAR.enabled === true) {
+        // Unmentioned messages must stay in the auto-reply gate instead of
+        // falling through to normal full-turn replies.
+        out.mention_only = true
+      }
       out.auto_reply = serializedAR
     }
   }

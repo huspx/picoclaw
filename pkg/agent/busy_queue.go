@@ -383,6 +383,12 @@ func (al *AgentLoop) drainPendingInbound(sessionKey string) {
 		return
 	}
 	items := al.pendingInbound.claimSession(sessionKey)
+	if len(items) == 0 {
+		return
+	}
+	// The caller has already released the session state; republishing now lets
+	// the receive loop claim the session normally instead of bouncing back into
+	// the busy queue.
 	for _, item := range items {
 		msg := queuedPublishMessage(item, false)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

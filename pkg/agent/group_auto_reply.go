@@ -215,6 +215,50 @@ func (al *AgentLoop) emitGroupAutoReplyEvent(
 	})
 }
 
+// dispatchGroupAutoReplyCandidate evaluates a zero-side-effect group candidate
+// without reserving a session placeholder or a worker semaphore slot. A
+// triggered candidate is republished as a regular inbound message and goes
+// through the normal routed turn and queue rules.
+func (al *AgentLoop) dispatchGroupAutoReplyCandidate(ctx context.Context, msg bus.InboundMessage) {
+	if al == nil {
+		return
+	}
+	sessionKey, agentID, ok := al.resolveSteeringTarget(msg)
+	if !ok {
+		al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
+		return
+	}
+	if _, loaded := al.autoReplySessions.LoadOrStore(sessionKey, struct{}{}); loaded {
+		al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
+		return
+	}
+	defer al.autoReplySessions.Delete(sessionKey)
+	if al.getActiveTurnState(sessionKey) != nil {
+		al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
+		return
+	}
+
+	triggered, _ := al.evaluateGroupAutoReplyCandidate(ctx, msg, sessionKey, agentID)
+	if !triggered {
+		return
+	}
+	if msg.Context.Raw == nil {
+		msg.Context.Raw = map[string]string{}
+	}
+	msg.Context.Raw[metadataKeyGroupAutoReply] = "true"
+	msg.Context.AutoReplyCandidate = false
+	pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := al.bus.PublishInbound(pubCtx, msg); err != nil {
+		logger.WarnCF("agent", "Failed to publish triggered group auto-reply", map[string]any{
+			"channel":     msg.Channel,
+			"chat_id":     msg.ChatID,
+			"session_key": sessionKey,
+			"error":       err.Error(),
+		})
+	}
+}
+
 func (al *AgentLoop) evaluateGroupAutoReplyCandidate(
 	ctx context.Context,
 	msg bus.InboundMessage,

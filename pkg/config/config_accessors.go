@@ -335,6 +335,7 @@ func finalizeLoadedConfigWithRaw(cfg *Config, data []byte, raw any) (*Config, er
 	if err := InitChannelList(cfg.Channels); err != nil {
 		return nil, err
 	}
+	NormalizeGroupAutoReply(cfg.Channels)
 	if err := cfg.ValidateTurnProfile(); err != nil {
 		return nil, err
 	}
@@ -543,6 +544,7 @@ func SaveConfig(path string, cfg *Config) error {
 }
 
 func saveConfigWithoutLock(path string, cfg *Config) error {
+	NormalizeGroupAutoReply(cfg.Channels)
 	version := cfg.Version
 	if version < CurrentVersion {
 		version = CurrentVersion

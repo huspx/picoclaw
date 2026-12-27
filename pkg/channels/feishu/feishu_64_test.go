@@ -596,3 +596,33 @@ func TestFeishuSendMediaResult(t *testing.T) {
 		t.Fatalf("missing ref res = %+v", res)
 	}
 }
+
+func TestHandleMessageReceive_IgnoresBotSender(t *testing.T) {
+	messageBus := bus.NewMessageBus()
+	ch := newTestFeishuChannel(t, "http://127.0.0.1:1", nil)
+	ch.BaseChannel = channels.NewBaseChannel("feishu", nil, messageBus, nil)
+	botType := "bot"
+	event := &larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Message: &larkim.EventMessage{
+				MessageId:   strPtr("om_bot_1"),
+				ChatId:      strPtr("oc_group"),
+				ChatType:    strPtr("group"),
+				MessageType: strPtr(larkim.MsgTypeText),
+				Content:     strPtr(`{"text":"bot chatter"}`),
+			},
+			Sender: &larkim.EventSender{
+				SenderType: &botType,
+				SenderId:   &larkim.UserId{OpenId: strPtr("ou_other_bot")},
+			},
+		},
+	}
+	if err := ch.handleMessageReceive(context.Background(), event); err != nil {
+		t.Fatalf("handleMessageReceive() error = %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		t.Fatalf("bot-authored message must be ignored: %+v", inbound)
+	default:
+	}
+}

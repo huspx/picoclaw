@@ -40,7 +40,9 @@ func NewWhatsAppChannel(
 		bus,
 		bc.AllowFrom,
 		channels.WithMaxMessageLength(65536),
+		channels.WithGroupTrigger(bc.GroupTrigger),
 		channels.WithReasoningChannelID(bc.ReasoningChannelID),
+		channels.WithBotLanguage(bc.BotLanguage),
 	)
 
 	return &WhatsAppChannel{
@@ -326,6 +328,13 @@ func (c *WhatsAppChannel) handleIncomingMessage(msg map[string]any) {
 		inboundCtx.ChatType = "direct"
 	} else {
 		inboundCtx.ChatType = "group"
+		if respond, cleaned := c.ShouldRespondInGroup(false, content); !respond {
+			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, sender)
+			return
+		} else {
+			content = cleaned
+		}
 	}
 
 	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)

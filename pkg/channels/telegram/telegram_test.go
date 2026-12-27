@@ -2055,3 +2055,25 @@ func TestTelegramSendMediaResult_TracksPartialAndMissingRef(t *testing.T) {
 	assert.Equal(t, 0, res.FailedPart)
 	assert.NotEmpty(t, res.MessageIDs)
 }
+
+func TestHandleMessage_IgnoresBotSender(t *testing.T) {
+	messageBus := bus.NewMessageBus()
+	ch := &TelegramChannel{
+		BaseChannel: channels.NewBaseChannel("telegram", nil, messageBus, nil),
+		ctx:         context.Background(),
+	}
+	msg := &telego.Message{
+		Text:      "bot chatter",
+		MessageID: 30,
+		Chat:      telego.Chat{ID: 1234, Type: "group"},
+		From:      &telego.User{ID: 99, FirstName: "OtherBot", IsBot: true},
+	}
+	if err := ch.handleMessage(context.Background(), msg); err != nil {
+		t.Fatalf("handleMessage() error = %v", err)
+	}
+	select {
+	case inbound := <-messageBus.InboundChan():
+		t.Fatalf("bot-authored message must be ignored: %+v", inbound)
+	default:
+	}
+}

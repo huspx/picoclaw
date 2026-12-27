@@ -254,6 +254,11 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 	if data == nil {
 		return nil, nil
 	}
+	if data.ChatbotUserId != "" &&
+		(strings.TrimSpace(data.SenderId) == strings.TrimSpace(data.ChatbotUserId) ||
+			strings.TrimSpace(data.SenderStaffId) == strings.TrimSpace(data.ChatbotUserId)) {
+		return nil, nil
+	}
 
 	// Extract message content from Text field
 	content := strings.TrimSpace(data.Text.Content)

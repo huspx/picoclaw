@@ -113,6 +113,8 @@ func (al *AgentLoop) resolveSteeringTarget(msg bus.InboundMessage) (string, stri
 		return "", "", false
 	}
 	allocation := al.allocateRouteSession(route, msg)
+	baseSessionKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
+	_, sessionKey := al.applyChatBinding(msg, agent.ID, baseSessionKey)
 
-	return resolveScopeKey(allocation.SessionKey, msg.SessionKey), agent.ID, true
+	return sessionKey, agent.ID, true
 }
