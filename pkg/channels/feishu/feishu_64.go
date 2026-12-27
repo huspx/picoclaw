@@ -803,6 +803,7 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			c.CaptureGroupHistory(chatID, rawGroupContent, mediaRefs, inboundCtx, senderInfo)
+			c.PublishGroupAutoReplyCandidate(ctx, chatID, content, inboundCtx, senderInfo)
 			return nil
 		}
 		content = cleaned

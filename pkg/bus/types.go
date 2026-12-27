@@ -55,9 +55,10 @@ type InboundContext struct {
 	ReplyToMessageID string `json:"reply_to_message_id,omitempty"`
 	ReplyToSenderID  string `json:"reply_to_sender_id,omitempty"`
 
-	ReplyHandles   map[string]string `json:"reply_handles,omitempty"`
-	Raw            map[string]string `json:"raw,omitempty"`
-	ReplyReference *ReplyReference   `json:"reply_reference,omitempty"`
+	ReplyHandles       map[string]string `json:"reply_handles,omitempty"`
+	Raw                map[string]string `json:"raw,omitempty"`
+	ReplyReference     *ReplyReference   `json:"reply_reference,omitempty"`
+	AutoReplyCandidate bool              `json:"auto_reply_candidate,omitempty"`
 }
 
 type InboundMessage struct {

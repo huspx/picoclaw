@@ -595,6 +595,49 @@ func TestBaseChannelCaptureGroupHistoryAndCapabilityGate(t *testing.T) {
 	}
 }
 
+func TestBaseChannelPublishGroupAutoReplyCandidate(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	ch := NewBaseChannel("telegram", nil, msgBus, nil, WithGroupTrigger(config.GroupTriggerConfig{
+		MentionOnly: true,
+		AutoReply: &config.GroupAutoReplyConfig{
+			Enabled:         true,
+			MinMessageChars: 6,
+			AllowedGroups:   []string{"g-allow"},
+			DeniedGroups:    []string{"g-deny"},
+		},
+	}))
+
+	ctx := context.Background()
+	baseCtx := bus.InboundContext{Channel: "telegram", ChatType: "group", SenderID: "u1", MessageID: "m1"}
+
+	if ch.PublishGroupAutoReplyCandidate(ctx, "g-allow", "hi", baseCtx) {
+		t.Fatal("expected short message filtered")
+	}
+	if ch.PublishGroupAutoReplyCandidate(ctx, "g-allow", "/help me please", baseCtx) {
+		t.Fatal("expected command filtered")
+	}
+	if ch.PublishGroupAutoReplyCandidate(ctx, "g-deny", "hello everyone here", baseCtx) {
+		t.Fatal("expected denied group filtered")
+	}
+	if ch.PublishGroupAutoReplyCandidate(ctx, "g-other", "hello everyone here", baseCtx) {
+		t.Fatal("expected non-whitelisted group filtered")
+	}
+	if !ch.PublishGroupAutoReplyCandidate(ctx, "g-allow", "does anyone know how to configure cron?", baseCtx) {
+		t.Fatal("expected valid candidate published")
+	}
+
+	var got bus.InboundMessage
+	select {
+	case got = <-msgBus.InboundChan():
+	default:
+		t.Fatal("expected inbound candidate message on bus")
+	}
+	if !got.Context.AutoReplyCandidate || got.Context.Mentioned {
+		t.Fatalf("unexpected candidate flags: %+v", got.Context)
+	}
+}
+
 func TestBaseChannelWithIdentityLinks(t *testing.T) {
 	msgBus := bus.NewMessageBus()
 	defer msgBus.Close()

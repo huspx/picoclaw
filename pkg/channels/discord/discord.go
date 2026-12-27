@@ -715,10 +715,11 @@ func (c *DiscordChannel) handleMessage(s *discordgo.Session, m *discordgo.Messag
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			histContent := formatHistoryAttachments(content, m.Attachments)
+			inboundCtx := c.buildInboundContext(m, resolvedChatID, isMentioned, sender)
 			if strings.TrimSpace(histContent) != "" {
-				inboundCtx := c.buildInboundContext(m, resolvedChatID, isMentioned, sender)
 				c.CaptureGroupHistory(resolvedChatID, histContent, nil, inboundCtx, sender)
 			}
+			c.PublishGroupAutoReplyCandidate(ctx, resolvedChatID, content, inboundCtx, sender)
 			logger.DebugCF("discord", "Group message ignored by group trigger", map[string]any{
 				"user_id": m.Author.ID,
 			})

@@ -405,10 +405,11 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 	if !strings.HasPrefix(channelID, "D") {
 		respond, cleaned := c.ShouldRespondInGroup(isBotMessage, content)
 		if !respond {
+			inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, "channel")
 			if historyContent := slackHistoryContent(content, ev); historyContent != "" {
-				inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, "channel")
 				c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
 			}
+			c.PublishGroupAutoReplyCandidate(context.Background(), chatID, content, inboundCtx, sender)
 			return
 		}
 		content = cleaned

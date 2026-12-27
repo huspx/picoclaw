@@ -517,6 +517,57 @@ func (c *BaseChannel) CaptureGroupHistory(
 	grouphistory.CaptureInboundMessage(c.name, msg, c.mediaStore)
 }
 
+// PublishGroupAutoReplyCandidate publishes a non-mentioned group message to the
+// inbound bus as an evaluation candidate without triggering typing, reactions,
+// placeholders, or media downloads.
+func (c *BaseChannel) PublishGroupAutoReplyCandidate(
+	ctx context.Context,
+	deliveryChatID, content string,
+	inboundCtx bus.InboundContext,
+	senderOpts ...bus.SenderInfo,
+) bool {
+	if c == nil || c.bus == nil {
+		return false
+	}
+	ar := c.groupTrigger.AutoReply
+	if ar == nil || !ar.Enabled {
+		return false
+	}
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") {
+		return false
+	}
+	if len([]rune(trimmed)) < ar.EffectiveMinMessageChars() {
+		return false
+	}
+	if !ar.AllowsGroup(deliveryChatID) || (inboundCtx.ChatID != "" && !ar.AllowsGroup(inboundCtx.ChatID)) {
+		return false
+	}
+	var sender bus.SenderInfo
+	if len(senderOpts) > 0 {
+		sender = senderOpts[0]
+	}
+	candidateCtx := inboundCtx
+	candidateCtx.Mentioned = false
+	candidateCtx.AutoReplyCandidate = true
+	if strings.TrimSpace(candidateCtx.ChatType) == "" {
+		candidateCtx.ChatType = "group"
+	}
+	msg := c.buildInboundMessage(deliveryChatID, trimmed, nil, candidateCtx, sender)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := c.bus.PublishInbound(ctx, msg); err != nil {
+		logger.WarnCF("channels", "Failed to publish group auto-reply candidate", map[string]any{
+			"channel": c.name,
+			"chat_id": deliveryChatID,
+			"error":   err.Error(),
+		})
+		return false
+	}
+	return true
+}
+
 func (c *BaseChannel) HandleMessageWithContext(
 	ctx context.Context,
 	deliveryChatID, content string,

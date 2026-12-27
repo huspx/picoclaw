@@ -735,8 +735,100 @@ func (d *AgentDefaults) GetModelName() string {
 
 // GroupTriggerConfig controls when the bot responds in group chats.
 type GroupTriggerConfig struct {
-	MentionOnly bool     `json:"mention_only,omitempty"`
-	Prefixes    []string `json:"prefixes,omitempty"`
+	MentionOnly bool                  `json:"mention_only,omitempty"`
+	Prefixes    []string              `json:"prefixes,omitempty"`
+	AutoReply   *GroupAutoReplyConfig `json:"auto_reply,omitempty"`
+}
+
+// GroupAutoReplyConfig controls optional context-aware group auto-reply for
+// non-mentioned group messages. It is disabled by default and guarded by
+// per-group rate limits, quiet hours, and a lightweight judge model threshold.
+type GroupAutoReplyConfig struct {
+	Enabled                   bool     `json:"enabled,omitempty"`
+	ConfidenceThreshold       float64  `json:"confidence_threshold,omitempty"`
+	CooldownSeconds           int      `json:"cooldown_seconds,omitempty"`
+	MaxRepliesPerHour         int      `json:"max_replies_per_hour,omitempty"`
+	MinMessagesBetweenReplies int      `json:"min_messages_between_replies,omitempty"`
+	MinMessageChars           int      `json:"min_message_chars,omitempty"`
+	ContextMessages           int      `json:"context_messages,omitempty"`
+	JudgeModel                string   `json:"judge_model,omitempty"`
+	RespectQuietHours         *bool    `json:"respect_quiet_hours,omitempty"`
+	AllowedGroups             []string `json:"allowed_groups,omitempty"`
+	DeniedGroups              []string `json:"denied_groups,omitempty"`
+}
+
+func (c *GroupAutoReplyConfig) EffectiveConfidenceThreshold() float64 {
+	if c == nil || c.ConfidenceThreshold <= 0 {
+		return 0.78
+	}
+	return c.ConfidenceThreshold
+}
+
+func (c *GroupAutoReplyConfig) EffectiveCooldownSeconds() int {
+	if c == nil || c.CooldownSeconds <= 0 {
+		return 180
+	}
+	return c.CooldownSeconds
+}
+
+func (c *GroupAutoReplyConfig) EffectiveMaxRepliesPerHour() int {
+	if c == nil || c.MaxRepliesPerHour <= 0 {
+		return 4
+	}
+	return c.MaxRepliesPerHour
+}
+
+func (c *GroupAutoReplyConfig) EffectiveMinMessagesBetweenReplies() int {
+	if c == nil || c.MinMessagesBetweenReplies <= 0 {
+		return 5
+	}
+	return c.MinMessagesBetweenReplies
+}
+
+func (c *GroupAutoReplyConfig) EffectiveMinMessageChars() int {
+	if c == nil || c.MinMessageChars <= 0 {
+		return 8
+	}
+	return c.MinMessageChars
+}
+
+func (c *GroupAutoReplyConfig) EffectiveContextMessages() int {
+	if c == nil || c.ContextMessages <= 0 {
+		return 12
+	}
+	if c.ContextMessages > 30 {
+		return 30
+	}
+	return c.ContextMessages
+}
+
+func (c *GroupAutoReplyConfig) EffectiveRespectQuietHours() bool {
+	if c == nil || c.RespectQuietHours == nil {
+		return true
+	}
+	return *c.RespectQuietHours
+}
+
+func (c *GroupAutoReplyConfig) AllowsGroup(chatID string) bool {
+	if c == nil {
+		return false
+	}
+	target := strings.TrimSpace(chatID)
+	for _, denied := range c.DeniedGroups {
+		if strings.TrimSpace(denied) == target && target != "" {
+			return false
+		}
+	}
+	if len(c.AllowedGroups) == 0 {
+		return true
+	}
+	for _, allowed := range c.AllowedGroups {
+		trimmed := strings.TrimSpace(allowed)
+		if trimmed == "*" || (trimmed != "" && trimmed == target) {
+			return true
+		}
+	}
+	return false
 }
 
 // TypingConfig controls typing indicator behavior (Phase 10).

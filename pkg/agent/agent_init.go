@@ -99,6 +99,7 @@ func NewAgentLoop(
 		chatBindings:      newChatBindingStore(),
 		batchInput:        newBatchInputStore(),
 		pendingApprovals:  newApprovalStore(),
+		groupAutoReply:    newGroupAutoReplyLimiter(),
 		workerSem:         make(chan struct{}, workerPoolSize),
 		ownsRuntimeEvents: true,
 	}

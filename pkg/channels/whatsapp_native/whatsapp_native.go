@@ -430,6 +430,7 @@ func (c *WhatsAppNativeChannel) handleIncoming(evt *events.Message) {
 					Raw:       metadata,
 				}
 				c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
+				c.PublishGroupAutoReplyCandidate(context.Background(), chatID, content, inboundCtx, sender)
 			}
 			return
 		}

@@ -1525,6 +1525,7 @@ func (c *TelegramChannel) handleMessages(ctx context.Context, messages []*telego
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
 			c.CaptureGroupHistory(compositeChatID, content, mediaPaths, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(ctx, compositeChatID, content, inboundCtx, sender)
 			return nil
 		}
 		content = cleaned

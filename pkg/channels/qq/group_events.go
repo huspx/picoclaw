@@ -251,10 +251,11 @@ func (c *QQChannel) handleGroupMessageData(data *qqGroupMessageData, mentioned b
 	if !respond {
 		// Record non-triggered group messages without calling isDuplicate or
 		// downloading attachments; SQLite deduplicates by message ID.
+		inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
 		if historyContent := qqGroupHistoryContent(content, data.Attachments); historyContent != "" {
-			inboundCtx := c.buildGroupInboundContext(chatID, senderID, data, mentioned)
 			c.CaptureGroupHistory(chatID, historyContent, nil, inboundCtx, sender)
 		}
+		c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, sender)
 		return nil
 	}
 	content = cleaned

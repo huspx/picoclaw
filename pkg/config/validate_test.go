@@ -164,3 +164,47 @@ func TestValidate_MultiAgentAndDispatch(t *testing.T) {
 		}
 	}
 }
+
+func TestValidate_GroupAutoReply(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Channels["tg"] = &Channel{
+		Type: ChannelTelegram,
+		GroupTrigger: GroupTriggerConfig{
+			MentionOnly: true,
+			AutoReply: &GroupAutoReplyConfig{
+				Enabled:                   true,
+				ConfidenceThreshold:       0.3,
+				CooldownSeconds:           5,
+				MaxRepliesPerHour:         99,
+				MinMessagesBetweenReplies: -1,
+				MinMessageChars:           600,
+				ContextMessages:           50,
+				JudgeModel:                "missing-model",
+			},
+		},
+	}
+	errs := ValidateAll(cfg)
+	joined := strings.Join(errs, "\n")
+	for _, want := range []string{
+		"confidence_threshold",
+		"cooldown_seconds",
+		"max_replies_per_hour",
+		"min_messages_between_replies",
+		"min_message_chars",
+		"context_messages",
+		"judge_model",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected error containing %q, got:\n%s", want, joined)
+		}
+	}
+
+	ar := &GroupAutoReplyConfig{
+		Enabled:       true,
+		AllowedGroups: []string{"g1", "g2"},
+		DeniedGroups:  []string{"g2"},
+	}
+	if !ar.AllowsGroup("g1") || ar.AllowsGroup("g2") || ar.AllowsGroup("g3") {
+		t.Fatalf("unexpected AllowsGroup behavior")
+	}
+}

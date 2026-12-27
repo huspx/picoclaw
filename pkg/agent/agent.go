@@ -58,6 +58,7 @@ type AgentLoop struct {
 	channelManager    interfaces.ChannelManager
 	mediaStore        media.MediaStore
 	groupHistory      *grouphistory.Store
+	groupAutoReply    *groupAutoReplyLimiter
 	proactiveSync     *proactive.SessionSync
 	turnJournal       *turnJournalStore
 	transcriber       asr.Transcriber
@@ -197,8 +198,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			}
 
 			// Approval decisions must bypass the session queue: the active turn
-			// is blocked waiting for them.
-			if al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg) {
+			// is blocked waiting for them. Auto-reply candidates never handle
+			// approvals, commands, or busy/steering queues.
+			if !msg.Context.AutoReplyCandidate &&
+				(al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg)) {
 				continue
 			}
 
@@ -223,6 +226,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				phase:  TurnPhaseSetup,
 			}
 			if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+				if msg.Context.AutoReplyCandidate {
+					al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
+					continue
+				}
 				if al.tryHandleStopCommand(ctx, msg, sessionKey) {
 					continue
 				}
@@ -323,6 +330,18 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					}
 				}()
 				defer func() { <-workerSem }() // Release slot
+
+				if m.Context.AutoReplyCandidate {
+					triggered, _ := al.evaluateGroupAutoReplyCandidate(ctx, m, sessionKey, agentID)
+					if !triggered {
+						releaseSession = true
+						return
+					}
+					m.Context.AutoReplyCandidate = false
+				} else if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
+					al.groupAutoReply.RecordExplicitReply(groupAutoReplyKey(m.Channel, m.ChatID))
+				}
+
 				defer al.drainPendingInbound(sessionKey)
 
 				if al.channelManager != nil {

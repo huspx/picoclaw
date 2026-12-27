@@ -333,7 +333,7 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		// In group chats, apply unified group trigger filtering
 		respond, cleaned := c.ShouldRespondInGroup(isMentioned, content)
 		if !respond {
-			c.CaptureGroupHistory(chatID, content, nil, bus.InboundContext{
+			inboundCtx := bus.InboundContext{
 				Channel:   c.Name(),
 				ChatID:    chatID,
 				ChatType:  "group",
@@ -341,7 +341,9 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 				MessageID: strings.TrimSpace(data.MsgId),
 				Mentioned: isMentioned,
 				Raw:       metadata,
-			}, sender)
+			}
+			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, sender)
+			c.PublishGroupAutoReplyCandidate(ctx, chatID, content, inboundCtx, sender)
 			return nil, nil
 		}
 		content = cleaned

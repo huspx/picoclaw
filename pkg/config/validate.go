@@ -160,6 +160,60 @@ func ValidateAll(cfg *Config) []string {
 		if err := ValidateDMPolicy(bc.DMPolicy); err != nil {
 			errs = append(errs, fmt.Sprintf("channel %q: %v", name, err))
 		}
+		if ar := bc.GroupTrigger.AutoReply; ar != nil {
+			if ar.ConfidenceThreshold != 0 && (ar.ConfidenceThreshold < 0.5 || ar.ConfidenceThreshold > 1.0) {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.confidence_threshold must be in [0.5, 1.0]",
+					name,
+				))
+			}
+			if ar.CooldownSeconds < 0 || (ar.Enabled && ar.CooldownSeconds > 0 && ar.CooldownSeconds < 10) {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.cooldown_seconds must be >= 10 when enabled",
+					name,
+				))
+			}
+			if ar.MaxRepliesPerHour < 0 || ar.MaxRepliesPerHour > 60 {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.max_replies_per_hour must be in [1, 60]",
+					name,
+				))
+			}
+			if ar.MinMessagesBetweenReplies < 0 || ar.MinMessagesBetweenReplies > 200 {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.min_messages_between_replies must be in [0, 200]",
+					name,
+				))
+			}
+			if ar.MinMessageChars < 0 || ar.MinMessageChars > 500 {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.min_message_chars must be in [0, 500]",
+					name,
+				))
+			}
+			if ar.ContextMessages < 0 || ar.ContextMessages > 30 {
+				errs = append(errs, fmt.Sprintf(
+					"channel %q group_trigger.auto_reply.context_messages must be in [1, 30]",
+					name,
+				))
+			}
+			if judgeModel := strings.TrimSpace(ar.JudgeModel); judgeModel != "" {
+				found := false
+				for _, m := range cfg.ModelList {
+					if m != nil && (strings.EqualFold(strings.TrimSpace(m.ModelName), judgeModel) ||
+						strings.EqualFold(strings.TrimSpace(m.Model), judgeModel)) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					errs = append(errs, fmt.Sprintf(
+						"channel %q group_trigger.auto_reply.judge_model %q does not match model_list",
+						name, judgeModel,
+					))
+				}
+			}
+		}
 	}
 
 	switch cfg.Session.DmScope {
