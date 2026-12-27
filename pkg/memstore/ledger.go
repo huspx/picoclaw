@@ -1168,7 +1168,7 @@ func (s *Store) LedgerHealth(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		out["available"] = false
 		out["reason"] = err.Error()
-		return out, nil
+		return out, nil //nolint:nilerr // health payload intentionally reports ledger errors in-band
 	}
 	pendingRetractions := 0
 	for _, r := range retractions {
