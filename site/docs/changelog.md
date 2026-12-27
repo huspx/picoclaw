@@ -5,6 +5,10 @@ title: Changelog
 
 # Changelog
 
+## Unreleased
+
+- **Web console CSRF and same-origin protection restored with reverse-proxy compatibility**: `/api/*` mutations and `/pico/ws` upgrades are checked with `Sec-Fetch-Site` first, then `Origin`/`Referer` against the effective external host (`X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded` trusted only from `trusted_proxy_cidrs`); multipart upload routes and bodyless requests are exempt from the JSON Content-Type requirement. Pico’s default same-origin check is restored when `allow_origins` is empty, and the launcher strips the browser `Origin` header when proxying `/pico/ws` upstream only while `allow_origins` is empty so rewritten Host headers no longer break proxied WebSocket handshakes (explicit `allow_origins` lists are forwarded unchanged).
+
 ## 1.3.6 — current stable
 
 1.3.6 completes the **1.3.5 Web dashboard wiring** and delivers two **Wave 4.3** features: the **multi-agent visual editor (`/agent/agents`)** and **context-aware group auto-reply (`group_trigger.auto_reply`)**.

@@ -63,7 +63,7 @@ token 是共享密钥。当前版本没有按客户端区分的 token 或权限�
 | --- | --- | --- | --- |
 | `token` | string | — | 共享 token，必填 |
 | `allow_token_query` | bool | `false` | 是否允许 `?token=` |
-| `allow_origins` | array | `[]` | 允许连接的浏览器来源 |
+| `allow_origins` | array | `[]` | 允许连接的浏览器来源；为空时浏览器必须与网关主机同源 |
 | `ping_interval` | int | `30` | ping 间隔（秒） |
 | `read_timeout` | int | `60` | 读超时（秒） |
 | `write_timeout` | int | `10` | 写超时（秒） |
@@ -102,6 +102,7 @@ Launcher 控制台使用密码；首次设置还需要本机交付的一次性�
 - 设置完成后在 `/launcher-login` 登录。表单调用 `POST /api/auth/login`，退出调用 `POST /api/auth/logout`，`GET /api/auth/status` 返回当前状态。密码以 bcrypt 哈希保存，不保存明文。初始化只允许在存储为空时成功，并发首设不会互相覆盖；密码存储读取错误按故障关闭处理，不会当作未初始化。
 - 会话是服务端保存的独立随机令牌（内存中只存哈希），按服务端时钟 31 天过期，进程重启后全部失效。Cookie 为 HttpOnly、`SameSite=Lax`。退出只吊销当前会话；修改密码会吊销所有现有控制台会话。
 - 登录尝试按解析后的客户端 IP 限流，使用与访问控制相同的可信代理规则；非可信来源的转发头会被忽略。
+- `/api/*` 写请求与 `/pico/ws` 升级会执行 CSRF 校验：存在 `Sec-Fetch-Site` 时只允许 `same-origin`，否则要求 `Origin`/`Referer` 与当前有效外部主机一致（仅在来自 `trusted_proxy_cidrs` 时采信 `X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded`）。带请求体的 JSON 写接口必须使用 `Content-Type: application/json`；multipart 上传（`/api/skills/import`、`/api/memory/backups/upload`）与无请求体请求豁免。携带控制台会话 Cookie 但没有任何浏览器元数据的请求会被拒绝。外部集成应使用带 Pico token 的原生 Pico WebSocket 通道。
 - `PICOCLAW_LAUNCHER_TOKEN` 与 `?token=` 控制台登录已不再支持。已保存的 `launcher_token` 仅用于迁移，不能作为登录凭证。
 
 控制台面向可信的本地或私有网络。若需暴露到 localhost 之外，请放在带 TLS 的反向代理之后。

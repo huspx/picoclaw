@@ -882,7 +882,16 @@ func TestHandleWebSocketProxyRejectsStalePidDataAfterProcessExit(t *testing.T) {
 	}
 }
 
-func TestHandleWebSocketProxy_AllowsArbitraryOrigin(t *testing.T) {
+func TestPicoProxyStripsOrigin(t *testing.T) {
+	if !picoProxyStripsOrigin(config.PicoSettings{}) {
+		t.Fatal("empty allow_origins should strip Origin for default same-origin mode")
+	}
+	if picoProxyStripsOrigin(config.PicoSettings{AllowOrigins: []string{"https://app.example.com"}}) {
+		t.Fatal("explicit allow_origins must be forwarded to Pico unchanged")
+	}
+}
+
+func TestHandleWebSocketProxy_StripsBrowserOrigin(t *testing.T) {
 	origMatcher := gatewayProcessMatcher
 	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
 	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
@@ -897,6 +906,9 @@ func TestHandleWebSocketProxy_AllowsArbitraryOrigin(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/pico/ws" {
 			t.Fatalf("path = %q, want %q", r.URL.Path, "/pico/ws")
+		}
+		if got := r.Header.Get("Origin"); got != "" {
+			t.Fatalf("upstream Origin = %q, want empty after launcher proxy strip", got)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "proxied")

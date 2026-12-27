@@ -69,6 +69,7 @@ func postJSON(t *testing.T, handler http.Handler, path, body string, cookie *htt
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://example.com")
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
@@ -548,6 +549,7 @@ func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
 			strings.NewReader(`{"password":"new-password","confirm":"new-password"}`),
 		)
 		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "http://example.com")
 		r.RemoteAddr = ip
 		r.AddCookie(cookie)
 		w := httptest.NewRecorder()
@@ -562,6 +564,7 @@ func TestLauncherAuthSetupCurrentPasswordAndRateLimit(t *testing.T) {
 		strings.NewReader(`{"password":"new-password","confirm":"new-password"}`),
 	)
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://example.com")
 	r.RemoteAddr = ip
 	r.AddCookie(cookie)
 	w := httptest.NewRecorder()

@@ -1,5 +1,11 @@
 # 变更日志
 
+## 未发布
+
+### 修复
+
+- **恢复 Web 控制台 CSRF/同源防护并兼容反向代理**：重新接入 `/api/*` 写请求与 `/pico/ws` 的 CSRF 校验（`Sec-Fetch-Site` 优先，回退 `Origin`/`Referer` 与有效外部主机比对；仅采信来自 `trusted_proxy_cidrs` 的 `X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded`），multipart 上传路由与无请求体写请求豁免 Content-Type 限制；恢复 Pico 通道 `allow_origins` 为空时的默认同源校验，并在 launcher 代理 `/pico/ws` 且 `allow_origins` 为空时移除浏览器 `Origin` 头，避免 Host 改写导致代理 WebSocket 握手失败（显式 `allow_origins` 白名单仍原样转发校验）。
+
 ## v1.3.6
 
 1.3.6 基于 `v1.3.5`（`9ecf5a07`）完成 **1.3.5 Web 后台全量接线补齐**，并交付 **Wave 4.3 两项核心特性**：**多 Agent 可视化编辑页（`/agent/agents`）** 与 **上下文感知群聊自动回复（`group_trigger.auto_reply`）**。完整说明见 [1.3.6 发布说明](docs/releases/v1.3.6.md)。

@@ -33,11 +33,20 @@ func (h *Handler) registerPicoRoutes(mux *http.ServeMux) {
 
 // createWsProxy creates a reverse proxy to the current gateway WebSocket endpoint.
 // The gateway bind host and port are resolved from the latest configuration.
-func (h *Handler) createWsProxy(origProtocol string, upstreamProtocol string) *httputil.ReverseProxy {
+// stripOrigin removes the browser Origin before forwarding when Pico uses its
+// default same-origin check, because SetURL rewrites upstream Host.
+func (h *Handler) createWsProxy(
+	origProtocol string,
+	upstreamProtocol string,
+	stripOrigin bool,
+) *httputil.ReverseProxy {
 	wsProxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			target := h.gatewayProxyURL()
 			r.SetURL(target)
+			if stripOrigin {
+				r.Out.Header.Del("Origin")
+			}
 			r.Out.Header.Del(protocolKey)
 			if upstreamProtocol != "" {
 				r.Out.Header.Set(protocolKey, upstreamProtocol)
@@ -171,8 +180,22 @@ func (h *Handler) handleWebSocketProxy() http.HandlerFunc {
 			origProtocol = prot[0]
 		}
 
-		h.createWsProxy(origProtocol, upstreamProtocol).ServeHTTP(w, r)
+		stripOrigin := false
+		if cfg, err := config.LoadConfig(h.configPath); err == nil {
+			picoCfg, _ := decodePicoSettings(cfg)
+			stripOrigin = picoProxyStripsOrigin(picoCfg)
+		}
+
+		h.createWsProxy(origProtocol, upstreamProtocol, stripOrigin).ServeHTTP(w, r)
 	}
+}
+
+// picoProxyStripsOrigin reports whether the launcher should drop the browser
+// Origin before forwarding /pico/ws. Only the default same-origin mode needs
+// it: launcher rewrites upstream Host to the gateway address. An explicit
+// allow_origins list is preserved so Pico can enforce that allowlist.
+func picoProxyStripsOrigin(picoCfg config.PicoSettings) bool {
+	return len(picoCfg.AllowOrigins) == 0
 }
 
 func (h *Handler) handlePicoMediaProxy() http.HandlerFunc {

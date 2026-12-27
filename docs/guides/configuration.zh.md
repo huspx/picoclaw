@@ -170,6 +170,7 @@ PicoClaw 将数据存储在您配置的工作区中（默认：`~/.picoclaw/work
 - **本地自动登录**：launcher 启动后自动打开本地浏览器时，会使用仅允许 loopback 访问的一次性引导入口自动设置会话 Cookie。
 - **服务端会话**：每次登录生成独立随机令牌，服务端内存只保存其 SHA-256 哈希与 TTL。登出只吊销当前会话；修改密码会吊销全部会话；重启 launcher 后所有旧会话失效。HttpOnly Cookie 本身不构成授权状态。
 - **不再支持的鉴权方式**：不再支持 URL token 登录（`?token=...`）、`PICOCLAW_LAUNCHER_TOKEN` 和 `Authorization: Bearer` dashboard 鉴权。
+- **CSRF / 跨站防护**：`/api/*` 写请求与 `/pico/ws` 升级请求会先校验 `Sec-Fetch-Site`（存在时只允许 `same-origin`），缺失时回退到 `Origin`/`Referer` 与当前有效外部主机比对；`X-Forwarded-Host`/`X-Forwarded-Proto`/`Forwarded` 只有在来自 `trusted_proxy_cidrs` 时才会采信；如使用反向代理或隧道，请配置对应的可信代理 CIDR，其他对端伪造的头会被忽略。带请求体的 JSON 写接口必须使用 `Content-Type: application/json`，multipart 上传路由（`/api/skills/import`、`/api/memory/backups/upload`）和无请求体请求豁免。携带 dashboard 会话 Cookie 但没有任何浏览器元数据的写请求会被拒绝。外部集成应使用带 Pico token 的原生 Pico WebSocket 通道（`/pico/ws`），不要直接调用 dashboard HTTP API。
 - **退出登录**：应使用 **`POST /api/auth/logout`**，且请求头为 **`Content-Type: application/json`**（请求体可为 `{}`），勿使用可被第三方页面触发的 GET 链接登出。
 - **暴力尝试**：`POST /api/auth/login` 按客户端身份限制每分钟尝试次数（超限返回 HTTP 429），使用与访问控制相同的可信代理 `ClientIPResolver` 解析身份，并把限流桶数量限制在 4096 个以内，淘汰过期桶。
 - **会话时长**：登录后的 HttpOnly 会话 Cookie 默认约 **31 天**有效；服务端会话按自己的 TTL 过期，launcher 进程重启后已有会话失效。

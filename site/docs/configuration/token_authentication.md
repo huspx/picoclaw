@@ -68,7 +68,7 @@ scope in this build.
 | --- | --- | --- | --- |
 | `token` | string | — | Shared token; required |
 | `allow_token_query` | bool | `false` | Allow `?token=` authentication |
-| `allow_origins` | array | `[]` | Browser origins allowed to connect |
+| `allow_origins` | array | `[]` | Browser origins allowed to connect; when empty, browsers must match the gateway host |
 | `ping_interval` | int | `30` | Ping interval in seconds |
 | `read_timeout` | int | `60` | Read timeout in seconds |
 | `write_timeout` | int | `10` | Write timeout in seconds |
@@ -126,6 +126,14 @@ one-time bootstrap token so an unclaimed dashboard cannot be taken over remotely
   changing the password revokes every existing dashboard session.
 - Login attempts are rate-limited per resolved client IP using the same trusted-proxy
   rules as access control; untrusted forwarded headers are ignored.
+- Mutating `/api/*` requests and `/pico/ws` upgrades enforce CSRF checks:
+  `Sec-Fetch-Site` must be `same-origin` when present; otherwise `Origin`/`Referer`
+  must match the effective external host (`X-Forwarded-Host`/`X-Forwarded-Proto`/
+  `Forwarded` are trusted only from `trusted_proxy_cidrs`). Mutating JSON
+  API calls require `Content-Type: application/json`; multipart uploads
+  (`/api/skills/import`, `/api/memory/backups/upload`) and bodyless requests are
+  exempt. A dashboard session cookie without browser metadata is rejected. External
+  integrations should use the native Pico WebSocket channel with a Pico token.
 - `PICOCLAW_LAUNCHER_TOKEN` and `?token=` dashboard login are no longer supported. A
   stored `launcher_token` is migration-only and is not an accepted credential.
 

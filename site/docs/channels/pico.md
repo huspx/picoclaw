@@ -37,7 +37,7 @@ custom clients connect to it directly.
 | --- | --- | --- | --- |
 | `token` | string | `""` | Shared token required by clients |
 | `allow_token_query` | bool | `false` | Allow the token as a `?token=` query parameter |
-| `allow_origins` | array | `[]` | Browser origins allowed to connect |
+| `allow_origins` | array | `[]` | Browser origins allowed to connect; when empty, browsers must match the gateway host (same-origin), while native clients without an `Origin` header remain allowed |
 | `ping_interval` | int | `30` | WebSocket ping interval in seconds |
 | `read_timeout` | int | `60` | Read timeout in seconds |
 | `write_timeout` | int | `10` | Write timeout in seconds |
@@ -46,3 +46,9 @@ custom clients connect to it directly.
 
 The token is a shared secret, not an owner identity. For dashboard access, use the
 launcher password login instead of the Pico channel token.
+
+When `allow_origins` is empty and the launcher proxies `/pico/ws`, the launcher
+authenticates the browser and validates CSRF/origin first, then strips the browser
+`Origin` header on the upstream hop because it rewrites the upstream `Host`. An
+explicit `allow_origins` list is forwarded unchanged so Pico enforces it. Direct
+browser connections to the gateway still enforce the same-origin check above.
