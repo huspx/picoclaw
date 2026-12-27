@@ -79,7 +79,15 @@ func (s *Store) Inspect(ctx context.Context, id string) (*InspectResult, error) 
 		}
 		out.Clusters = append(out.Clusters, c)
 	}
-	return out, clusterRows.Err()
+	if err := clusterRows.Err(); err != nil {
+		return nil, err
+	}
+	usedIn, err := s.DependentChildrenForEntry(ctx, id, "")
+	if err != nil {
+		return nil, err
+	}
+	out.UsedIn = usedIn
+	return out, nil
 }
 
 // Confirm marks a memory as user-confirmed: it gains a confirmed source,

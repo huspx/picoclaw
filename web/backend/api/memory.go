@@ -28,6 +28,7 @@ func (h *Handler) registerMemoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/memory/domains", h.handleMemoryCreateDomain)
 	mux.HandleFunc("GET /api/memory/ledger/health", h.handleMemoryLedgerHealth)
 	mux.HandleFunc("POST /api/memory/ledger/replay", h.handleMemoryLedgerReplay)
+	mux.HandleFunc("POST /api/memory/ledger/rotate-key", h.handleMemoryLedgerRotateKey)
 	mux.HandleFunc("GET /api/memory/clusters", h.handleMemoryClusters)
 	mux.HandleFunc("POST /api/memory/clusters", h.handleMemoryCreateCluster)
 	mux.HandleFunc("POST /api/memory/clusters/suggest", h.handleMemorySuggestClusters)

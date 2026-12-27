@@ -341,6 +341,7 @@ type InspectResult struct {
 	Relations  []Relation     `json:"relations"`
 	Operations []OperationLog `json:"operations"`
 	Clusters   []string       `json:"clusters"`
+	UsedIn     []string       `json:"used_in,omitempty"`
 }
 
 // ForgetPreview reports what a hard delete would remove.

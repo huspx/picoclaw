@@ -96,6 +96,45 @@ func (h *Handler) handleMemoryLedgerReplay(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusAccepted, result)
 }
 
+func (h *Handler) handleMemoryLedgerRotateKey(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeBody[struct {
+		Confirm bool `json:"confirm"`
+	}](w, r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "rotating ledger key requires confirm=true")
+		return
+	}
+	store, _, err := h.memoryStore()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ledger := store.ForgetLedgerRef()
+	if ledger == nil {
+		writeError(w, http.StatusConflict, "forget ledger unavailable")
+		return
+	}
+	oldKeyID, newKeyID, err := ledger.RotateKey(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ledger_uuid": ledger.UUID(),
+		"old_key_id":  oldKeyID,
+		"new_key_id":  newKeyID,
+		"key_ids":     ledger.KeyIDs(),
+	})
+}
+
 func (h *Handler) handleMemoryJobs(w http.ResponseWriter, r *http.Request) {
 	store, _, err := h.memoryStore()
 	if err != nil {

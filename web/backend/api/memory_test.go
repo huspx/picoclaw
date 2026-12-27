@@ -790,3 +790,131 @@ func TestHandleMemoryBackups_CorruptLastRestoreReturns500(t *testing.T) {
 		t.Fatalf("status = %d, want 500, body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHandleMemoryInspectIncludesUsedIn(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/memory/entries", map[string]any{
+		"text":     "user prefers warm tea",
+		"realm":    memstore.RealmReal,
+		"layer":    memstore.LayerProfile,
+		"audience": "private",
+		"scope":    "user",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add entry status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var added memstore.AddResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &added); err != nil {
+		t.Fatalf("decode add result: %v", err)
+	}
+
+	store, _, err := h.memoryStore()
+	if err != nil {
+		t.Fatalf("memoryStore: %v", err)
+	}
+	manifest := memstore.MemoryUseManifest{
+		UsedEntries: []memstore.ManifestEntryRef{
+			{
+				EntryID:     added.Entry.ID,
+				RowRevision: added.Entry.RowRevision,
+				DomainID:    added.Entry.DomainID,
+				Audience:    "private",
+				Layer:       memstore.LayerProfile,
+				Realm:       memstore.RealmReal,
+			},
+		},
+	}
+	if err := store.RecordUseManifest(t.Context(), memstore.ChildKindTurn, "msg_1", manifest); err != nil {
+		t.Fatalf("RecordUseManifest: %v", err)
+	}
+
+	rec = doJSON(t, mux, http.MethodGet, "/api/memory/entries/"+added.Entry.ID+"/inspect", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("inspect status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var inspected memstore.InspectResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &inspected); err != nil {
+		t.Fatalf("decode inspect: %v", err)
+	}
+	if len(inspected.UsedIn) != 1 || inspected.UsedIn[0] != "msg_1" {
+		t.Fatalf("used_in = %v, want [msg_1]", inspected.UsedIn)
+	}
+}
+
+func TestHandleMemoryLedgerHealthAndRotateKey(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	store, _, err := h.memoryStore()
+	if err != nil {
+		t.Fatalf("memoryStore: %v", err)
+	}
+	ledger := store.ForgetLedgerRef()
+	if ledger == nil {
+		t.Fatal("expected forget ledger to be available")
+	}
+	if _, err := ledger.RecordOriginRetraction(
+		t.Context(),
+		"oe_test_1",
+		memstore.DomainLegacyUnassigned,
+		"digest_1",
+		ledger.KeyID(),
+	); err != nil {
+		t.Fatalf("RecordOriginRetraction: %v", err)
+	}
+
+	rec := doJSON(t, mux, http.MethodGet, "/api/memory/ledger/health", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ledger health status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var health struct {
+		Available                bool                        `json:"available"`
+		KeyID                    string                      `json:"key_id"`
+		KeyIDs                   []string                    `json:"key_ids"`
+		OriginRetractionsTotal   int                         `json:"origin_retractions_total"`
+		OriginRetractionsPending int                         `json:"origin_retractions_pending"`
+		OriginRetractions        []memstore.OriginRetraction `json:"origin_retractions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
+		t.Fatalf("decode ledger health: %v", err)
+	}
+	if !health.Available || len(health.KeyIDs) == 0 {
+		t.Fatalf("unexpected health: %+v", health)
+	}
+	if health.OriginRetractionsTotal != 1 || health.OriginRetractionsPending != 1 ||
+		len(health.OriginRetractions) != 1 || health.OriginRetractions[0].EventID != "oe_test_1" {
+		t.Fatalf("unexpected origin retractions: %+v", health)
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/ledger/rotate-key", map[string]any{
+		"confirm": false,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("rotate without confirm status = %d, want 400, body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, mux, http.MethodPost, "/api/memory/ledger/rotate-key", map[string]any{
+		"confirm": true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rotate with confirm status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var rotated struct {
+		OldKeyID string   `json:"old_key_id"`
+		NewKeyID string   `json:"new_key_id"`
+		KeyIDs   []string `json:"key_ids"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rotated); err != nil {
+		t.Fatalf("decode rotate response: %v", err)
+	}
+	if rotated.OldKeyID == "" || rotated.NewKeyID == "" || rotated.OldKeyID == rotated.NewKeyID {
+		t.Fatalf("unexpected rotated keys: %+v", rotated)
+	}
+	if len(rotated.KeyIDs) < 2 {
+		t.Fatalf("expected rotated key_ids to keep old and new keys, got %v", rotated.KeyIDs)
+	}
+}

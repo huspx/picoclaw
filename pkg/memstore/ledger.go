@@ -1164,6 +1164,30 @@ func (s *Store) LedgerHealth(ctx context.Context) (map[string]any, error) {
 		return out, nil
 	}
 	out["pending"] = len(pending)
+	retractions, err := s.ledger.ListOriginRetractions(ctx, "")
+	if err != nil {
+		out["available"] = false
+		out["reason"] = err.Error()
+		return out, nil
+	}
+	pendingRetractions := 0
+	for _, r := range retractions {
+		if r.Status == "pending" {
+			pendingRetractions++
+		}
+	}
+	const maxRecentRetractions = 50
+	limit := len(retractions)
+	if limit > maxRecentRetractions {
+		limit = maxRecentRetractions
+	}
+	recent := make([]OriginRetraction, 0, limit)
+	for i := len(retractions) - 1; i >= 0 && len(recent) < limit; i-- {
+		recent = append(recent, retractions[i])
+	}
+	out["origin_retractions_total"] = len(retractions)
+	out["origin_retractions_pending"] = pendingRetractions
+	out["origin_retractions"] = recent
 	return out, nil
 }
 

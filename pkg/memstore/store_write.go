@@ -762,6 +762,40 @@ func (s *Store) Update(ctx context.Context, id string, in AddInput) (*Entry, err
 		sets = append(sets, "expires_at=?")
 		args = append(args, *in.ExpiresAt)
 	}
+	if in.EventAt != nil || in.EventStart != nil || in.EventEnd != nil ||
+		in.EventTimePrecision != "" || in.EventTimezone != "" {
+		temporalIn := in
+		if temporalIn.EventTimePrecision == "" {
+			if old.EventTimePrecision != "" {
+				temporalIn.EventTimePrecision = old.EventTimePrecision
+			} else {
+				temporalIn.EventTimePrecision = PrecisionUnknown
+			}
+		}
+		if err := validateTemporalInput(&temporalIn); err != nil {
+			return nil, err
+		}
+		if in.EventAt != nil {
+			sets = append(sets, "event_at=?")
+			args = append(args, *in.EventAt)
+		}
+		if in.EventStart != nil {
+			sets = append(sets, "event_start=?")
+			args = append(args, *in.EventStart)
+		}
+		if in.EventEnd != nil {
+			sets = append(sets, "event_end=?")
+			args = append(args, *in.EventEnd)
+		}
+		if in.EventTimePrecision != "" {
+			sets = append(sets, "event_time_precision=?")
+			args = append(args, in.EventTimePrecision)
+		}
+		if in.EventTimezone != "" {
+			sets = append(sets, "event_timezone=?")
+			args = append(args, strings.TrimSpace(in.EventTimezone))
+		}
+	}
 	if in.ForceStatus != "" {
 		sets = append(sets, "status=?")
 		args = append(args, in.ForceStatus)
