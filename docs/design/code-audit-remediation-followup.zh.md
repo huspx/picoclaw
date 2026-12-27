@@ -1,6 +1,6 @@
 # PicoClaw 代码审计整改后续计划
 
-> 文档状态：后续计划（1.2.7 整改完成后整理；1.3.0 Wave 1.3 收口 C-2、C-4、G-4、G-5、G-10；1.3.5 Phase 5B 收口 X-7；v1.3.5 源码复核确认下述 12 项未处理条目仍有效）
+> 文档状态：后续计划（1.2.7 整改完成后整理；1.3.0 Wave 1.3 收口 C-2、C-4、G-4、G-5、G-10；1.3.5 Phase 5B 收口 X-7；v1.3.5 源码复核确认下述 11 项未处理条目仍有效；I-11 经 owner 决策取消，不实施技能包签名校验）
 > 审计基线：`picoclaw-code-audit-report.md`（2026-12-24，HEAD `3c9556ef`）
 > 代码基线：`v1.3.5`（含 `v1.2.7` 整改、`v1.3.0` Wave 1.3 提交 `8e5183ff` 与 `v1.3.5` Phase 5B 提交 `23c64fc7`），主库 Schema v4、配置 Schema v3 不变
 > 适用对象：开发、评审与发布人员
@@ -15,6 +15,8 @@
 - M-3：PR/Release 工作流移除 `pnpm audit` 的 `continue-on-error`，并补齐权限与显式 secrets（`4eec4bc8`）。
 
 M-4/M-5 经复核为非问题；M-6/M-7 为已知权衡且失败会返回错误。Minor 中影响安全、数据一致性、可观测性或前端正确性的条目已修复；本文记录**尚未修复**的条目及原因，作为后续独立任务的输入，不代表已实现。
+
+I-11（技能包下载无来源签名校验）经 owner 决策**取消实施**：现有 HTTPS、GitHub 受信任主机检查、`skills`/工具开关、ClawHub 恶意标记（仅元数据）与归档解压资源限制已足够，不新增技能包签名格式、信任根或校验流程。
 
 ## 1. 已修复条目对照
 
@@ -77,13 +79,13 @@ G-8 经代码核实为不实条目：微信 context token 与 state 已通过 `f
 | 条目 | 位置 | 当前状态与原因 | 后续方向 |
 |------|------|----------------|----------|
 | I-5 | `.github/workflows/create_dmg.yml` | macOS DMG 使用 ad-hoc 签名，无 Developer ID / 公证 | 需要 Apple 开发者证书与 CI 密钥，属于发布基础设施独立工作 |
-| I-11 | `pkg/skills/installer.go` | 技能包下载无来源签名校验 | 需要定义技能包签名格式与信任根，涉及供应链设计 |
 | X-1 | `pkg/channels/deltachat/rpc.go` | `exec.Command` 未绑定 context，已有 Kill() 兜底 | 改用 `exec.CommandContext` 需核对调用生命周期 |
 | X-2 | `pkg/agent/hook_process.go` | `exec.Command` 未绑定 context，已有 Close 超时 Kill 兜底 | 同上，注意不能提前杀死正常长任务 |
 
 ## 3. 约束与验证说明
 
 - 本轮不改变主库 Schema v4、配置 Schema v3，不新增迁移链，不恢复 SILK 出站。
+- I-11 已取消，不再作为待办跟踪；后续如需恢复，须重新提出完整设计与授权。
 - 未处理条目均不在本次审计 Major 范围内；涉及公共 API 签名、认证/鉴权、核心调度或供应链的修改需单独授权与回滚方案。
 - 已修复条目均通过对应包测试；前端虚拟化通过 `pnpm run test`、`pnpm run lint`、`pnpm run format`、`pnpm run build`；I-12 通过 `pkg/health` 与 `web/backend/api` 测试及 `golangci-lint --new-from-rev=v1.2.6`。
 - 后续处理未处理条目时，应补充对应单测/回归测试，并按 AGENTS §2.3 执行受影响包验证与文档同步。
