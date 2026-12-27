@@ -1261,6 +1261,23 @@ picoclaw cron add --name "Ping" --message "heartbeat" --every 300 \
 
 Command cron jobs can execute shell commands. By default, remote channels cannot schedule command jobs. To allow specific remote channels, set `command_allowed_remotes` to entries such as `"telegram"` or `"telegram:1234567890"`; use `"*"` only if every non-empty channel should be allowed. The `"*"` wildcard is potentially dangerous because any remote channel that can talk to PicoClaw can schedule shell commands. This does not bypass `allow_command`, `command_confirm`, or exec safety checks.
 
+### Context-Aware Group Auto-Reply
+
+Channels can opt in to evaluating non-mentioned group messages with `channels.<name>.group_trigger.auto_reply` (disabled by default):
+
+| Field | Default | Description |
+| ----- | ------- | ----------- |
+| `enabled` | `false` | Enable context-aware auto-reply evaluation |
+| `confidence_threshold` | `0.78` | Minimum judge confidence (`0.5`–`1.0`) required to reply |
+| `cooldown_seconds` | `180` | Per-group cooldown seconds (minimum `10` when enabled; doubles after 2 consecutive auto-replies) |
+| `max_replies_per_hour` | `4` | Per-group rolling hourly cap (`1`–`60`) |
+| `min_messages_between_replies` | `5` | Minimum messages between auto-replies (`0`–`200`) |
+| `min_message_chars` | `8` | Ignore shorter unmentioned messages (`0`–`500`) |
+| `context_messages` | `12` | Recent group history messages passed to the judge (`1`–`30`) |
+| `judge_model` | _(fallback)_ | Optional `model_list` model name; falls back to `light_model` then primary model |
+| `respect_quiet_hours` | `true` | Suppress auto-replies during `heartbeat.quiet_hours` |
+| `allowed_groups` / `denied_groups` | `[]` | Optional group ID allow/deny filters (deny wins) |
+
 ### Advanced Topics
 
 | Topic | Description |

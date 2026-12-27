@@ -1023,6 +1023,23 @@ picoclaw cron add --name "Ping" --message "heartbeat" --every 300 \
 
 `--channel` 和 `--to` 必填；加 `--deliver` 时到点直接发送消息，不经过 Agent 推理。完整行为见[定时任务](../reference/cron.md)。
 
+### 上下文感知群聊自动回复
+
+可在渠道配置 `channels.<name>.group_trigger.auto_reply` 中按需启用对非 @ 群消息的上下文评估与自动回复（默认关闭）：
+
+| 字段 | 默认值 | 说明 |
+| ---- | ------ | ---- |
+| `enabled` | `false` | 是否启用上下文感知群聊自动回复 |
+| `confidence_threshold` | `0.78` | 触发回复所需的最低置信度阈值（`0.5`–`1.0`） |
+| `cooldown_seconds` | `180` | 单群冷却秒数（启用时 ≥ `10`；连续 2 次自动回复后自动翻倍退避） |
+| `max_replies_per_hour` | `4` | 单群每小时滑动窗口回复上限（`1`–`60`） |
+| `min_messages_between_replies` | `5` | 两次自动回复之间的最小消息间隔（`0`–`200`） |
+| `min_message_chars` | `8` | 忽略短于该字符数的非 @ 消息（`0`–`500`） |
+| `context_messages` | `12` | 传入轻量裁决模型的最近群消息条数（`1`–`30`） |
+| `judge_model` | _（回退）_ | 可选 `model_list` 模型名；未配置时回退至轻量模型再回退主模型 |
+| `respect_quiet_hours` | `true` | 是否在 `heartbeat.quiet_hours` 勿扰时段内静音 |
+| `allowed_groups` / `denied_groups` | `[]` | 可选群 ID 白名单/黑名单（黑名单优先） |
+
 ### 进阶主题
 
 | 主题 | 说明 |

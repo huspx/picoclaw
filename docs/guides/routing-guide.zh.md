@@ -332,6 +332,10 @@ agents.defaults.routing
 去调整 `session.dimensions` 或某条 route 上的 `session_dimensions`。
 路由只决定“谁来处理”，session 才决定“记忆怎么共享”。
 
+## Dashboard 可视化编辑
+
+可在后台 **`/agent/agents`** 页面（对应 `/api/agents` 接口）可视化管理多 Agent 列表（`agents.list`）与分发规则（`agents.dispatch.rules`）。保存时会沿用配置写锁并执行规范化 ID、唯一默认项、渠道引用保护及规则完整性校验，同时自动参与 Gateway 重启提示签名计算。
+
 ## 相关文档
 
 - [Session 使用指南](session-guide.zh.md)

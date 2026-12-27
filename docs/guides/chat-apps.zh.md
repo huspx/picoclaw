@@ -722,3 +722,15 @@ mosquitto_sub -t "/picoclaw/assistant/device1/response"
 完整配置选项请参考 [MQTT 渠道文档](../channels/mqtt/README.zh.md)。
 
 </details>
+
+## 上下文感知群聊自动回复
+
+支持通过 `group_trigger.auto_reply`（默认关闭）对非 @ 群消息进行轻量模型 JSON 置信度裁决，并内置三层防刷屏门控：单群冷却（连续自动回复后退避翻倍）、每小时滑动配额与最小消息间隔，同时遵循 `heartbeat.quiet_hours` 勿扰时段。候选消息在通过裁决前为零副作用旁路投递（不触发输入中提示、占位消息、表情回应或附件下载）。
+
+各平台接收非 @ 群消息的前提：
+
+- **Telegram**：在 `@BotFather` 中关闭 Group Privacy Mode（或将机器人设为群管理员）。
+- **Discord**：在 Developer Portal 开启 **Message Content Intent**。
+- **飞书**：订阅群消息事件（`im.message.receive_v1`）并开通群消息读取权限。
+- **QQ 官方机器人**：官方群事件默认通常仅推送 @ 消息，除非平台侧开通全量群消息事件。
+- **Slack / 钉钉 / WhatsApp Native**：需确保对应应用或事件订阅向机器人投递普通群/频道消息。

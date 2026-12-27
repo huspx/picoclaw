@@ -332,6 +332,10 @@ That can still happen when the turn includes:
 Adjust `session.dimensions` globally or `session_dimensions` on the specific route.
 Routing chooses the agent, but sessions decide context sharing.
 
+## Dashboard Visual Editor
+
+You can manage multi-agent definitions (`agents.list`) and dispatch rules (`agents.dispatch.rules`) visually in the Dashboard under **`/agent/agents`** (backed by `/api/agents`). Saving validates normalized IDs, unique defaults, channel references, and rule completeness under the config write lock, and refreshes the Gateway restart-required signature automatically.
+
 ## Related Guides
 
 - [Session Guide](session-guide.md)

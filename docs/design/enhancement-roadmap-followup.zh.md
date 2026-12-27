@@ -271,8 +271,8 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
 | **CalDAV 日历 / S3 或 WebDAV 异地备份** | 需外部服务凭据与同步策略配置 | 凭据只写 `.security.yml`，备份沿用校验约束 |
-| **上下文感知群聊自动回复** | 需新增 5–7 个限频与阈值字段 | 防止群聊刷屏与平台风控 |
-| **多 Agent 可视化编辑页** | 0 新依赖，完善 `agents.list` Dashboard UI | 保存沿用配置写锁与校验 |
+| **上下文感知群聊自动回复** | 本地已完成，待推送 CI（`e04f721f`、`7378caa1`） | 新增可选 `group_trigger.auto_reply`（`confidence_threshold` 0.78、`cooldown_seconds` 180、`max_replies_per_hour` 4、`min_messages_between_replies` 5、`min_message_chars` 8、`context_messages` 12、`judge_model`、`respect_quiet_hours` true、`allowed_groups`/`denied_groups`），三层限频退避 + 勿扰静音 + 轻量模型 JSON 置信度裁决；Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 旁路零副作用投递，共享 `GroupTriggerConfigField` 前端表单已覆盖 7 个主流渠道 |
+| **多 Agent 可视化编辑页** | 本地已完成，待推送 CI（`960aef9c`、`0c382f9a`） | 0 新依赖，补齐 `agents.list` / `agents.dispatch.rules` 校验、`/api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 可视化编辑页，保存沿用配置写锁与校验 |
 | **Matrix E2EE 验证 UX** | 补设备验证、密钥备份/SSSS 与交叉签名交互 | 保留现有加密收发基线 |
 
 ---

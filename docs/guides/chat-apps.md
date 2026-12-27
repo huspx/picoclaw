@@ -699,3 +699,15 @@ mosquitto_sub -t "/picoclaw/assistant/device1/response"
 For full configuration options see [MQTT Channel Docs](../channels/mqtt/README.md).
 
 </details>
+
+## Context-Aware Group Auto-Reply
+
+Non-mentioned group messages can be evaluated by a lightweight JSON confidence gate (`group_trigger.auto_reply`, disabled by default) with three-layer anti-spam protection: per-group cooldown (with backoff after consecutive auto-replies), hourly quota, and minimum message spacing, plus `heartbeat.quiet_hours` suppression. Candidate publishing is side-effect free (no typing indicator, reaction, placeholder, or media download before the gate approves).
+
+Platform requirements for receiving non-mentioned group messages:
+
+- **Telegram**: disable Group Privacy Mode in `@BotFather` (or make the bot a group admin).
+- **Discord**: enable the **Message Content Intent** in the Developer Portal.
+- **Feishu**: subscribe to group message events (`im.message.receive_v1`) and grant group message permissions.
+- **QQ Official Bot**: group events are typically `@`-only by default unless full group message events are granted by the platform.
+- **Slack / DingTalk / WhatsApp Native**: configure the app/event subscription to deliver group/channel messages to the bot.
