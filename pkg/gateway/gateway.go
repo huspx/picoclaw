@@ -393,7 +393,6 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 		select {
 		case <-sigChan:
 			logger.Info("Shutting down...")
-			cancel()
 			stopMemoryAutoBackup()
 			shutdownGateway(runningServices, agentLoop, provider, msgBus, true)
 			return nil
