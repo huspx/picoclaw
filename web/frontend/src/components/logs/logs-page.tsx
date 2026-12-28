@@ -16,6 +16,7 @@ export function LogsPage() {
     clearLogs,
     clearing,
     logs,
+    pollError,
     streamConnected,
     streamEnabled,
     streamFallback,
@@ -62,6 +63,14 @@ export function LogsPage() {
       />
 
       <div className="flex flex-1 flex-col gap-4 overflow-hidden p-4 sm:p-8">
+        {pollError && !streamConnected && (
+          <div
+            role="status"
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300"
+          >
+            {t("pages.logs.poll_error", { error: pollError })}
+          </div>
+        )}
         <TokenUsageCard />
         <GatewayEventsCard />
         <LogsPanel

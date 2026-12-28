@@ -1,8 +1,14 @@
 import { useAtomValue } from "jotai"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { clearGatewayLogs, getGatewayLogs } from "@/api/gateway"
 import { createGatewayLogStreamUrl } from "@/api/observability"
+import {
+  INITIAL_POLL_ERROR_STATE,
+  POLL_ERROR_THROTTLE_MS,
+  formatPollError,
+  transitionPollError,
+} from "@/lib/logs-poll-error-utils"
 import { gatewayAtom } from "@/store/gateway"
 
 const MAX_LOG_LINES = 2000
@@ -32,12 +38,28 @@ export function useGatewayLogs() {
   const [streamEnabled, setStreamEnabled] = useState(false)
   const [streamConnected, setStreamConnected] = useState(false)
   const [streamFallback, setStreamFallback] = useState(false)
+  const [pollError, setPollError] = useState<string | null>(null)
+  const pollErrorRef = useRef(INITIAL_POLL_ERROR_STATE)
   const logOffsetRef = useRef(0)
   const logRunIdRef = useRef(-1)
   const syncTokenRef = useRef(0)
   const nextLineIdRef = useRef(1)
 
   const gateway = useAtomValue(gatewayAtom)
+
+  const updatePollError = useCallback((nextError: string | null) => {
+    const next = transitionPollError(
+      pollErrorRef.current,
+      nextError,
+      Date.now(),
+      POLL_ERROR_THROTTLE_MS,
+    )
+    if (next === pollErrorRef.current) {
+      return
+    }
+    pollErrorRef.current = next
+    setPollError(next.message)
+  }, [])
 
   const clearLogs = async () => {
     setClearing(true)
@@ -78,6 +100,7 @@ export function useGatewayLogs() {
       }
       setStreamConnected(true)
       setStreamFallback(false)
+      updatePollError(null)
       setLogs([])
     }
 
@@ -113,7 +136,7 @@ export function useGatewayLogs() {
       setStreamConnected(false)
       source.close()
     }
-  }, [gateway.status, streamEnabled])
+  }, [gateway.status, streamEnabled, updatePollError])
 
   useEffect(() => {
     if (
@@ -166,6 +189,8 @@ export function useGatewayLogs() {
           return
         }
 
+        updatePollError(null)
+
         if (data.log_run_id !== undefined && data.log_run_id !== requestRunId) {
           logRunIdRef.current = data.log_run_id
           logOffsetRef.current = 0
@@ -187,8 +212,10 @@ export function useGatewayLogs() {
           logOffsetRef.current =
             data.log_total || logOffsetRef.current + nextLogs.length
         }
-      } catch {
-        // Ignore simple fetch errors during polling.
+      } catch (error) {
+        if (mounted) {
+          updatePollError(formatPollError(error))
+        }
       } finally {
         inFlight = false
         scheduleNextPoll()
@@ -211,12 +238,13 @@ export function useGatewayLogs() {
       clearScheduledPoll()
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
-  }, [gateway.status, streamEnabled, streamFallback])
+  }, [gateway.status, streamEnabled, streamFallback, updatePollError])
 
   return {
     clearLogs,
     clearing,
     logs,
+    pollError,
     streamConnected,
     streamEnabled,
     streamFallback,
