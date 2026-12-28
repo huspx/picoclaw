@@ -18,6 +18,10 @@ the parity target, not a runtime dependency.
 - **Pico default same-origin with proxy compatibility**: `allow_origins: []` enforces default same-origin; the launcher strips upstream `Origin` only in that mode, while explicit allowlists are forwarded unchanged.
 - Config schema and memory schema unchanged; no migration and no new dependencies.
 
+## Shipped after 1.3.7
+
+- **OpenAI-compatible image provider and single-reference editing**: `generate_image` adds an `openai` provider profile (`POST {base_url}/images/generations` for text-to-image and `POST {base_url}/images/edits` multipart for single-reference editing, configurable via `submit_path`/`edit_path`, model name left empty by default, `size` accepts `auto` or `WIDTHxHEIGHT`) and an optional `image` argument (`media://`, workspace path or public URL) that switches to image-to-image editing when the provider supports it. Dashboard media settings, provider-aware size validation, edit-intent guidance and five-language UI are wired; CI passed in PR `52126209844` and build `52126180468`.
+
 ## Shipped in 1.3.6
 
 - **1.3.5 Web dashboard wiring completed**: Timeline tab, topic cluster suggestions/approvals, Capsule preview, multi-domain relationship switching, entry temporal editing with `used_in`, ledger key rotation/retraction UI, filtered NDJSON export, `proactive_anniversary_advance_days`, SSE Gateway events card, MCP refresh button, and 5 core config forms.
@@ -341,12 +345,12 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.3.5 retains these capabilities; the items below are the remaining follow-ups.
+1.3.7 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.5.
+  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.7.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web (other IM channels use text fallback).
@@ -357,17 +361,14 @@ Deferred:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.3.5:
+production capabilities in 1.3.7:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
-- **Contextual group auto-reply**: group replies still use `mention_only`, `prefixes`,
-  or the permissive "reply to every full group message" default. A recent-context
-  buffer with a rule/model reply gate, per-group rate limits, quiet hours and
-  text-only defaults is not implemented.
-- `sensitivity_capture` defaults to `explicit_only`. (In 1.3.5, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are all implemented.)
+- Contextual group auto-reply (`group_trigger.auto_reply` with context buffer, rule/model gate, per-group rate limits, quiet hours and text-only defaults) shipped in 1.3.6 and its reliability fixes in 1.3.7; it is opt-in and off by default.
+- `sensitivity_capture` defaults to `explicit_only`. (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are implemented as of 1.3.7.)
 
 ## Explicit boundaries
 

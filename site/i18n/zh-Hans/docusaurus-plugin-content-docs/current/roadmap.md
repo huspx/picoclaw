@@ -14,6 +14,10 @@ title: 路线图与边界
 - **兼容代理的 Pico 默认同源**：`allow_origins: []` 恢复默认同源校验；Launcher 代理仅在该模式下移除上游 `Origin`，显式白名单原样转发。
 - 配置 Schema 与记忆 Schema 不变；无需迁移，无新增依赖。
 
+## 1.3.7 之后已交付
+
+- **OpenAI 兼容图片 Provider 与单参考图编辑**：`generate_image` 新增 `openai` 图片配置（文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart，可通过 `submit_path`/`edit_path` 配置，模型名默认留空，`size` 支持 `auto` 或 `宽x高`），并新增可选 `image` 参数（`media://`、workspace 路径或公网 URL），在 Provider 支持时切换为图生图编辑。后台媒体设置、按 Provider 校验 `size`、编辑意图提示与五语言 UI 均已接线；CI 通过见 PR `52126209844` 与 build `52126180468`。
+
 ## 1.3.6 已交付
 
 - **1.3.5 Web 后台全量接线补齐**：时间线 Tab、主题聚类建议/审批、Capsule 预览、多域关系切换、事件时间编辑与 `used_in` 依赖、账本密钥轮换与撤回明细、筛选导出与 `proactive_anniversary_advance_days`、SSE 运行事件面板、MCP 手动刷新按钮及 5 组核心配置表单。
@@ -225,12 +229,12 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.3.5 保留上述能力；以下为剩余后续项。
+1.3.7 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
-  text、notice 与媒体事件并延续至 1.3.5。
+  text、notice 与媒体事件并延续至 1.3.7。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
 - Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）。
@@ -238,12 +242,12 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.3.5 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.3.7 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-- **群聊上下文自动回复**：群内仍只有 `mention_only`、`prefixes` 或“回复所有完整群消息”的默认行为；最近上下文缓冲、规则/模型判定、每群限频、免打扰时段与默认纯文本尚未实现。
-- `sensitivity_capture` 默认 `explicit_only`。（在 1.3.5 中，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
+- 群聊上下文自动回复（`group_trigger.auto_reply`：最近上下文缓冲、规则/模型判定、每群限频、免打扰时段与默认纯文本）已于 1.3.6 交付，并在 1.3.7 完成可靠性修复；该能力为 opt-in、默认关闭。
+- `sensitivity_capture` 默认 `explicit_only`。（截至 1.3.7，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
 
 ## 明确边界
 

@@ -1,14 +1,14 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；`v1.3.7` 修复群聊自动回复刷屏/假排队回执并恢复 Web 控制台 CSRF 与 Pico 同源防护；Wave 4.3 其余长期扩展池仍按需单独立项
-> 代码基线：`v1.3.7`（`cca9932c` → `02801ec4`），主库 Schema v4、配置 Schema v3 不变
+> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；`v1.3.7` 修复群聊自动回复刷屏/假排队回执并恢复 Web 控制台 CSRF 与 Pico 同源防护；`v1.3.7` 之后 `main`（`41642e3a`）完成 Wave 4.3 的「OpenAI 兼容生图 / 单参考图图生图编辑」并经 CI 通过（PR `52126209844` 6/6、`build` `52126180468`）；Wave 4.3 其余长期扩展池仍按需单独立项
+> 代码基线：`v1.3.7`（`cca9932c` → `02801ec4`）及后续 `main`（`41642e3a`、`bf3a1fb0`、`2d264168`），主库 Schema v4、配置 Schema v3 不变
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论、全局硬约束与已拍板架构决策
 
-Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → Phase 6 已全部于 `v1.3.5`（`957b6645`）交付并通过 CI 验收。仅第 4 节的 Wave 4.3 长期扩展池仍为待立项范围，不代表已实现。**
+Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → Phase 6 已全部于 `v1.3.5`（`957b6645`）交付并通过 CI 验收。第 4 节 Wave 4.3 中「上下文感知群聊自动回复」「多 Agent 可视化编辑页」已随 `v1.3.6` 交付，「OpenAI 兼容生图 / 单参考图图生图编辑」已随 `v1.3.7` 后 `main`（`41642e3a`）交付；其余长期扩展池项仍为待立项范围，不代表已实现。**
 
 ### 0.1 全局硬约束（所有阶段共同遵守）
 
@@ -267,7 +267,7 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 |---|---|---|
 | **本地文档独立 RAG 知识库** | 复用 sqlite + 现有分块/Embedding 管线，独立库不改主库 v4 | 与伴侣长期记忆物理隔离 |
 | **RSS 订阅摘要** | 标准库 `encoding/xml` 零新依赖，需增加订阅源配置 | 抓取须沿用既有 SSRF 防护 |
-| **OpenAI 兼容生图 / 图生图编辑** | **已实施（待 CI 验收）**：新增 `openai` 图片 Provider（`/images/generations` + `/images/edits`）、`edit_path` 配置与 `generate_image` 的 `image` 单参考图编辑参数 | 凭据只写 `.security.yml`；默认模型名留空，仅支持单参考图 |
+| **OpenAI 兼容生图 / 图生图编辑** | **已实施（`41642e3a`，CI 通过：PR `52126209844` 6/6、`build` `52126180468`）**：新增 `openai` 图片 Provider（`/images/generations` 与 `/images/edits`），`edit_path` 配置、`generate_image` 的 `image` 单参考图编辑、编辑意图与后台/前端表单接线 | 凭据只写 `.security.yml`；默认模型名留空，仅支持单参考图；多图编辑、mask 等高级参数未纳入 |
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
 | **CalDAV 日历 / S3 或 WebDAV 异地备份** | 需外部服务凭据与同步策略配置 | 凭据只写 `.security.yml`，备份沿用校验约束 |
@@ -288,12 +288,19 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **Phase 4** | Wave 2.3 + Wave 3.1 | **已完成（v1.3.5，CI 全绿）** | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径（`890adb41`/`4a233c7a`/`e560c416`） |
 | **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已完成（v1.3.5，CI 全绿）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造（`77f028f4`/`23c64fc7`/`212ed6cd`） |
 | **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
-| **Wave 4.3** | 长期扩展池 | 按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+| **Wave 4.3** | 长期扩展池 | 已交付 3 项（多 Agent 编辑页、群聊自动回复、OpenAI 生图/图生图），其余按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
 
 ### v1.3.7 修复：群聊自动回复可靠性与 Web 控制台 CSRF/同源防护（`c887b30a`、`02801ec4`）
 
 - **群聊自动回复**（`c887b30a`）：开启 `group_trigger.auto_reply` 强制 `mention_only=true`；候选评估异步轻量执行，不占会话占位与 worker 槽位；会话释放后排空队列；统一会话键；所有群聊渠道补齐机器人/自身消息过滤与候选去重；前端同步强制 `mention_only=true`。
 - **CSRF/同源防护**（`02801ec4`）：恢复 Launcher CSRF 中间件（`Sec-Fetch-Site`/`Origin`/`Referer`、`trusted_proxy_cidrs`、JSON Content-Type、`/api/auth/setup` 复用），恢复 Pico `allow_origins` 为空时默认同源校验，Launcher WS 代理在默认模式下剥离上游 `Origin`，显式白名单原样传递。
+
+### v1.3.7 之后 main：OpenAI 兼容生图与单参考图图生图编辑（`41642e3a`）
+
+- **Provider**：`pkg/imagegen/openai.go` 新增 `openai` 图片 Provider：文生图 `POST {base_url}/images/generations`（JSON）、单参考图编辑 `POST {base_url}/images/edits`（multipart），响应兼容 `url` 与 `b64_json`；`aspect_ratio`/`quality`/`size` 映射到 OpenAI 参数，模型名默认留空、需显式配置。
+- **配置与后台**：`GenerateImageProviderConfig` 新增 `edit_path`，默认预置 `openai` profile；`media-config` API 与前端媒体设置页同步支持 `edit_path`、`size` 校验按 Provider 区分（OpenAI 允许 `auto`/`WIDTHxHEIGHT`）与模型名必填判断。
+- **工具与 Agent**：`generate_image` 新增可选 `image` 参数（`media://`、workspace 本地路径或公网 URL），校验后调用 `EditProvider.Edit`；编辑意图识别（中英文、否定优先）与审批参数白名单补齐；参考图读取沿用 `restrict_to_workspace`、`allowReadPaths`、SSRF 与尺寸校验。
+- **验证**：PR `52126209844` 6/6、`build` `52126180468` 均通过；架构/实现基线为 `main` `41642e3a`。
 
 ### v1.3.6 收口：Web 后台全量接线补齐与两项 Wave 4.3 特性（`bf6878a7` → `ac3ca222`）
 
