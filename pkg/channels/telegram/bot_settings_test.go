@@ -31,7 +31,8 @@ func TestTelegramSetMySettingsParamsMapping(t *testing.T) {
 	assert.False(t, *params.NeedsInlineQueryLocation)
 	require.NotNil(t, params.InlineFeedbackShareDenominator)
 	assert.Equal(t, 100, *params.InlineFeedbackShareDenominator)
-	assert.Equal(t, "inline", params.CallbackQueryMode)
+	require.NotNil(t, params.CallbackQueryMode)
+	assert.Equal(t, "inline", *params.CallbackQueryMode)
 	assert.Nil(t, params.CanConnectToBusiness)
 	assert.Nil(t, params.HasTopicsEnabled)
 }
