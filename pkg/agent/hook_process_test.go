@@ -18,6 +18,138 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
+func TestProcessHookCloseKillsHangingProcess(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "hook.pid")
+	env := append(processHookHelperEnv("hang", ""), "PICOCLAW_HOOK_PID_FILE="+pidFile)
+
+	ph, err := NewProcessHook(context.Background(), "hang-hook", ProcessHookOptions{
+		Command:      processHookHelperCommand(),
+		Env:          env,
+		InterceptLLM: true,
+	})
+	if err != nil {
+		t.Fatalf("NewProcessHook: %v", err)
+	}
+	pid := readHookPIDFile(t, pidFile)
+
+	start := time.Now()
+	if err := ph.Close(); err != nil {
+		// A killed process yields an exit error; it must still converge.
+		t.Logf("Close returned: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("Close took too long: %s", elapsed)
+	}
+	waitHookProcessGone(t, pid, 3*time.Second)
+}
+
+func TestProcessHookCloseNormalStdinExit(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "hook.pid")
+	env := append(processHookHelperEnv("normal", ""), "PICOCLAW_HOOK_PID_FILE="+pidFile)
+
+	ph, err := NewProcessHook(context.Background(), "normal-hook", ProcessHookOptions{
+		Command:      processHookHelperCommand(),
+		Env:          env,
+		InterceptLLM: true,
+	})
+	if err != nil {
+		t.Fatalf("NewProcessHook: %v", err)
+	}
+	pid := readHookPIDFile(t, pidFile)
+
+	start := time.Now()
+	if err := ph.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= processHookCloseTimeout {
+		t.Fatalf("Close did not exit via stdin close before timeout: %s", elapsed)
+	}
+	waitHookProcessGone(t, pid, 3*time.Second)
+}
+
+func TestProcessHookHelloFailureCleansUpProcess(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "hook.pid")
+	env := append(processHookHelperEnv("hello-fail", ""), "PICOCLAW_HOOK_PID_FILE="+pidFile)
+
+	_, err := NewProcessHook(context.Background(), "fail-hook", ProcessHookOptions{
+		Command:      processHookHelperCommand(),
+		Env:          env,
+		InterceptLLM: true,
+	})
+	if err == nil {
+		t.Fatal("expected hello failure")
+	}
+	pid := readHookPIDFile(t, pidFile)
+	waitHookProcessGone(t, pid, 3*time.Second)
+}
+
+func TestProcessHookRequestCancelDoesNotKillServer(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "hook.pid")
+	env := append(processHookHelperEnv("slow", ""), "PICOCLAW_HOOK_PID_FILE="+pidFile)
+
+	ph, err := NewProcessHook(context.Background(), "slow-hook", ProcessHookOptions{
+		Command:      processHookHelperCommand(),
+		Env:          env,
+		InterceptLLM: true,
+	})
+	if err != nil {
+		t.Fatalf("NewProcessHook: %v", err)
+	}
+	defer func() { _ = ph.Close() }()
+	pid := readHookPIDFile(t, pidFile)
+
+	callCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := ph.BeforeLLM(callCtx, &LLMHookRequest{Model: "m"}); err == nil {
+		t.Fatal("expected request timeout error")
+	}
+	if !hookProcessAlive(pid) {
+		t.Fatal("hook process died after request context cancellation")
+	}
+
+	// Wait past the helper's simulated slow handling, then confirm the server
+	// still answers.
+	time.Sleep(400 * time.Millisecond)
+	if _, _, err := ph.BeforeLLM(context.Background(), &LLMHookRequest{Model: "m"}); err != nil {
+		t.Fatalf("call after canceled request: %v", err)
+	}
+}
+
+func readHookPIDFile(t *testing.T, path string) int {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err == nil && len(data) > 0 {
+			pid := 0
+			for _, ch := range string(data) {
+				if ch < '0' || ch > '9' {
+					break
+				}
+				pid = pid*10 + int(ch-'0')
+			}
+			if pid > 0 {
+				return pid
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out reading hook pid file %s", path)
+	return 0
+}
+
+func waitHookProcessGone(t *testing.T, pid int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if !hookProcessAlive(pid) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("hook process %d still alive after %s", pid, timeout)
+}
+
 func TestProcessHook_HelperProcess(t *testing.T) {
 	if os.Getenv("PICOCLAW_HOOK_HELPER") != "1" {
 		return
@@ -344,6 +476,11 @@ func waitForFileContains(t *testing.T, path, substring string) {
 func runProcessHookHelper() error {
 	mode := os.Getenv("PICOCLAW_HOOK_MODE")
 	eventLog := os.Getenv("PICOCLAW_HOOK_EVENT_LOG")
+	if pidFile := os.Getenv("PICOCLAW_HOOK_PID_FILE"); pidFile != "" {
+		if err := os.WriteFile(pidFile, []byte(fmt.Sprintf("%d", os.Getpid())), 0o644); err != nil {
+			return err
+		}
+	}
 
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64*1024), processHookReadBufferSize)
@@ -387,6 +524,11 @@ func runProcessHookHelper() error {
 		if err := encoder.Encode(resp); err != nil {
 			return err
 		}
+		if mode == "hang" && msg.Method == "hook.hello" {
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
 	}
 
 	return scanner.Err()
@@ -395,8 +537,18 @@ func runProcessHookHelper() error {
 func handleProcessHookRequest(mode string, msg processHookRPCMessage) (any, *processHookRPCError) {
 	switch msg.Method {
 	case "hook.hello":
+		if mode == "hello-fail" {
+			return nil, &processHookRPCError{
+				Code:    -32000,
+				Message: "hello rejected",
+			}
+		}
 		return map[string]any{"ok": true}, nil
 	case "hook.before_llm":
+		if mode == "slow" {
+			time.Sleep(300 * time.Millisecond)
+			return map[string]any{"action": HookActionContinue}, nil
+		}
 		if mode != "rewrite" {
 			return map[string]any{"action": HookActionContinue}, nil
 		}

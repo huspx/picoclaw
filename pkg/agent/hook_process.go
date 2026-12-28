@@ -41,6 +41,7 @@ type ProcessHook struct {
 
 	cmd          *exec.Cmd
 	stdin        io.WriteCloser
+	cancel       context.CancelFunc
 	observeKinds map[string]struct{}
 
 	writeMu sync.Mutex
@@ -107,26 +108,31 @@ func NewProcessHook(ctx context.Context, name string, opts ProcessHookOptions) (
 		return nil, fmt.Errorf("process hook command is required")
 	}
 
-	cmd := exec.Command(opts.Command[0], opts.Command[1:]...)
+	lifecycleCtx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(lifecycleCtx, opts.Command[0], opts.Command[1:]...)
 	cmd.Dir = opts.Dir
 	if len(opts.Env) > 0 {
 		cmd.Env = append(os.Environ(), opts.Env...)
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("create process hook stdin: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("create process hook stdout: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("create process hook stderr: %w", err)
 	}
 	// Route hook subprocess startup through the shared isolation entry point so
 	// process hooks inherit the same isolation behavior as other child processes.
 	if err := isolation.Start(cmd); err != nil {
+		cancel()
 		return nil, fmt.Errorf("start process hook: %w", err)
 	}
 
@@ -135,6 +141,7 @@ func NewProcessHook(ctx context.Context, name string, opts ProcessHookOptions) (
 		opts:         opts,
 		cmd:          cmd,
 		stdin:        stdin,
+		cancel:       cancel,
 		observeKinds: newProcessHookObserveKinds(opts.ObserveKinds),
 		pending:      make(map[uint64]chan processHookRPCMessage),
 		done:         make(chan struct{}),
@@ -151,6 +158,9 @@ func NewProcessHook(ctx context.Context, name string, opts ProcessHookOptions) (
 		defer cancel()
 	}
 	if err := ph.hello(helloCtx); err != nil {
+		if ph.cancel != nil {
+			ph.cancel()
+		}
 		_ = ph.Close()
 		return nil, err
 	}
@@ -172,10 +182,16 @@ func (ph *ProcessHook) Close() error {
 		select {
 		case <-ph.done:
 		case <-time.After(processHookCloseTimeout):
+			if ph.cancel != nil {
+				ph.cancel()
+			}
 			if ph.cmd != nil && ph.cmd.Process != nil {
 				_ = ph.cmd.Process.Kill()
 			}
 			<-ph.done
+		}
+		if ph.cancel != nil {
+			ph.cancel()
 		}
 	})
 

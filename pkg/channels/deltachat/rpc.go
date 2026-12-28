@@ -44,6 +44,7 @@ type rpcClient struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
+	cancel context.CancelFunc
 
 	mu      sync.Mutex
 	nextID  uint64
@@ -54,21 +55,27 @@ type rpcClient struct {
 // startRPC spawns the RPC server with DC_ACCOUNTS_PATH pointing at dataDir and
 // begins the background read loop.
 func startRPC(serverPath, dataDir string) (*rpcClient, error) {
-	cmd := exec.Command(serverPath)
+	// The server lives for the whole channel lifetime, so it must be tied to a
+	// client-owned context rather than to any single request context.
+	lifecycleCtx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(lifecycleCtx, serverPath)
 	cmd.Env = append(cmd.Environ(), "DC_ACCOUNTS_PATH="+dataDir)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("deltachat rpc stdin: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("deltachat rpc stdout: %w", err)
 	}
 	// Let the server's logs flow to our stderr for easy diagnostics.
 	cmd.Stderr = logWriter{}
 
 	if err := cmd.Start(); err != nil {
+		cancel()
 		return nil, fmt.Errorf("start deltachat-rpc-server (%s): %w", serverPath, err)
 	}
 
@@ -76,6 +83,7 @@ func startRPC(serverPath, dataDir string) (*rpcClient, error) {
 		cmd:     cmd,
 		stdin:   stdin,
 		stdout:  stdout,
+		cancel:  cancel,
 		pending: make(map[uint64]chan rpcResponse),
 	}
 	go c.readLoop()
@@ -172,6 +180,9 @@ func (c *rpcClient) close() {
 	c.mu.Unlock()
 	if c.stdin != nil {
 		_ = c.stdin.Close()
+	}
+	if c.cancel != nil {
+		c.cancel()
 	}
 	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
