@@ -755,6 +755,7 @@ func TestAgentLoop_Run_AutoContinuesLateSteeringMessage(t *testing.T) {
 		releaseFirstCall: make(chan struct{}),
 	}
 	al := NewAgentLoop(cfg, msgBus, provider)
+	t.Cleanup(al.Close)
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
@@ -898,6 +899,7 @@ func TestAgentLoop_Run_QueuedVoiceMessageIsTranscribedBeforeSteering(t *testing.
 	}
 	al.SetMediaStore(store)
 	al.SetTranscriber(&fixedTranscriber{text: "and also two pieces of bread"})
+	t.Cleanup(al.Close)
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
@@ -1015,6 +1017,7 @@ func TestAgentLoop_Run_PendingStopStillContinuesQueuedFollowUp(t *testing.T) {
 		releaseFirstCall: make(chan struct{}),
 	}
 	al := NewAgentLoop(cfg, msgBus, provider)
+	t.Cleanup(al.Close)
 
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
@@ -1765,6 +1768,7 @@ func TestAgentLoop_StopCommand_AbortsActiveTurnAndClearsQueuedSteering(t *testin
 	}
 
 	al := NewAgentLoop(cfg, msgBus, provider)
+	t.Cleanup(al.Close)
 	started := make(chan struct{})
 	al.RegisterTool(&interruptibleTool{name: "cancel_tool", started: started})
 	sessionKey := session.BuildMainSessionKey(routing.DefaultAgentID)

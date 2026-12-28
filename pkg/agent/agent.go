@@ -99,6 +99,22 @@ type AgentLoop struct {
 	activeReqCond  *sync.Cond
 	activeReqCount int
 
+	// Tracked background work (turn workers, turn-spawned async tasks and
+	// long-running loops) so shutdown can drain writers before closing stores.
+	workerInitOnce  sync.Once
+	workerMu        sync.Mutex
+	workerCond      *sync.Cond
+	workerCount     int
+	loopWorkerCount int
+	workerStopping  bool
+	workerClosed    bool
+	lifecycleCtx    context.Context
+	lifecycleCancel context.CancelFunc
+	runCancelMu     sync.Mutex
+	runCtx          context.Context
+	runCancel       context.CancelFunc
+	shutdownOnce    sync.Once
+
 	reloadFunc func() error
 
 	providerFactory func(*config.ModelConfig) (providers.LLMProvider, string, error)
@@ -170,25 +186,40 @@ const (
 // registerSharedTools registers tools that are shared across all agents (web, message, spawn).
 
 func (al *AgentLoop) Run(ctx context.Context) error {
+	al.ensureWorkerTracker()
+	al.workerMu.Lock()
+	al.workerStopping = false
+	al.workerMu.Unlock()
 	al.running.Store(true)
+	runCtx, runCancel := context.WithCancel(ctx)
+	al.setRunContext(runCtx, runCancel)
+	defer func() {
+		al.running.Store(false)
+		al.stopTrackingNewWorkers()
+		al.drainWorkersOnRunExit()
+		runCancel()
+		al.clearRunCancel()
+	}()
 
-	if err := al.ensureHooksInitialized(ctx); err != nil {
+	if err := al.ensureHooksInitialized(runCtx); err != nil {
 		return err
 	}
-	if err := al.ensureMCPInitialized(ctx); err != nil {
+	if err := al.ensureMCPInitialized(runCtx); err != nil {
 		return err
 	}
-	al.runRecoveryPreflight(ctx)
-	al.cleanupOnce.Do(func() { go al.runForgetCleanup(ctx) })
-	go al.restorePendingInbound(ctx)
-	go al.runOutboundOutboxReplayer(ctx)
+	al.runRecoveryPreflight(runCtx)
+	al.cleanupOnce.Do(func() {
+		al.goTracked(trackedLoopWorker, func() { al.runForgetCleanup(runCtx) })
+	})
+	al.goTracked(trackedLoopWorker, func() { al.restorePendingInbound(runCtx) })
+	al.goTracked(trackedLoopWorker, func() { al.runOutboundOutboxReplayer(runCtx) })
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()
 
 	for {
 		select {
-		case <-ctx.Done():
+		case <-runCtx.Done():
 			return nil
 		case <-idleTicker.C:
 			if !al.running.Load() {
@@ -204,7 +235,11 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// candidate is republished as a normal inbound message so it goes
 			// through the regular routing and queue rules.
 			if msg.Context.AutoReplyCandidate {
-				go al.dispatchGroupAutoReplyCandidate(ctx, msg)
+				if !al.goTracked(trackedAuxWorker, func() {
+					al.dispatchGroupAutoReplyCandidate(runCtx, msg)
+				}) {
+					continue
+				}
 				continue
 			}
 
@@ -220,7 +255,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				// Non-routable message (e.g., system) — process immediately.
 				// Note: system messages are processed in the main goroutine,
 				// so they block the receive loop but guarantee session serialization.
-				al.processMessageSync(ctx, msg)
+				al.processMessageSync(runCtx, msg)
 				continue
 			}
 
@@ -239,11 +274,11 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
 					continue
 				}
-				if al.tryHandleStopCommand(ctx, msg, sessionKey) {
+				if al.tryHandleStopCommand(runCtx, msg, sessionKey) {
 					continue
 				}
 
-				msg = al.prepareInboundMessageForAgent(ctx, msg)
+				msg = al.prepareInboundMessageForAgent(runCtx, msg)
 
 				// Queue mode keeps the message intact and runs it as a new
 				// turn after the active one; steering remains the default.
@@ -253,7 +288,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 						receipt := bottext.T(al.botLanguage(), "queue.receipt")
 						if !isSilentStopRequest(msg) {
 							al.PublishResponseIfNeeded(
-								ctx, msg.Channel, msg.ChatID, sessionKey, receipt,
+								runCtx, msg.Channel, msg.ChatID, sessionKey, receipt,
 							)
 						}
 						continue
@@ -288,16 +323,26 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// Capture the semaphore channel so acquire and release always pair on
 			// the same channel even if ReloadProviderAndConfig rebuilds workerSem.
 			sem := al.getWorkerSem()
-			go func(m bus.InboundMessage, ph *turnState, workerSem chan struct{}) {
+			started := al.goTracked(trackedTurnWorker, func() {
+				m := msg
+				ph := placeholder
+				workerSem := sem
 				var releaseSession bool
 				// Acquire semaphore slot (blocks if at capacity)
 				select {
 				case workerSem <- struct{}{}:
-					// Got slot, start worker
-				case <-ctx.Done():
+					// Got slot, start worker. If shutdown already began while
+					// this worker was queued on the semaphore, leave pending
+					// messages durable and skip starting a new turn.
+					if al.isWorkerStopping() {
+						<-workerSem
+						al.releaseSessionTurnState(sessionKey, ph)
+						return
+					}
+				case <-runCtx.Done():
 					// Context canceled while waiting for a slot — clean up the
 					// placeholder to prevent session-level deadlock.
-					al.releaseSessionTurnState(sessionKey, nil)
+					al.releaseSessionTurnState(sessionKey, ph)
 					return
 				}
 
@@ -323,8 +368,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					}
 					// Drain only when no newer turn owns this session. The active
 					// turn already cleared its state before this defer runs.
-					if _, active := al.activeTurnStates.Load(sessionKey); !active {
-						al.drainPendingInbound(sessionKey)
+					if !al.isWorkerStopping() {
+						if _, active := al.activeTurnStates.Load(sessionKey); !active {
+							al.drainPendingInbound(sessionKey)
+						}
 					}
 				}()
 
@@ -363,19 +410,22 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 						Channel:    m.Channel,
 						ChatID:     m.ChatID,
 					}
-					continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target)
+					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target)
 					if continueErr != nil {
-						al.maybePublishError(ctx, m.Channel, m.ChatID, sessionKey, continueErr)
+						al.maybePublishError(runCtx, m.Channel, m.ChatID, sessionKey, continueErr)
 						return
 					}
 					if continued != "" {
-						al.PublishResponseIfNeeded(ctx, target.Channel, target.ChatID, target.SessionKey, continued)
+						al.PublishResponseIfNeeded(runCtx, target.Channel, target.ChatID, target.SessionKey, continued)
 					}
 					return
 				}
 
-				al.runTurnWithSteering(ctx, m)
-			}(msg, placeholder, sem)
+				al.runTurnWithSteering(runCtx, m)
+			})
+			if !started {
+				al.releaseSessionTurnState(sessionKey, placeholder)
+			}
 
 			// TODO: Re-enable media cleanup after inbound media is properly consumed by the agent.
 			// Currently disabled because files are deleted before the LLM can access their content.
@@ -405,10 +455,35 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 func (al *AgentLoop) Stop() {
 	al.running.Store(false)
+	al.stopTrackingNewWorkers()
 }
 
-// Close releases resources held by agent session stores. Call after Stop.
+// Close stops new tracked work, gives in-flight turns a bounded drain window,
+// and only then releases resources shared with those workers.
 func (al *AgentLoop) Close() {
+	al.ensureWorkerTracker()
+	al.shutdownOnce.Do(func() {
+		al.running.Store(false)
+		al.stopTrackingNewWorkers()
+		al.cancelRun()
+		al.cancelLifecycle()
+		al.sealTrackedWorkers()
+		drainCtx, cancel := context.WithTimeout(context.Background(), agentCloseDrainTimeout)
+		if !al.waitForTrackedWorkers(drainCtx, false) {
+			logger.WarnCF(
+				"agent",
+				"Close continuing with tracked workers still active after grace period",
+				map[string]any{
+					"grace_period": agentCloseDrainTimeout.String(),
+				},
+			)
+		}
+		cancel()
+		al.closeResources()
+	})
+}
+
+func (al *AgentLoop) closeResources() {
 	mcpManager := al.mcp.takeManager()
 
 	if mcpManager != nil {

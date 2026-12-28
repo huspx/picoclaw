@@ -959,6 +959,11 @@ func shutdownGateway(
 
 	if agentLoop != nil {
 		agentLoop.Stop()
+		waitCtx, cancelWait := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
+		if !agentLoop.WaitForWorkers(waitCtx) {
+			logger.Warn("Agent workers still active at gateway shutdown deadline")
+		}
+		cancelWait()
 	}
 
 	if fullShutdown && msgBus != nil {

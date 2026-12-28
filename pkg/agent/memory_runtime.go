@@ -261,10 +261,12 @@ func (al *AgentLoop) extractMemoryAsync(
 		}
 		if jobID != "" {
 			logger.DebugCF("memory", "extraction job queued", map[string]any{"job_id": jobID})
-			go al.runExtractionJobs(context.Background())
+			al.goTracked(trackedAuxWorker, func() {
+				al.runExtractionJobs(al.backgroundContext())
+			})
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(al.backgroundContext(), 5*time.Second)
 	materialize(ctx)
 	cancel()
 }
@@ -329,9 +331,13 @@ func (al *AgentLoop) recordCompanionInbound(opts processOptions, previousSeen ti
 		}
 	}
 	if cfg.Memory.RelationshipStageEnabled {
-		go al.updateCompanionEvidence(store, cfg, domainID, text, now)
+		al.goTracked(trackedAuxWorker, func() {
+			al.updateCompanionEvidence(store, cfg, domainID, text, now)
+		})
 	}
-	go al.recordCompanionRecallFeedback(store, cfg, domainID, now)
+	al.goTracked(trackedAuxWorker, func() {
+		al.recordCompanionRecallFeedback(store, cfg, domainID, now)
+	})
 }
 
 func companionMoodEvent(
@@ -378,7 +384,7 @@ func (al *AgentLoop) updateCompanionEvidence(
 	domainID, text string,
 	now time.Time,
 ) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(al.backgroundContext(), 3*time.Second)
 	defer cancel()
 	delta := memstore.EvidenceDelta{Messages: 1, Night: now.Hour() < 5}
 	if containsAny(strings.ToLower(text), "谢谢", "感谢", "辛苦了", "有你真好", "爱你") {
@@ -410,7 +416,7 @@ func (al *AgentLoop) recordCompanionRecallFeedback(
 	domainID string,
 	now time.Time,
 ) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(al.backgroundContext(), 3*time.Second)
 	defer cancel()
 	recalls, err := store.ListSentRecallsWithoutFeedback(ctx, domainID,
 		now.Add(-7*24*time.Hour).UnixMilli(), 5)

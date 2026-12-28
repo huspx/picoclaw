@@ -567,8 +567,8 @@ func (al *AgentLoop) sendApprovalReplyAsync(
 		return
 	}
 	msg := approvalOutboundMessage(channel, chatID, reply, inboundCtx, replyToMessageID)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), approvalReplyTimeout)
+	al.goTracked(trackedAuxWorker, func() {
+		ctx, cancel := context.WithTimeout(al.backgroundContext(), approvalReplyTimeout)
 		defer cancel()
 		if err := cm.SendMessage(ctx, msg); err != nil {
 			logger.WarnCF("agent", "Failed to send approval reply", map[string]any{
@@ -577,7 +577,7 @@ func (al *AgentLoop) sendApprovalReplyAsync(
 				"error":   err.Error(),
 			})
 		}
-	}()
+	})
 }
 
 // tryHandleApprovalCommand handles /approval <id> approve|reject while a turn

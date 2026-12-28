@@ -89,7 +89,7 @@ func (m *legacyContextManager) maybeSummarize(sessionKey string) {
 	if len(newHistory) > agent.SummarizeMessageThreshold || tokenEstimate > threshold {
 		summarizeKey := agent.ID + ":" + sessionKey
 		if _, loading := m.summarizing.LoadOrStore(summarizeKey, true); !loading {
-			go func() {
+			if !m.al.goTracked(trackedAuxWorker, func() {
 				defer m.summarizing.Delete(summarizeKey)
 				defer func() {
 					if r := recover(); r != nil {
@@ -101,7 +101,9 @@ func (m *legacyContextManager) maybeSummarize(sessionKey string) {
 				}()
 				logger.Debug("Memory threshold reached. Optimizing conversation history...")
 				m.summarizeSession(agent, sessionKey)
-			}()
+			}) {
+				m.summarizing.Delete(summarizeKey)
+			}
 		}
 	}
 }
@@ -172,7 +174,7 @@ func (m *legacyContextManager) forceCompression(sessionKey string) (compressionR
 }
 
 func (m *legacyContextManager) summarizeSession(agent *AgentInstance, sessionKey string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(m.al.backgroundContext(), 120*time.Second)
 	defer cancel()
 
 	history := agent.Sessions.GetHistory(sessionKey)

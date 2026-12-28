@@ -667,12 +667,14 @@ func (p *Pipeline) CallLLM(
 		// Reasoning is best-effort, but it must not be dropped merely because
 		// the turn context is canceled as the turn returns. Keep values while
 		// detaching cancellation; handleReasoning applies its own 5s timeout.
-		go al.handleReasoning(
-			context.WithoutCancel(turnCtx),
-			reasoningContent,
-			ts.channel,
-			al.targetReasoningChannelID(ts.channel),
-		)
+		al.goTracked(trackedAuxWorker, func() {
+			al.handleReasoning(
+				context.WithoutCancel(turnCtx),
+				reasoningContent,
+				ts.channel,
+				al.targetReasoningChannelID(ts.channel),
+			)
+		})
 	}
 	al.emitEvent(
 		runtimeevents.KindAgentLLMResponse,
