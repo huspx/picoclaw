@@ -11,6 +11,10 @@ damaged identity, an unresolved forget obligation or an incomplete cleanup all m
 long-term memory unavailable until an owner resolves them. Ordinary chat can continue
 without memory while the dashboard and CLI remain available for repair.
 
+## 1.3.8 behavior notes
+
+- No memory schema or API changes: 1.3.8 adds image generation/editing, Telegram Bot API 10.5 settings and reliability fixes; long-term memory contracts are unchanged.
+
 ## 1.3.7 behavior notes
 
 - No memory schema or API changes: the 1.3.7 fixes cover group auto-reply session/queue handling and Web console CSRF/Pico same-origin enforcement.

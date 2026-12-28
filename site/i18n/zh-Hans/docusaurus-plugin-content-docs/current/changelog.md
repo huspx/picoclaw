@@ -5,7 +5,17 @@ title: 更新日志
 
 # 更新日志
 
-## 1.3.7（当前稳定版）
+## 1.3.8（当前稳定版）
+
+1.3.8 新增 OpenAI 兼容生图与单参考图编辑、Telegram Bot API 10.5 设置同步与临时审批，并收口 7 项可靠性审计问题。
+
+- **OpenAI 兼容图片 Provider**：`generate_image` 新增 `openai` 配置（文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart）；`submit_path`/`edit_path` 可配置，模型名默认留空，`size` 支持 `auto` 或 `宽x高`，`aspect_ratio`/`quality` 自动映射。
+- **图生图输入**：新增可选 `image` 参数，支持 `media://`、workspace 路径或公网 URL，并沿用路径/SSRF/尺寸校验；编辑意图识别、审批参数白名单与五语言后台媒体设置同步接线。
+- **Telegram Bot API 10.5**：可选 `settings.bot_settings` 在启动时应用 `setMySettings`；`settings.ephemeral_approvals` 将群聊审批提示仅发给请求者，决断使用 ephemeral 编辑/删除 API，旧服务端自动回退普通消息。Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 未接线。
+- **可靠性审计**：状态快照改为锁外写盘并引入单调版本防覆盖（C-3）；Cron 回退 ID 使用原子计数器（C-5）；Matrix `sentEvents` 改用共享 `BoundedCache` LRU（G-6）；Heartbeat 复用懒打开日志句柄（A-1）；DeltaChat RPC 与 ProcessHook 使用自有生命周期 context 与 `exec.CommandContext`（X-1/X-2）；日志轮询错误展示节流提示条（F-6）。
+- **已知边界**：OpenAI 图生图仅支持单参考图；I-5（macOS Developer ID/公证）未实施，I-11（技能包签名）已取消。
+
+## 1.3.7（上一稳定版）
 
 1.3.7 修复群聊自动回复刷屏与“已排队，当前任务结束后处理”假回执，并恢复 Web 控制台 CSRF/同源防护且兼容反向代理。
 

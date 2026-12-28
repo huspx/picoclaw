@@ -13,6 +13,15 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## 1.3.8 behavior notes
+
+Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.8 adds optional fields:
+
+- `tools.generate_image.providers.<id>.edit_path`: OpenAI-compatible single-reference image editing endpoint (default `/images/edits` for the preconfigured `openai` profile).
+- `channels.<id>.settings.ephemeral_approvals`: optional boolean (default `false`) sending group approval prompts only to the requester as ephemeral messages with normal-message fallback.
+- `channels.<id>.settings.bot_settings`: optional object mapping Bot API 10.5 `setMySettings` fields; unset fields are left unchanged at startup.
+- `tools.generate_image.providers.<id>.model`: the `openai` profile leaves model empty by default and requires explicit configuration before enabling.
+
 ## 1.3.7 behavior notes (no new fields)
 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.7 adds no config fields:

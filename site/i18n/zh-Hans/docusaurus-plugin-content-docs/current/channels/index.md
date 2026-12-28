@@ -53,6 +53,11 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.3.8 新增
+
+- **Telegram Bot API 10.5 设置**：可选 `channels.<id>.settings.bot_settings` 在启动时经 `setMySettings` 应用；`settings.ephemeral_approvals` 让群聊审批提示仅发给请求者（不支持时回退普通消息）。完整字段见 Telegram 渠道页。
+- **图片编辑输入**：`generate_image` 为 OpenAI 兼容 Provider 新增可选参考图 `image` 参数，支持单参考图编辑与后台媒体设置。
+
 ## 1.3.7 新增
 
 - **群聊自动回复刷屏与排队回执修复**：启用 `group_trigger.auto_reply` 强制 `mention_only=true`，未 @ 消息只进入置信度门控；候选异步评估，不占会话占位符与 worker 槽位，命中后以普通入站消息重新投递；忙碌会话只记录被动消息，不再反复回复“已排队，当前任务结束后处理”。所有支持群聊的渠道补齐机器人/自身消息过滤与按消息 ID 的候选去重。

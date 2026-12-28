@@ -58,6 +58,11 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.3.8
+
+- **Telegram Bot API 10.5 settings**: optional `channels.<id>.settings.bot_settings` is applied via `setMySettings` at startup, and `settings.ephemeral_approvals` sends group approval prompts only to the requester (normal-message fallback when unsupported). See the Telegram channel page for the full field list.
+- **Image editing input**: `generate_image` now accepts an optional reference `image` argument for the OpenAI-compatible provider, with single-reference editing and dashboard media settings.
+
 ## New in 1.3.7
 
 - **Group auto-reply spam and queue-receipt fixes**: enabling `group_trigger.auto_reply` forces `mention_only=true` so unmentioned messages only enter the confidence gate. Candidates evaluate asynchronously without holding a session placeholder or worker slot; triggered candidates republish as normal inbound messages; busy sessions record passive updates instead of repeating “queued until the current task finishes”. All group-capable channels filter bot/self messages and deduplicate candidates by message ID.

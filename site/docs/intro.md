@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.7**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.8**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.3.7 version numbers are an independent release line and do not correspond to
+0.7–1.3.8 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.3.7 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.3.8 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,15 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.3.8
+
+1.3.8 adds OpenAI-compatible image generation/editing, Telegram Bot API 10.5 capabilities and reliability audit fixes.
+
+- **OpenAI-compatible image provider** — `generate_image` adds an `openai` profile: text-to-image via `POST {base_url}/images/generations` and single-reference editing via `POST {base_url}/images/edits` (multipart). The model name is empty by default and must be configured; `submit_path`/`edit_path`, `size` (`auto` or `WIDTHxHEIGHT`) and credentials are editable in the dashboard, with credentials in `.security.yml`.
+- **Image editing input** — an optional `image` argument accepts `media://` references, workspace paths or public URLs with existing path, SSRF and dimension checks. Edit requests use the same provider model; dashboard media settings, provider-aware size validation, edit intent detection and five-language UI are wired.
+- **Telegram Bot API 10.5** — optional `settings.bot_settings` is sent at startup via `setMySettings` (field validation, failures logged without blocking); `settings.ephemeral_approvals` sends group approval prompts only to the requester with ephemeral edit/delete resolution and normal-message fallback. Interactive widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain unwired.
+- **Reliability audit closure** — state file I/O moves outside the state lock with monotonic versioned writes; cron fallback IDs use an atomic counter; Matrix `sentEvents` uses the shared `BoundedCache` LRU; heartbeat reuses a lazily opened log handle; DeltaChat RPC and process hooks bind owned lifecycle contexts with `exec.CommandContext`; the logs page shows throttled non-intrusive polling errors.
 
 ## What's new in 1.3.7
 

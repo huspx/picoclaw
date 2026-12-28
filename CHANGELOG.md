@@ -1,5 +1,30 @@
 # 变更日志
 
+## v1.3.8
+
+1.3.8 基于 `v1.3.7`（`276ac73f`），新增 OpenAI 兼容生图/单参考图图生图编辑与 Telegram Bot API 10.5 能力，并收口 7 项代码审计遗留问题。完整说明见 [1.3.8 发布说明](docs/releases/v1.3.8.md)。
+
+### 新增
+
+- **OpenAI 兼容生图与图生图编辑（`41642e3a`）**：新增 `openai` 图片 Provider（文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart），新增 `edit_path` 配置并默认预置；`generate_image` 新增可选 `image` 参数（`media://`、workspace 路径或公网 URL，沿用路径/SSRF/尺寸校验）；编辑意图识别、审批参数白名单、后台媒体设置与五语言 UI 同步接线。模型名默认留空，需显式配置；当前仅支持单张参考图。
+- **Telegram Bot API 10.5（`5965ca7c`）**：新增可选 `channels.<id>.settings.bot_settings`，启动时通过 `setMySettings` 同步机器人设置（字段映射与取值范围校验，失败只记日志）；新增 `ephemeral_approvals`，群聊审批提示以临时消息仅发送给请求者，决断后使用 ephemeral 编辑/删除 API，旧版 API 自动回退普通消息；渠道表单与五语言文案同步。交互式 Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 未接线。
+
+### 修复
+
+- **代码审计遗留收口（`540923aa`、`08f01144`、`6f361970`）**：
+  - C-3：`pkg/state` 锁内更新快照、锁外原子写盘，单调版本与串行写盘避免旧快照覆盖新状态。
+  - C-5：`pkg/cron` ID 回退路径加入进程内原子计数器，避免并发冲突。
+  - G-6：`pkg/channels/matrix` `sentEvents` 改用 `BoundedCache` 2048 容量 LRU。
+  - A-1：`pkg/heartbeat` 日志复用懒打开的文件句柄并在 `Stop` 时关闭。
+  - X-1 / X-2：DeltaChat RPC 与 ProcessHook 长驻子进程绑定自有生命周期 context 并使用 `exec.CommandContext`，请求取消不杀子进程，保留 Close 超时 Kill 兜底。
+  - F-6：日志页轮询失败显示节流非侵入提示条，恢复后自动清除。
+
+### 升级与已知边界
+
+- 使用 OpenAI 兼容生图前需配置 `model` 与 API Key；图生图仅支持单张参考图，不支持多图与 mask。
+- `ephemeral_approvals` 默认关闭，`bot_settings` 未配置时不会调用 `setMySettings`；新增字段均为可选，旧配置可直接加载。
+- Telegram 交互式 Widgets、TON 钱包/Gift/支付流程与 `sendPaidMedia` 未启用；I-11 已取消、I-5 本次未实施。
+
 ## v1.3.7
 
 1.3.7 基于 `v1.3.6`（`cca9932c`），修复群聊自动回复刷屏与“已排队，当前任务结束后处理”假回执问题，并恢复 Web 控制台 CSRF/同源防护且兼容反向代理。完整说明见 [1.3.7 发布说明](docs/releases/v1.3.7.md)。

@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.7** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.7
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.8** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.8
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.3.7 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.3.8 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,15 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.3.8 新特性
+
+1.3.8 新增 OpenAI 兼容生图/单参考图编辑、Telegram Bot API 10.5 能力与多项可靠性审计修复。
+
+- **OpenAI 兼容图片 Provider**：`generate_image` 新增 `openai` 配置：文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits`（multipart）。模型名默认留空需显式配置；`submit_path`/`edit_path`、`size`（`auto` 或 `宽x高`）与凭据可在后台编辑，凭据仍只写入 `.security.yml`。
+- **图生图输入**：新增可选 `image` 参数，接受 `media://` 引用、workspace 路径或公网 URL，沿用路径、SSRF 与尺寸校验；编辑请求复用同一 Provider 模型，并同步后台媒体设置、按 Provider 校验 `size`、编辑意图识别与五语言 UI。
+- **Telegram Bot API 10.5**：可选 `settings.bot_settings` 在启动时经 `setMySettings` 同步（字段校验，失败只记日志不阻断）；`settings.ephemeral_approvals` 让群聊审批提示仅发送给请求者，决断使用 ephemeral 编辑/删除 API，旧服务端自动回退普通消息。交互式 Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 仍未接线。
+- **可靠性审计收口**：状态文件改为锁外写盘并引入单调版本防覆盖；Cron 回退 ID 使用原子计数器；Matrix `sentEvents` 改用共享 `BoundedCache` LRU；Heartbeat 复用懒打开日志句柄；DeltaChat RPC 与 ProcessHook 绑定自有生命周期 context 并使用 `exec.CommandContext`；日志页展示节流后的轮询错误提示。
 
 ## 1.3.7 新特性
 

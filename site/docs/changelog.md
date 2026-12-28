@@ -5,7 +5,17 @@ title: Changelog
 
 # Changelog
 
-## 1.3.7 — current stable
+## 1.3.8 — current stable
+
+1.3.8 adds OpenAI-compatible image generation and single-reference editing, Telegram Bot API 10.5 settings sync and ephemeral approvals, and closes seven reliability audit items.
+
+- **OpenAI-compatible image provider**: `generate_image` adds an `openai` profile (`POST {base_url}/images/generations` for text-to-image, `POST {base_url}/images/edits` multipart for single-reference editing). Configurable `submit_path`/`edit_path`, model name empty by default, `size` accepts `auto` or `WIDTHxHEIGHT`; `aspect_ratio`/`quality` map to provider parameters.
+- **Image editing input**: optional `image` argument accepts `media://`, workspace path or public URL with path/SSRF/dimension checks; edit intent detection, approval parameter allowlist and five-language dashboard media settings are wired.
+- **Telegram Bot API 10.5**: optional `settings.bot_settings` applies `setMySettings` at startup; `settings.ephemeral_approvals` sends group approval prompts only to the requester with ephemeral edit/delete resolution and normal-message fallback. Widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain unwired.
+- **Reliability audit**: state snapshots write outside the state lock with monotonic persistence (C-3); cron fallback IDs use an atomic counter (C-5); Matrix `sentEvents` uses the shared `BoundedCache` LRU (G-6); heartbeat reuses a lazily opened log handle (A-1); DeltaChat RPC and process hooks use owned lifecycle contexts with `exec.CommandContext` (X-1/X-2); logs polling errors show a throttled banner (F-6).
+- **Known boundaries**: OpenAI editing supports one reference image only; I-5 (macOS Developer ID/notarization) not implemented and I-11 (skill signatures) cancelled.
+
+## 1.3.7 — previous stable
 
 1.3.7 fixes group auto-reply spam and false busy-queue receipts, and restores Web console CSRF and Pico same-origin protection with reverse-proxy compatibility.
 

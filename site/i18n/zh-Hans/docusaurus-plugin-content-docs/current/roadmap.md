@@ -5,7 +5,14 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.3.7 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.3.8 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.3.8 已交付
+
+- **OpenAI 兼容图片 Provider 与单参考图编辑**：`generate_image` 新增 `openai` 图片配置（文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart，可通过 `submit_path`/`edit_path` 配置，模型名默认留空，`size` 支持 `auto` 或 `宽x高`），并新增可选 `image` 参数（`media://`、workspace 路径或公网 URL），在 Provider 支持时切换为图生图编辑。后台媒体设置、按 Provider 校验 `size`、编辑意图提示与五语言 UI 均已接线。
+- **Telegram Bot API 10.5**：可选 `channels.<id>.settings.bot_settings` 启动时经 `setMySettings` 同步（字段校验，失败只记日志不阻断）；可选 `ephemeral_approvals` 让群聊审批提示仅发送给请求者，决断使用 ephemeral 编辑/删除 API，旧服务端自动回退普通消息。交互式 Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 仍未接线。
+- **可靠性审计收口**：状态快照改为锁外写盘并引入单调版本防覆盖（C-3）；Cron 回退 ID 使用进程内原子计数器（C-5）；Matrix `sentEvents` 改用共享 `BoundedCache` LRU（G-6）；Heartbeat 复用懒打开日志句柄（A-1）；DeltaChat RPC 与 ProcessHook 绑定自有生命周期 context 并使用 `exec.CommandContext`（X-1/X-2）；日志页轮询失败显示节流非侵入提示条（F-6）。
+- 配置 Schema 与记忆 Schema 不变；无需迁移，无新增依赖。
 
 ## 1.3.7 已交付
 
@@ -13,10 +20,6 @@ title: 路线图与边界
 - **恢复 Web 控制台 CSRF**：`/api/*` 写请求与 `/pico/ws` 校验 `Sec-Fetch-Site` 或 `Origin`/`Referer`；代理头仅信任 `trusted_proxy_cidrs`；带请求体的写请求要求 JSON（multipart 与无请求体豁免）；`/api/auth/setup` 复用同一校验。
 - **兼容代理的 Pico 默认同源**：`allow_origins: []` 恢复默认同源校验；Launcher 代理仅在该模式下移除上游 `Origin`，显式白名单原样转发。
 - 配置 Schema 与记忆 Schema 不变；无需迁移，无新增依赖。
-
-## 1.3.7 之后已交付
-
-- **OpenAI 兼容图片 Provider 与单参考图编辑**：`generate_image` 新增 `openai` 图片配置（文生图 `POST {base_url}/images/generations`，单参考图编辑 `POST {base_url}/images/edits` multipart，可通过 `submit_path`/`edit_path` 配置，模型名默认留空，`size` 支持 `auto` 或 `宽x高`），并新增可选 `image` 参数（`media://`、workspace 路径或公网 URL），在 Provider 支持时切换为图生图编辑。后台媒体设置、按 Provider 校验 `size`、编辑意图提示与五语言 UI 均已接线；CI 通过见 PR `52126209844` 与 build `52126180468`。
 
 ## 1.3.6 已交付
 
@@ -229,12 +232,12 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.3.7 保留上述能力；以下为剩余后续项。
+1.3.8 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
-  text、notice 与媒体事件并延续至 1.3.7。
+  text、notice 与媒体事件并延续至 1.3.8。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
 - Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）。
@@ -242,12 +245,12 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.3.7 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.3.8 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
 - 群聊上下文自动回复（`group_trigger.auto_reply`：最近上下文缓冲、规则/模型判定、每群限频、免打扰时段与默认纯文本）已于 1.3.6 交付，并在 1.3.7 完成可靠性修复；该能力为 opt-in、默认关闭。
-- `sensitivity_capture` 默认 `explicit_only`。（截至 1.3.7，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
+- `sensitivity_capture` 默认 `explicit_only`。（截至 1.3.8，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
 
 ## 明确边界
 

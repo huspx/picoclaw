@@ -5,11 +5,18 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.7 from what is explicitly not wired. A
+This page separates what is shipped in 1.3.8 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.8
+
+- **OpenAI-compatible image provider and single-reference editing**: `generate_image` adds an `openai` provider profile (`POST {base_url}/images/generations` for text-to-image and `POST {base_url}/images/edits` multipart for single-reference editing, configurable via `submit_path`/`edit_path`, model name left empty by default, `size` accepts `auto` or `WIDTHxHEIGHT`) and an optional `image` argument (`media://`, workspace path or public URL) that switches to image-to-image editing when the provider supports it. Dashboard media settings, provider-aware size validation, edit-intent guidance and five-language UI are wired.
+- **Telegram Bot API 10.5**: optional `channels.<id>.settings.bot_settings` syncs `setMySettings` at startup (validated fields, failures logged without blocking); optional `ephemeral_approvals` sends group approval prompts only to the requester with ephemeral edit/delete resolution and normal-message fallback. Interactive widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain unwired.
+- **Reliability audit closure**: state snapshots persist outside the state lock with monotonic versions (C-3); cron fallback IDs use a process-local atomic counter (C-5); Matrix `sentEvents` uses the shared `BoundedCache` LRU (G-6); heartbeat reuses a lazily opened log handle (A-1); DeltaChat RPC and process hooks own lifecycle contexts with `exec.CommandContext` (X-1/X-2); gateway log polling errors show a throttled non-intrusive banner (F-6).
+- Config schema and memory schema unchanged; no migration and no new dependencies.
 
 ## Shipped in 1.3.7
 
@@ -17,10 +24,6 @@ the parity target, not a runtime dependency.
 - **Web console CSRF restored**: `/api/*` mutations and `/pico/ws` enforce `Sec-Fetch-Site` or `Origin`/`Referer`; forwarded host/proto are trusted only from `trusted_proxy_cidrs`; JSON content-type required for bodies with multipart and bodyless exemptions; `/api/auth/setup` reuses the same check.
 - **Pico default same-origin with proxy compatibility**: `allow_origins: []` enforces default same-origin; the launcher strips upstream `Origin` only in that mode, while explicit allowlists are forwarded unchanged.
 - Config schema and memory schema unchanged; no migration and no new dependencies.
-
-## Shipped after 1.3.7
-
-- **OpenAI-compatible image provider and single-reference editing**: `generate_image` adds an `openai` provider profile (`POST {base_url}/images/generations` for text-to-image and `POST {base_url}/images/edits` multipart for single-reference editing, configurable via `submit_path`/`edit_path`, model name left empty by default, `size` accepts `auto` or `WIDTHxHEIGHT`) and an optional `image` argument (`media://`, workspace path or public URL) that switches to image-to-image editing when the provider supports it. Dashboard media settings, provider-aware size validation, edit-intent guidance and five-language UI are wired; CI passed in PR `52126209844` and build `52126180468`.
 
 ## Shipped in 1.3.6
 
@@ -346,12 +349,12 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.3.7 retains these capabilities; the items below are the remaining follow-ups.
+1.3.8 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.7.
+  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.8.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web (other IM channels use text fallback).
@@ -362,14 +365,14 @@ Deferred:
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.3.7:
+production capabilities in 1.3.8:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
 - Contextual group auto-reply (`group_trigger.auto_reply` with context buffer, rule/model gate, per-group rate limits, quiet hours and text-only defaults) shipped in 1.3.6 and its reliability fixes in 1.3.7; it is opt-in and off by default.
-- `sensitivity_capture` defaults to `explicit_only`. (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are implemented as of 1.3.7.)
+- `sensitivity_capture` defaults to `explicit_only`. (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are implemented as of 1.3.8.)
 
 ## Explicit boundaries
 

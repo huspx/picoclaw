@@ -13,6 +13,15 @@ title: 完整配置参考
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
+## 1.3.8 行为说明
+
+配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.8 新增可选字段：
+
+- `tools.generate_image.providers.<id>.edit_path`：OpenAI 兼容单参考图编辑接口路径（预置 `openai` 配置默认 `/images/edits`）。
+- `channels.<id>.settings.ephemeral_approvals`：可选布尔值（默认 `false`），开启后群聊审批提示仅以临时消息发送给请求者，旧服务端自动回退普通消息。
+- `channels.<id>.settings.bot_settings`：可选对象，映射 Bot API 10.5 `setMySettings` 字段；未填字段启动时保持服务端原值。
+- `tools.generate_image.providers.<id>.model`：`openai` 配置默认模型名留空，启用前需显式配置。
+
 ## 1.3.7 行为说明（无新增字段）
 
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.7 不新增配置字段：

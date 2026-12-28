@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.7）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.3.8）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.3.7 是当前稳定版本。** 本版本基于 `v1.3.6`（`cca9932c`），修复群聊自动回复刷屏与“已排队，当前任务结束后处理”假回执问题，并恢复 Web 控制台 CSRF/同源防护且保持反向代理与本地隧道可用：开启 `group_trigger.auto_reply` 后强制 `mention_only=true`，候选评估移出会话占位与 worker 并发槽位，会话释放后再排空队列并统一会话键，补齐所有群聊渠道的机器人/自身消息过滤与候选去重；Launcher 重新执行 `Sec-Fetch-Site`/`Origin` CSRF 校验并按 `trusted_proxy_cidrs` 采信代理头，Pico 恢复 `allow_origins` 为空时的默认同源检查。升级说明见 [1.3.7 发布说明](../releases/v1.3.7.md)、[1.3.6 发布说明](../releases/v1.3.6.md)、[1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md) 及更早版本发布说明。
+**1.3.8 是当前稳定版本。** 本版本基于 `v1.3.7`（`276ac73f`），新增 OpenAI 兼容生图与单参考图图生图编辑（`generate_image` 支持 `openai` Provider、`/images/generations` 与 `/images/edits`，`image` 参数接受 `media://`、workspace 路径或公网 URL，后台可配置），接入 Telegram Bot API 10.5 启动时 `setMySettings`（`bot_settings`）与可选的群聊临时审批（`ephemeral_approvals`，不支持时回退普通消息），并收口 7 项代码审计遗留问题（状态文件锁外写盘与版本防覆盖、Cron 回退 ID 计数器、Matrix 已发事件 LRU、Heartbeat 日志句柄复用、DeltaChat RPC/ProcessHook 生命周期 context、日志页轮询错误提示）。升级说明见 [1.3.8 发布说明](../releases/v1.3.8.md)、[1.3.7 发布说明](../releases/v1.3.7.md)、[1.3.6 发布说明](../releases/v1.3.6.md)、[1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,8 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.3.7 | 当前稳定版 | 修复群聊自动回复刷屏与假排队回执（强制 `mention_only`、轻量异步候选路径、会话级候选互斥、会话释放后排空队列、统一会话键、机器人/自身过滤、候选去重、全部群聊渠道）；恢复 Web 控制台 CSRF 与 Pico 同源防护并按 `trusted_proxy_cidrs` 兼容代理 |
+| 1.3.8 | 当前稳定版 | OpenAI 兼容 `generate_image` Provider（文生图 `/images/generations` + 单参考图 `/images/edits`，支持 `image` 参数与后台配置）；Telegram Bot API 10.5 `bot_settings`（`setMySettings`）与 `ephemeral_approvals`（失败回退普通消息）；审计收口 C-3/C-5/G-6/A-1/F-6/X-1/X-2 |
+| 1.3.7 | 上一稳定版 | 修复群聊自动回复刷屏与假排队回执（强制 `mention_only`、轻量异步候选路径、会话级候选互斥、会话释放后排空队列、统一会话键、机器人/自身过滤、候选去重、全部群聊渠道）；恢复 Web 控制台 CSRF 与 Pico 同源防护并按 `trusted_proxy_cidrs` 兼容代理 |
 | 1.3.6 | 上一稳定版 | 补齐 1.3.5 Web 后台全量接线（`used_in`、事件时间编辑、账本来源撤回明细与密钥轮换、时间线/聚类/Capsule/多域关系 UI、SSE 事件面板、MCP 刷新、5 组核心配置表单）；交付 Wave 4.3 多 Agent 可视化编辑页（`/agent/agents`、`/api/agents`）与上下文感知群聊自动回复（`group_trigger.auto_reply`，三层限频退避、勿扰静音、轻量裁决、7 大主流渠道及多实例/Merge Patch `null` 清空修复） |
 | 1.3.5 | 上一稳定版 | 完整交付 Phase 1–6（`957b6645`）：Anthropic 原生流式/路由（1B）、冷却持久化、`web_fetch` 非 UTF-8、`read_office`、Whisper/OpenAI TTS；Seahorse/Evolution 隔离、`/incognito`、零迁移多域 `relationship_state`/`capsule`、`forget-ledger.db` 多密钥轮换与来源撤回；持久 `MemoryUseManifest`、事件时间抽取、主题建议/时间线、`summary_enabled`/`allow_tool_forwarding`（2A）；Cron 校验/历史/`RunJobNow`、持久化 `TodoTool`、Outbox 重放/`MediaResultSender`、`IdentityLinks`/`/whoami`、无头运维 CLI；`token-usage.db` + Gateway SSE、Updater 回滚（S-4，修复 X-7）、备份下载/上传、MCP 动态刷新、Pico Web 深化与原生审批按钮；勿扰时段、承诺/纪念日、偏好提案审批、媒体路由与情感意图路由。Schema v4/v3 不变、0 新依赖 |
 | 1.3.1 | 上一稳定版 | `send_image` 接入 DeepSeek 图片搜索与以图搜图（`image` 支持 URL、`media://` 或 workspace 路径，本地 Base64，DeepSeek `text_to_image`/`image_to_image`）；QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书统一引用消息，图片下载、文件/语音/视频仅摘要；Schema/配置不变、无新依赖 |
@@ -92,7 +93,7 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 </details>
 
-v4 之后没有主库 Schema 变更。1.3.5 基于 1.3.1 完整交付 Phase 1–6（提交 `957b6645`，PR CI `51950761571` 6/6 全绿、`build` `51950761153` 与 `Deploy Pages` `51948965326` 通过），0 新增依赖，仅增加两处主库外独立存储扩展（`forget-ledger.db` 的 `ledger_keys`/`origin_retractions` 与独立 `token-usage.db`）；1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
+v4 之后没有主库 Schema 变更。1.3.8 新增 OpenAI 兼容生图/单参考图编辑与 Telegram Bot API 10.5 设置同步、临时审批，并收口 C-3/C-5/G-6/A-1/F-6/X-1/X-2；1.3.5 基于 1.3.1 完整交付 Phase 1–6（提交 `957b6645`，PR CI `51950761571` 6/6 全绿、`build` `51950761153` 与 `Deploy Pages` `51948965326` 通过），0 新增依赖，仅增加两处主库外独立存储扩展（`forget-ledger.db` 的 `ledger_keys`/`origin_retractions` 与独立 `token-usage.db`）；1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
 
 明确边界：
 
@@ -111,6 +112,7 @@ v4 之后没有主库 Schema 变更。1.3.5 基于 1.3.1 完整交付 Phase 1–
 - Sogou 与 Bing Image Search 不使用。
 - 严禁重新引入 SILK 出站，严守 S-4 不重加更新器签名校验。
 - 音色克隆、Qwen3-TTS、每条回复自动语音、长音频拆分仍未实现。
+- OpenAI 图片 Provider 当前仅支持单张参考图编辑，不支持多图与 mask；Telegram 交互式 Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 未接线。
 
 可选能力默认关闭。模型抽取在 `review_required` 时全部候选进入审核且只写 `profile`/`episodic`。语义检索会把记忆正文发送给所配置的 Embedding Provider。主动联系共享每日上限与话题冷却、群聊/公开渠道整体跳过。域没有自己的 active persona 时回退 `legacy_unassigned` 全局默认。0.9.20 的 QQ 传输层（GoQQBot）已于 2026-12-07 完成部署验证：上线后 10 小时窗口内 `4004`/`9005` 错误为 0。
 

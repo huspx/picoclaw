@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.7',
+    value: '1.3.8',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'Group Auto-Reply Reliability',
+    title: 'OpenAI Image Provider & Editing',
     bodyId: 'release.backup-verified.body',
-    body: 'Enabling group_trigger.auto_reply now forces mention_only. Candidates are evaluated on an async lightweight path without holding a session placeholder or worker slot, one evaluation per session, with bot/self-message filtering and per-message dedup across all group-capable channels.',
+    body: 'generate_image adds an openai profile with POST /images/generations and single-reference POST /images/edits multipart. An optional image argument accepts media:// refs, workspace paths or public URLs with path, SSRF and dimension checks; edit intent and dashboard media settings are wired.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'No False Queue Receipts',
+    title: 'Telegram Bot API 10.5',
     bodyId: 'release.full-migration.body',
-    body: 'Triggered auto-replies that land on a busy session record a passive message instead of repeating “queued until the current task finishes”. Pending inbound drains only after the session is released and no newer turn is active, and steering and continuation share one session key.',
+    body: 'Optional settings.bot_settings syncs setMySettings fields at startup (failures only log). settings.ephemeral_approvals sends group approval prompts only to the requester and resolves them with ephemeral edit/delete APIs, falling back to normal messages on older servers.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Web Console CSRF Restored',
+    title: 'Audit Reliability Closure',
     bodyId: 'release.restore-safety.body',
-    body: 'Mutating /api/* requests and /pico/ws upgrades enforce Sec-Fetch-Site or Origin/Referer checks, trust forwarded host/proto only from trusted_proxy_cidrs, require JSON for bodies with multipart and bodyless exemptions, and reuse the same check in /api/auth/setup.',
+    body: 'State writes move file I/O outside the state lock with monotonic persistence; cron fallback IDs gain an atomic counter; Matrix sentEvents uses an LRU BoundedCache; heartbeat reuses one log handle; DeltaChat RPC and process hooks use owned lifecycle contexts with exec.CommandContext.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Pico Same-Origin with Proxies',
+    title: 'Logs Polling Feedback',
     bodyId: 'release.backup-policy.body',
-    body: 'Pico restores its default same-origin check when allow_origins is empty. The launcher strips the upstream Origin only in that default mode, so proxy WebSocket handshakes keep working while explicit allow_origins lists stay enforced.',
+    body: 'Gateway log polling failures surface as a throttled non-intrusive banner cleared on the next successful poll or SSE reconnect, instead of being silently swallowed while existing logs stay visible.',
   },
 ];
 
@@ -120,7 +120,7 @@ const features = [
     titleId: 'feature.channels.title',
     title: 'Chat apps you already use',
     bodyId: 'feature.channels.body',
-    body: 'Telegram, Discord, Slack, Feishu, WeCom and WeCom App, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat, WhatsApp and WhatsApp Native, OneBot, Matrix (E2EE), Email, iMessage, MaixCam, Teams/Slack webhooks and native Pico WebSocket — with DM pairing, group triggers and auto-reply, group history, quoted replies, native approvals and five-language bot menus.',
+    body: 'Telegram, Discord, Slack, Feishu, WeCom and WeCom App, WeChat, QQ, DingTalk, LINE, IRC, MQTT, VK, DeltaChat, WhatsApp and WhatsApp Native, OneBot, Matrix (E2EE), Email, iMessage, MaixCam, Teams/Slack webhooks and native Pico WebSocket — with DM pairing, group triggers and auto-reply, group history, quoted replies, native approvals (including Telegram ephemeral group prompts), and five-language bot menus.',
   },
   {
     icon: '🔌',
@@ -134,7 +134,7 @@ const features = [
     titleId: 'feature.tools.title',
     title: 'Tools and automation',
     bodyId: 'feature.tools.body',
-    body: 'Workspace files, OOXML reader, guarded shell and programs with optional bwrap isolation, web search and fetch plus Zhihu and DeepSeek search, image search and generation, TTS/ASR, media delivery, MCP servers, skills, cron, heartbeat, hooks, async subagents, todo and approvals — with per-tool private/group switches.',
+    body: 'Workspace files, OOXML reader, guarded shell and programs with optional bwrap isolation, web search and fetch plus Zhihu and DeepSeek search, image search and generation (including OpenAI-compatible single-reference editing), TTS/ASR, media delivery, MCP servers, skills, cron, heartbeat, hooks, async subagents, todo and approvals — with per-tool private/group switches.',
   },
   {
     icon: '📦',
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.7: fixes group auto-reply spam and false busy-queue receipts, and restores Web console CSRF and Pico same-origin protection with reverse-proxy compatibility."
+      description="PicoClaw 1.3.8: OpenAI-compatible image generation and single-reference editing, Telegram Bot API 10.5 settings and ephemeral approvals, and reliability audit fixes."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.7 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.3.8 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.7</Translate>
+                <Translate id="release.title">New in 1.3.8</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.7 hardens group auto-reply: enabling it forces mention_only, candidate evaluation stays off
-                  the session and worker slots, false busy-queue receipts stop, and Web console CSRF plus Pico
-                  same-origin protection return without breaking reverse proxies.
+                  1.3.8 adds OpenAI-compatible image generation and single-reference editing, Telegram Bot API
+                  10.5 startup settings and ephemeral approval prompts, plus seven reliability audit fixes
+                  across state, cron, Matrix, heartbeat, subprocess lifecycle and log polling feedback.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.7 release. The upstream project is sipeed/picoclaw.
+                the 1.3.8 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>
