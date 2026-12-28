@@ -98,6 +98,9 @@ type HeartbeatService struct {
 	stopChan         chan struct{}
 	wg               sync.WaitGroup
 	executing        atomic.Bool
+
+	logMu   sync.Mutex
+	logFile *os.File
 }
 
 // NewHeartbeatService creates a new heartbeat service
@@ -226,6 +229,7 @@ func (hs *HeartbeatService) Stop() {
 	hs.mu.Lock()
 	if hs.stopChan == nil {
 		hs.mu.Unlock()
+		hs.closeLogFile()
 		return
 	}
 
@@ -235,6 +239,7 @@ func (hs *HeartbeatService) Stop() {
 	hs.mu.Unlock()
 
 	hs.wg.Wait()
+	hs.closeLogFile()
 }
 
 // IsRunning returns whether the service is running
@@ -688,15 +693,30 @@ func (hs *HeartbeatService) logErrorf(format string, args ...any) {
 	hs.logf("ERROR", format, args...)
 }
 
-// logf writes a message to the heartbeat log file
+// logf writes a message to the heartbeat log file, reusing a lazily opened
+// handle until the service stops.
 func (hs *HeartbeatService) logf(level, format string, args ...any) {
-	logFile := filepath.Join(hs.workspace, "heartbeat.log")
-	f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
+	hs.logMu.Lock()
+	defer hs.logMu.Unlock()
+
+	if hs.logFile == nil {
+		logFile := filepath.Join(hs.workspace, "heartbeat.log")
+		f, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return
+		}
+		hs.logFile = f
 	}
-	defer f.Close()
 
 	timestamp := time.Now().Format("2006-01-02 15:04:05")
-	fmt.Fprintf(f, "[%s] [%s] %s\n", timestamp, level, fmt.Sprintf(format, args...))
+	fmt.Fprintf(hs.logFile, "[%s] [%s] %s\n", timestamp, level, fmt.Sprintf(format, args...))
+}
+
+func (hs *HeartbeatService) closeLogFile() {
+	hs.logMu.Lock()
+	defer hs.logMu.Unlock()
+	if hs.logFile != nil {
+		_ = hs.logFile.Close()
+		hs.logFile = nil
+	}
 }

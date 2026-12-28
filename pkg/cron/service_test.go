@@ -1267,6 +1267,54 @@ func TestCronService_ValidateScheduleRejectsInvalidCronAndTZ(t *testing.T) {
 	}
 }
 
+func TestGenerateIDNormalFormatUnchanged(t *testing.T) {
+	id := generateID()
+	if len(id) != 16 {
+		t.Fatalf("generateID() = %q, want 16 hex chars", id)
+	}
+	if strings.Contains(id, "-") {
+		t.Fatalf("generateID() = %q, want plain hex format", id)
+	}
+	for _, ch := range id {
+		if !strings.ContainsRune("0123456789abcdef", ch) {
+			t.Fatalf("generateID() = %q, contains non-hex char %q", id, ch)
+		}
+	}
+}
+
+func TestGenerateIDFallbackUniqueUnderConcurrency(t *testing.T) {
+	orig := randRead
+	randRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	defer func() { randRead = orig }()
+
+	const count = 200
+	ids := make(chan string, count)
+	var wg sync.WaitGroup
+	for range count {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ids <- generateID()
+		}()
+	}
+	wg.Wait()
+	close(ids)
+
+	seen := make(map[string]struct{}, count)
+	for id := range ids {
+		if id == "" {
+			t.Fatal("fallback generateID returned empty ID")
+		}
+		if _, dup := seen[id]; dup {
+			t.Fatalf("duplicate fallback ID %q", id)
+		}
+		seen[id] = struct{}{}
+	}
+	if len(seen) != count {
+		t.Fatalf("unique fallback IDs = %d, want %d", len(seen), count)
+	}
+}
+
 func TestCronService_RunJobNowAndHistoryRingBuffer(t *testing.T) {
 	var runs atomic.Int32
 	cs, _ := setupService(t, func(job *CronJob) (string, error) {

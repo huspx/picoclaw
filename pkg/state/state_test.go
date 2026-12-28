@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestAtomicSave(t *testing.T) {
@@ -165,6 +167,121 @@ func TestConcurrentAccess(t *testing.T) {
 	var state State
 	if err := json.Unmarshal(data, &state); err != nil {
 		t.Errorf("State file contains invalid JSON: %v", err)
+	}
+}
+
+func TestConcurrentSaveDoesNotBlockReadersOrOverwriteNewerState(t *testing.T) {
+	tmpDir := t.TempDir()
+	sm := NewManager(tmpDir)
+
+	// Hold saveMu to simulate a slow disk write while newer updates arrive.
+	sm.saveMu.Lock()
+	unlocked := false
+	defer func() {
+		if !unlocked {
+			sm.saveMu.Unlock()
+		}
+	}()
+
+	oldDone := make(chan error, 1)
+	go func() {
+		oldDone <- sm.SetLastChannel("old")
+	}()
+	waitForState(t, sm, "old")
+
+	newDone := make(chan error, 1)
+	go func() {
+		newDone <- sm.SetLastChannel("new")
+	}()
+	waitForState(t, sm, "new")
+
+	// Readers must not block on the pending file write.
+	readDone := make(chan string, 1)
+	go func() {
+		readDone <- sm.GetLastChannel()
+	}()
+	select {
+	case got := <-readDone:
+		if got != "new" {
+			t.Fatalf("GetLastChannel while save pending = %q, want new", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("GetLastChannel blocked on state file I/O")
+	}
+
+	sm.saveMu.Unlock()
+	unlocked = true
+
+	for name, ch := range map[string]chan error{"old": oldDone, "new": newDone} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("SetLastChannel(%s) failed: %v", name, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("SetLastChannel(%s) did not return", name)
+		}
+	}
+
+	stateFile := filepath.Join(tmpDir, "state", "state.json")
+	data, err := os.ReadFile(stateFile)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var persisted State
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("unmarshal state: %v", err)
+	}
+	if persisted.LastChannel != "new" {
+		t.Fatalf("persisted channel = %q, want new (stale snapshot overwrote newer state)", persisted.LastChannel)
+	}
+}
+
+func waitForState(t *testing.T, sm *Manager, wantChannel string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if sm.GetLastChannel() == wantChannel {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("state did not update to %q", wantChannel)
+}
+
+func TestConcurrentUpdatesPersistFinalState(t *testing.T) {
+	tmpDir := t.TempDir()
+	sm := NewManager(tmpDir)
+
+	const workers = 32
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			if err := sm.SetLastChannel(fmt.Sprintf("channel-%d", idx)); err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("SetLastChannel failed: %v", err)
+	}
+
+	stateFile := filepath.Join(tmpDir, "state", "state.json")
+	data, err := os.ReadFile(stateFile)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var persisted State
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("unmarshal state: %v", err)
+	}
+	if persisted.LastChannel != sm.GetLastChannel() {
+		t.Fatalf("persisted channel = %q, in-memory = %q", persisted.LastChannel, sm.GetLastChannel())
 	}
 }
 

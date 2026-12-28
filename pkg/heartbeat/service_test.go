@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,6 +206,99 @@ func TestHeartbeatFilePath(t *testing.T) {
 	expectedPath := filepath.Join(tmpDir, "HEARTBEAT.md")
 	if _, err := os.Stat(expectedPath); os.IsNotExist(err) {
 		t.Errorf("Expected HEARTBEAT.md at %s, but it doesn't exist", expectedPath)
+	}
+}
+
+func TestLogfConcurrentWritesReuseHandle(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+	defer hs.Stop()
+
+	const workers = 20
+	const perWorker = 50
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := range perWorker {
+				hs.logf("INFO", "worker %d line %d", id, j)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	hs.logMu.Lock()
+	handle := hs.logFile
+	hs.logMu.Unlock()
+	if handle == nil {
+		t.Fatal("expected log file handle to be opened")
+	}
+
+	data, err := os.ReadFile(filepath.Join(tmpDir, "heartbeat.log"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != workers*perWorker {
+		t.Fatalf("log lines = %d, want %d", len(lines), workers*perWorker)
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "[") || !strings.Contains(line, "[INFO] ") {
+			t.Fatalf("unexpected log line format: %q", line)
+		}
+	}
+}
+
+func TestLogfReopensAfterStopAndStart(t *testing.T) {
+	tmpDir := t.TempDir()
+	hs := NewHeartbeatService(tmpDir, 30, true)
+
+	hs.logf("INFO", "before start")
+	hs.logMu.Lock()
+	if hs.logFile == nil {
+		hs.logMu.Unlock()
+		t.Fatal("expected lazy handle open on first write")
+	}
+	hs.logMu.Unlock()
+
+	if err := hs.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	hs.logf("INFO", "while running")
+	hs.Stop()
+
+	hs.logMu.Lock()
+	if hs.logFile != nil {
+		hs.logMu.Unlock()
+		t.Fatal("expected log handle to be closed by Stop")
+	}
+	hs.logMu.Unlock()
+
+	if err := hs.Start(); err != nil {
+		t.Fatalf("Start after Stop: %v", err)
+	}
+	hs.logf("INFO", "after restart")
+	hs.logMu.Lock()
+	if hs.logFile == nil {
+		hs.logMu.Unlock()
+		t.Fatal("expected log handle to reopen after Stop/Start")
+	}
+	hs.logMu.Unlock()
+	hs.Stop()
+
+	data, err := os.ReadFile(filepath.Join(tmpDir, "heartbeat.log"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	content := string(data)
+	for _, want := range []string{"before start", "while running", "after restart"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("log missing %q: %s", want, content)
+		}
+	}
+	if got := strings.Count(content, "\n"); got != 3 {
+		t.Fatalf("log lines = %d, want 3: %s", got, content)
 	}
 }
 

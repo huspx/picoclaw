@@ -34,6 +34,14 @@ type Manager struct {
 	workspace string
 	state     *State
 	mu        sync.RWMutex
+
+	// version increases on every in-memory update. persisted is the highest
+	// version written to disk and is protected by saveMu, so a slow save cannot
+	// overwrite a newer snapshot.
+	version   uint64
+	persisted uint64
+	saveMu    sync.Mutex
+
 	stateFile string
 }
 
@@ -63,7 +71,9 @@ func NewManager(workspace string) *Manager {
 		if data, err := os.ReadFile(oldStateFile); err == nil {
 			if err := json.Unmarshal(data, sm.state); err == nil {
 				// Migrate to new location
-				if err := sm.saveAtomic(); err != nil {
+				sm.version = 1
+				snapshot := *sm.state
+				if err := sm.saveSnapshot(snapshot, sm.version); err != nil {
 					logger.WarnCF("state", "failed to save state", map[string]any{
 						"error": err.Error(),
 					})
@@ -86,57 +96,46 @@ func NewManager(workspace string) *Manager {
 	return sm
 }
 
+// updateState mutates the in-memory state under mu, then persists a snapshot
+// outside mu so file I/O never blocks readers or other writers.
+func (sm *Manager) updateState(apply func(*State)) error {
+	sm.mu.Lock()
+	apply(sm.state)
+	sm.state.Timestamp = time.Now()
+	sm.version++
+	version := sm.version
+	snapshot := *sm.state
+	sm.mu.Unlock()
+
+	// Atomic save using temp file + rename
+	if err := sm.saveSnapshot(snapshot, version); err != nil {
+		return fmt.Errorf("failed to save state atomically: %w", err)
+	}
+
+	return nil
+}
+
 // SetLastChannel atomically updates the last channel and saves the state.
 // This method uses a temp file + rename pattern for atomic writes,
 // ensuring that the state file is never corrupted even if the process crashes.
 func (sm *Manager) SetLastChannel(channel string) error {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-
-	// Update state
-	sm.state.LastChannel = channel
-	sm.state.Timestamp = time.Now()
-
-	// Atomic save using temp file + rename
-	if err := sm.saveAtomic(); err != nil {
-		return fmt.Errorf("failed to save state atomically: %w", err)
-	}
-
-	return nil
+	return sm.updateState(func(s *State) {
+		s.LastChannel = channel
+	})
 }
 
 // SetLastChatID atomically updates the last chat ID and saves the state.
 func (sm *Manager) SetLastChatID(chatID string) error {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-
-	// Update state
-	sm.state.LastChatID = chatID
-	sm.state.Timestamp = time.Now()
-
-	// Atomic save using temp file + rename
-	if err := sm.saveAtomic(); err != nil {
-		return fmt.Errorf("failed to save state atomically: %w", err)
-	}
-
-	return nil
+	return sm.updateState(func(s *State) {
+		s.LastChatID = chatID
+	})
 }
 
 // SetLastChatType atomically updates the last chat type and saves the state.
 func (sm *Manager) SetLastChatType(chatType string) error {
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-
-	// Update state
-	sm.state.LastChatType = chatType
-	sm.state.Timestamp = time.Now()
-
-	// Atomic save using temp file + rename
-	if err := sm.saveAtomic(); err != nil {
-		return fmt.Errorf("failed to save state atomically: %w", err)
-	}
-
-	return nil
+	return sm.updateState(func(s *State) {
+		s.LastChatType = chatType
+	})
 }
 
 // GetLastChannel returns the last channel from the state.
@@ -175,23 +174,30 @@ func (sm *Manager) LastSnapshot() (lastChannel, lastChatID, lastChatType string)
 	return sm.state.LastChannel, sm.state.LastChatID, sm.state.LastChatType
 }
 
-// saveAtomic performs an atomic save using temp file + rename.
-// This ensures that the state file is never corrupted:
-// 1. Write to a temp file
-// 2. Sync to disk (critical for SD cards/flash storage)
-// 3. Rename temp file to target (atomic on POSIX systems)
-// 4. If rename fails, cleanup the temp file
-//
-// Must be called with the lock held.
-func (sm *Manager) saveAtomic() error {
+// saveSnapshot writes snapshot using temp file + rename if version is newer than
+// the last version persisted. saveMu serializes file writes and guarantees a
+// caller returns only after its version (or a newer one) is on disk.
+func (sm *Manager) saveSnapshot(snapshot State, version uint64) error {
+	sm.saveMu.Lock()
+	defer sm.saveMu.Unlock()
+
+	if version <= sm.persisted {
+		return nil
+	}
+
 	// Use unified atomic write utility with explicit sync for flash storage reliability.
 	// Using 0o600 (owner read/write only) for secure default permissions.
-	data, err := json.MarshalIndent(sm.state, "", "  ")
+	data, err := json.MarshalIndent(&snapshot, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal state: %w", err)
 	}
 
-	return fileutil.WriteFileAtomic(sm.stateFile, data, 0o600)
+	if err := fileutil.WriteFileAtomic(sm.stateFile, data, 0o600); err != nil {
+		return err
+	}
+
+	sm.persisted = version
+	return nil
 }
 
 // load loads the state from disk.

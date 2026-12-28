@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/adhocore/gronx"
@@ -1168,12 +1169,18 @@ func (cs *CronService) Status() map[string]any {
 	}
 }
 
+var (
+	randRead      = rand.Read
+	fallbackIDSeq atomic.Uint64
+)
+
 func generateID() string {
 	// Use crypto/rand for better uniqueness under concurrent access
 	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		// Fallback to time-based if crypto/rand fails
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+	if _, err := randRead(b); err != nil {
+		// Fallback to time + process-local sequence if crypto/rand fails so
+		// concurrent callers never receive the same ID.
+		return fmt.Sprintf("%d-%d", time.Now().UnixNano(), fallbackIDSeq.Add(1))
 	}
 	return hex.EncodeToString(b)
 }

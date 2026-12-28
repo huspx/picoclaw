@@ -76,7 +76,7 @@ type MatrixChannel struct {
 	since       string
 	directRooms map[string]bool
 	joinedCount map[string]int
-	sentEvents  map[string]struct{}
+	sentEvents  *channels.BoundedCache[string, struct{}]
 
 	txnCounter uint64
 }
@@ -135,7 +135,7 @@ func NewMatrixChannel(
 		syncStorePath:  resolveSyncStorePath(cfg),
 		directRooms:    map[string]bool{},
 		joinedCount:    map[string]int{},
-		sentEvents:     map[string]struct{}{},
+		sentEvents:     channels.NewBoundedCache[string, struct{}](2048, 0),
 	}
 	if len(workspace) > 0 {
 		ch.workspace = strings.TrimSpace(workspace[0])
@@ -417,21 +417,14 @@ func (c *MatrixChannel) recordSentEvent(eventID string) {
 	if eventID == "" {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.sentEvents) >= 2048 {
-		// Bound the cache. These IDs are only used as a fast path for
-		// trigger_on_reply=bot-only; dropping the whole cache is fine because
-		// the fallback fetches the event sender from the homeserver.
-		c.sentEvents = map[string]struct{}{}
-	}
-	c.sentEvents[eventID] = struct{}{}
+	// These IDs are only used as a fast path for trigger_on_reply=bot-only;
+	// LRU eviction is fine because the fallback fetches the event sender from
+	// the homeserver.
+	c.sentEvents.Put(eventID, struct{}{})
 }
 
 func (c *MatrixChannel) wasSentByBot(eventID string) bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	_, ok := c.sentEvents[eventID]
+	_, ok := c.sentEvents.Peek(eventID)
 	return ok
 }
 

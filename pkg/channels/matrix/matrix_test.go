@@ -3,6 +3,7 @@ package matrix
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -805,5 +806,64 @@ func TestEncryptedRoomRejectsPlaintextMedia(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "encrypted file payload") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestSentEventsCacheEvictsOldestAndKeepsRecent(t *testing.T) {
+	ch, _ := newTestChannel(t, "http://127.0.0.1:1", nil)
+
+	ch.recordSentEvent("")
+	if ch.wasSentByBot("") {
+		t.Fatal("empty event ID must not be recorded")
+	}
+
+	for i := range 2048 {
+		ch.recordSentEvent(fmt.Sprintf("$evt-%d", i))
+	}
+	if !ch.wasSentByBot("$evt-0") {
+		t.Fatal("first event should be present before capacity overflow")
+	}
+	if got := ch.sentEvents.Len(); got != 2048 {
+		t.Fatalf("cache size = %d, want 2048", got)
+	}
+
+	ch.recordSentEvent("$evt-new")
+	if ch.wasSentByBot("$evt-0") {
+		t.Fatal("oldest event should be evicted at capacity")
+	}
+	if !ch.wasSentByBot("$evt-1") || !ch.wasSentByBot("$evt-new") {
+		t.Fatal("recent events should remain cached")
+	}
+}
+
+func TestSentEventsCacheConcurrentAccess(t *testing.T) {
+	ch, _ := newTestChannel(t, "http://127.0.0.1:1", nil)
+
+	const workers = 16
+	const perWorker = 200
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(2)
+		go func(id int) {
+			defer wg.Done()
+			for j := range perWorker {
+				ch.recordSentEvent(fmt.Sprintf("$w%d-%d", id, j))
+			}
+		}(i)
+		go func(id int) {
+			defer wg.Done()
+			for j := range perWorker {
+				_ = ch.wasSentByBot(fmt.Sprintf("$w%d-%d", id, j))
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := ch.sentEvents.Len(); got > 2048 {
+		t.Fatalf("cache size = %d, want <= 2048", got)
+	}
+	ch.recordSentEvent("$final")
+	if !ch.wasSentByBot("$final") {
+		t.Fatal("final event missing after concurrent access")
 	}
 }
