@@ -282,8 +282,10 @@ the parity target, not a runtime dependency.
 - WeCom keeps its AMR-only voice-message limit; TTS MP3 falls back to a file attachment.
 - Optional Telegram rich messages (`use_rich_messages`) for final and streamed replies,
   with automatic fallback to standard messages.
-- Bot API 10.5 audit; the adapter uses the 10.1 Rich Messages feature supported by the
-  pinned telego. Ephemeral messages, widgets, TON and `setMySettings` are not enabled.
+- Bot API 10.5 audit; the pinned `telego v1.14.0` now supports Bot API 10.5. The adapter
+  exposes Rich Messages, startup `setMySettings` sync (`bot_settings`) and optional
+  ephemeral approval prompts (`ephemeral_approvals`). Interactive widgets, TON wallet
+  and gift/payment flows, and `sendPaidMedia` remain unwired.
 - `send_image` intent detection and image/sticker sending with Tavily/SerpAPI,
   concurrent candidate downloads, workspace media cache and scheduled cleanup.
 - `search_files` (glob/grep), `download_file`, numbered-text `question` and
@@ -340,8 +342,7 @@ the parity target, not a runtime dependency.
 - WeCom native voice needs MP3 → AMR transcoding; this patch does not transcode.
 - Telegram rich messages fall back to standard messages when the Bot API or client
   rejects them.
-- Bot API 10.2–10.5 features (ephemeral messages, widgets, TON, `setMySettings`) are not
-  enabled; the pinned telego supports Bot API 10.1.
+- Bot API 10.2–10.5: ephemeral approvals and `setMySettings` are wired; interactive widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain not enabled.
 
 ## IM channel parity follow-ups
 

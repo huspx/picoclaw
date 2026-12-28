@@ -33,7 +33,8 @@ Telegram is the **recommended** channel. It's easy to set up and supports voice 
       ],
       "settings": {
         "token": "YOUR_BOT_TOKEN",
-        "use_rich_messages": false
+        "use_rich_messages": false,
+        "ephemeral_approvals": false
       }
     }
   }
@@ -51,6 +52,8 @@ Telegram is the **recommended** channel. It's easy to set up and supports voice 
 | `group_trigger` | object | Group chat trigger settings (`mention_only`, `prefixes`) |
 | `use_markdown_v2` | bool | Use Telegram MarkdownV2 formatting |
 | `use_rich_messages` | bool | Use Bot API rich messages for final replies when supported (default `false`) |
+| `ephemeral_approvals` | bool | In group chats, send approval prompts only to the requesting user as ephemeral messages (default `false`; falls back to normal messages if rejected) |
+| `bot_settings` | object | Optional Bot API 10.5 `setMySettings` fields applied at startup (`can_read_all_group_messages`, `supports_inline_queries`, `inline_query_placeholder`, `inline_feedback_share_denominator`, `callback_query_mode`, etc.) |
 | `media_group_delay_ms` | int | Delay before sending an album (default `500`) |
 | `streaming` | object | Stream partial replies (`enabled`) |
 
@@ -96,6 +99,15 @@ Enable **Rich Messages** on the channel page to use Telegram Bot API rich messag
 final replies. The channel sends the model's Markdown directly and falls back to a
 standard `sendMessage` when the API or client rejects it. Streaming uses rich message
 drafts with the same fallback.
+
+### Bot API 10.5 capabilities
+
+The pinned `telego v1.14.0` supports Telegram Bot API 10.5. PicoClaw exposes:
+
+- **Bot settings**: optional `settings.bot_settings` fields are sent once at startup through `setMySettings`; nil fields are left unchanged. Failures are logged and never block the channel.
+- **Ephemeral approvals**: with `settings.ephemeral_approvals: true`, group approval prompts use `sendMessage` ephemeral parameters addressed to the requester. Resolution edits/deletes via the ephemeral message APIs, and older API servers fall back to regular messages automatically.
+- **Rich messages and drafts**: `use_rich_messages` uses `sendRichMessage`/`sendRichMessageDraft` with standard-message fallback.
+- **Not wired**: interactive HTML widgets (`sendWidget` / `answerWidgetQuery`), TON wallet cards/transfers and gift/payment flows, and `sendPaidMedia` are not exposed by PicoClaw channel features.
 
 ## Troubleshooting
 

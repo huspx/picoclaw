@@ -31,6 +31,8 @@ The Telegram channel uses long polling via the Telegram Bot API for bot-based co
 | use_markdown_v2 | bool   | No       | Enable Telegram MarkdownV2 formatting                              |
 | use_rich_messages | bool | No | Use Bot API rich messages for final replies; falls back to standard messages |
 | media_group_delay_ms | int | No       | Idle delay before processing Telegram media groups/albums. Defaults to 500 ms |
+| ephemeral_approvals | bool | No       | Send group approval prompts only to the requester as ephemeral messages; falls back to normal messages |
+| bot_settings | object | No       | Optional Bot API 10.5 setMySettings fields applied at startup |
 
 ## Voice and rich messages
 

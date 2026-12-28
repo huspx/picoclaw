@@ -33,7 +33,8 @@ Telegram 是**推荐**的通道。设置简单，支持语音转写。
       ],
       "settings": {
         "token": "YOUR_BOT_TOKEN",
-        "use_rich_messages": false
+        "use_rich_messages": false,
+        "ephemeral_approvals": false
       }
     }
   }
@@ -51,6 +52,8 @@ Telegram 是**推荐**的通道。设置简单，支持语音转写。
 | `group_trigger` | object | 群聊触发设置（`mention_only`、`prefixes`） |
 | `use_markdown_v2` | bool | 使用 Telegram MarkdownV2 格式 |
 | `use_rich_messages` | bool | 客户端支持时用 Bot API 富消息发送最终回复（默认 `false`） |
+| `ephemeral_approvals` | bool | 群聊中仅向请求者发送临时审批消息（默认 `false`；API 拒绝时回退普通消息） |
+| `bot_settings` | object | 启动时应用的 Bot API 10.5 `setMySettings` 可选字段（`can_read_all_group_messages`、`supports_inline_queries`、`inline_query_placeholder`、`inline_feedback_share_denominator`、`callback_query_mode` 等） |
 | `media_group_delay_ms` | int | 发送相册前的延迟（默认 `500`） |
 | `streaming` | object | 流式返回部分回复（`enabled`） |
 
@@ -89,6 +92,15 @@ Telegram 语音消息可通过 Groq 的 Whisper 自动转写：
 `send_tts` 生成的 MP3 直接通过 Telegram `SendVoice` 上传，显示为原生语音气泡，不做音频转码；普通音频文件仍作为音频附件发送。
 
 在渠道页开启「富文本消息」后，最终回复使用 Telegram Bot API 富消息发送。PicoClaw 直接发送模型 Markdown；Bot API 或客户端拒绝时自动回退标准 `sendMessage`。流式输出同样使用富消息草稿并保留回退。
+
+### Bot API 10.5 能力
+
+当前锁定的 `telego v1.14.0` 支持 Telegram Bot API 10.5。PicoClaw 已接入：
+
+- **机器人设置**：`settings.bot_settings` 的可选字段在启动时通过 `setMySettings` 同步一次；未填写的字段保持服务端原值。失败只记日志，不阻断渠道启动。
+- **临时审批**：开启 `settings.ephemeral_approvals` 后，群聊审批提示以 ephemeral 参数发给请求者；决断后使用 ephemeral 消息 API 编辑/删除，旧版 API 服务端会自动回退普通消息。
+- **富消息与草稿**：`use_rich_messages` 使用 `sendRichMessage`/`sendRichMessageDraft`，失败回退标准消息。
+- **未接入**：交互式 HTML Widgets（`sendWidget`/`answerWidgetQuery`）、TON 钱包卡片/转账与 Gift/支付流程、`sendPaidMedia` 不由 PicoClaw 渠道功能暴露。
 
 ## 故障排查
 

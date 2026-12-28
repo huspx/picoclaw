@@ -190,7 +190,7 @@ title: 路线图与边界
 - MediaStore `tool:send_tts` 来源标记，只有合成语音进入语音消息路径。
 - 企业微信保持 AMR-only 语音限制；TTS MP3 降级为文件附件。
 - 可选 Telegram 富消息（`use_rich_messages`），支持最终回复与流式草稿，失败自动回退普通消息。
-- 已核对 Bot API 10.5；适配器使用当前 telego 支持的 10.1 Rich Messages。Ephemeral Messages、Widgets、TON 与 `setMySettings` 未启用。
+- 已核对 Bot API 10.5；当前锁定的 `telego v1.14.0` 支持 Bot API 10.5。适配器已接入 Rich Messages、启动时 `setMySettings` 同步（`bot_settings`）与可选临时审批（`ephemeral_approvals`）；交互式 Widgets、TON 钱包/Gift/支付流程与 `sendPaidMedia` 未接入。
 - `send_image` 意图识别与图片/表情包发送；Tavily/SerpAPI 搜索、候选并发下载、workspace 媒体缓存与定时清理。
 - `search_files`（glob/grep）、`download_file`、编号文本 `question` 与会话级 `todo`，全部进入后台工具库卡片。
 - `web_search` 与 `send_image` 共用 Tavily/SerpAPI 配置；Sogou 从运行时移除，Bing Image Search 不接入。
@@ -225,7 +225,7 @@ title: 路线图与边界
 - 不接入 Bing Image Search。
 - 企业微信原生语音需要 MP3 → AMR 转码，本版本不做。
 - Telegram 富消息被 Bot API 或客户端拒绝时回退普通消息。
-- Bot API 10.2–10.5 的 Ephemeral Messages、Widgets、TON 与 `setMySettings` 未启用；当前 telego 支持到 10.1。
+- Bot API 10.2–10.5：临时审批与 `setMySettings` 已接入；交互式 Widgets、TON 钱包/Gift/支付流程与 `sendPaidMedia` 未启用。
 
 ## IM 渠道后续计划
 
