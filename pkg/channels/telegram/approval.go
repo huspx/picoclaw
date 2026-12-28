@@ -28,8 +28,33 @@ var (
 	_ channels.ApprovalCleaner  = (*TelegramChannel)(nil)
 )
 
+// Telegram approval message identifiers are returned to the agent as
+// "messageID" for normal messages and "ephemeral:<id>:<receiverUserID>" for
+// ephemeral prompts so resolution can use the matching edit/delete API.
+func formatTelegramEphemeralMessageRef(receiverUserID int64, messageID int) string {
+	return fmt.Sprintf("ephemeral:%d:%d", messageID, receiverUserID)
+}
+
+// parseTelegramEphemeralMessageRef parses the reference returned by
+// formatTelegramEphemeralMessageRef. It is used by message deletion helpers.
+func parseTelegramEphemeralMessageRef(value string) (receiverUserID int64, messageID int, ok bool) {
+	parts := strings.Split(strings.TrimSpace(value), ":")
+	if len(parts) != 3 || parts[0] != "ephemeral" {
+		return 0, 0, false
+	}
+	messageID, errMsg := strconv.Atoi(parts[1])
+	receiverUserID, errUser := strconv.ParseInt(parts[2], 10, 64)
+	if errMsg != nil || errUser != nil || messageID <= 0 || receiverUserID == 0 {
+		return 0, 0, false
+	}
+	return receiverUserID, messageID, true
+}
+
 // SendApproval sends a plain-text approval prompt with inline Approve/Reject
 // buttons and records requesterID as the sole user allowed to resolve it.
+// When ephemeral_approvals is enabled in group chats, the prompt is sent as an
+// ephemeral message visible only to the requester, with fallback to a normal
+// message if the API server rejects ephemeral parameters.
 func (c *TelegramChannel) SendApproval(
 	ctx context.Context,
 	chatID, requesterID, approvalID, tool, summary string,
@@ -69,7 +94,34 @@ func (c *TelegramChannel) SendApproval(
 		},
 	}
 
+	ephemeral := c.tgCfg != nil && c.tgCfg.EphemeralApprovals && isTelegramGroupChatID(cid)
+	var receiverUserID int64
+	if ephemeral {
+		if parsed, parseErr := strconv.ParseInt(
+			strings.TrimSpace(requesterID),
+			10,
+			64,
+		); parseErr == nil &&
+			parsed != 0 {
+			receiverUserID = parsed
+			tgMsg.EphemeralMessageParameters = &telego.EphemeralMessageParameters{
+				ReceiverUserID: int(parsed),
+			}
+		} else {
+			ephemeral = false
+		}
+	}
+
 	sent, err := c.bot.SendMessage(ctx, tgMsg)
+	if err != nil && ephemeral {
+		logger.WarnCF("telegram", "Ephemeral approval failed; falling back to normal message", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		tgMsg.EphemeralMessageParameters = nil
+		ephemeral = false
+		sent, err = c.bot.SendMessage(ctx, tgMsg)
+	}
 	if err != nil {
 		return "", fmt.Errorf("telegram send approval: %w", err)
 	}
@@ -78,7 +130,18 @@ func (c *TelegramChannel) SendApproval(
 	}
 
 	c.approvals.Store(approvalID, requesterID, 0)
+	if ephemeral {
+		ephemeralID := sent.EphemeralMessageID
+		if ephemeralID == 0 {
+			ephemeralID = sent.MessageID
+		}
+		return formatTelegramEphemeralMessageRef(receiverUserID, ephemeralID), nil
+	}
 	return strconv.Itoa(sent.MessageID), nil
+}
+
+func isTelegramGroupChatID(chatID int64) bool {
+	return chatID < 0
 }
 
 // ClearApproval removes any locally tracked requester binding for approvalID.
@@ -154,7 +217,23 @@ func (c *TelegramChannel) handleApprovalCallback(ctx context.Context, query *tel
 	emptyMarkup := &telego.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telego.InlineKeyboardButton{},
 	}
-	if _, err := c.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
+	if accessible := query.Message.Message(); accessible != nil && accessible.EphemeralMessageID != 0 {
+		ephemeralID := accessible.EphemeralMessageID
+		if err := c.bot.EditEphemeralMessageText(ctx, &telego.EditEphemeralMessageTextParams{
+			ChatID:             tu.ID(chat.ID),
+			ReceiverUserID:     query.From.ID,
+			EphemeralMessageID: ephemeralID,
+			Text:               updatedText,
+			ReplyMarkup:        emptyMarkup,
+		}); err != nil {
+			logger.WarnCF("telegram", "Failed to edit ephemeral approval message after resolution", map[string]any{
+				"chat_id":           compositeChatID,
+				"ephemeral_message": ephemeralID,
+				"approval_id":       approvalID,
+				"error":             err.Error(),
+			})
+		}
+	} else if _, err := c.bot.EditMessageText(ctx, &telego.EditMessageTextParams{
 		ChatID:      tu.ID(chat.ID),
 		MessageID:   msgID,
 		Text:        updatedText,

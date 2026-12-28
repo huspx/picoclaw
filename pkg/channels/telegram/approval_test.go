@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -296,4 +297,138 @@ func TestHandleApprovalCallback_IgnoresNonApprovalPrefix(t *testing.T) {
 		From: telego.User{ID: 42},
 		Data: "other:payload",
 	}))
+}
+
+func TestSendApproval_EphemeralInGroupAndFallback(t *testing.T) {
+	var sendPayloads []map[string]any
+	sendAttempts := 0
+	caller := &stubCaller{
+		callFn: func(_ context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			require.Contains(t, url, "sendMessage")
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(data.BodyRaw, &payload))
+			sendPayloads = append(sendPayloads, payload)
+			sendAttempts++
+			if sendAttempts == 1 {
+				// First attempt is rejected when ephemeral parameters are supplied
+				// (simulates an older/local Bot API server).
+				return nil, errors.New(`api: 400 "Bad Request: EPHEMERAL_MESSAGE_NOT_SUPPORTED"`)
+			}
+			return &ta.Response{Ok: true, Result: []byte(`{"message_id":0,"ephemeral_message_id":777}`)}, nil
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	bc := &config.Channel{Type: config.ChannelTelegram, Enabled: true}
+	tgCfg := &config.TelegramSettings{EphemeralApprovals: true}
+	ch := newApprovalTestChannel(t, caller, msgBus, bc, tgCfg)
+
+	ref, err := ch.SendApproval(context.Background(), "-100123", "42", "ap-eph", "shell", "run")
+	require.NoError(t, err)
+	require.Len(t, sendPayloads, 2)
+	// First attempt carried ephemeral parameters.
+	firstParams, ok := sendPayloads[0]["ephemeral_message_parameters"].(map[string]any)
+	require.True(t, ok, "first attempt should include ephemeral_message_parameters: %#v", sendPayloads[0])
+	assert.Equal(t, float64(42), firstParams["receiver_user_id"])
+	// Fallback attempt omitted ephemeral parameters.
+	_, exists := sendPayloads[1]["ephemeral_message_parameters"]
+	assert.False(t, exists, "fallback attempt must omit ephemeral_message_parameters")
+	// Fallback normal message uses its normal message ID.
+	assert.Equal(t, "0", ref)
+	assert.True(t, ch.approvals.Match("ap-eph", "42"))
+}
+
+func TestSendApproval_EphemeralSuccessReturnsEphemeralRef(t *testing.T) {
+	var payload map[string]any
+	caller := &stubCaller{
+		callFn: func(_ context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			require.Contains(t, url, "sendMessage")
+			require.NoError(t, json.Unmarshal(data.BodyRaw, &payload))
+			return &ta.Response{Ok: true, Result: []byte(`{"message_id":0,"ephemeral_message_id":555}`)}, nil
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	bc := &config.Channel{Type: config.ChannelTelegram, Enabled: true}
+	tgCfg := &config.TelegramSettings{EphemeralApprovals: true}
+	ch := newApprovalTestChannel(t, caller, msgBus, bc, tgCfg)
+
+	ref, err := ch.SendApproval(context.Background(), "-100123", "42", "ap-eph2", "shell", "run")
+	require.NoError(t, err)
+	assert.Equal(t, "ephemeral:555:42", ref)
+	params, ok := payload["ephemeral_message_parameters"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, float64(42), params["receiver_user_id"])
+	assert.True(t, ch.approvals.Match("ap-eph2", "42"))
+}
+
+func TestSendApproval_EphemeralDisabledForPrivateChat(t *testing.T) {
+	var payload map[string]any
+	caller := &stubCaller{
+		callFn: func(_ context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			require.Contains(t, url, "sendMessage")
+			require.NoError(t, json.Unmarshal(data.BodyRaw, &payload))
+			return successResponseWithMessageID(t, 321), nil
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	bc := &config.Channel{Type: config.ChannelTelegram, Enabled: true}
+	tgCfg := &config.TelegramSettings{EphemeralApprovals: true}
+	ch := newApprovalTestChannel(t, caller, msgBus, bc, tgCfg)
+
+	ref, err := ch.SendApproval(context.Background(), "123", "42", "ap-dm-eph", "shell", "run")
+	require.NoError(t, err)
+	assert.Equal(t, "321", ref)
+	_, exists := payload["ephemeral_message_parameters"]
+	assert.False(t, exists)
+}
+
+func TestHandleApprovalCallback_EditsEphemeralMessage(t *testing.T) {
+	var editCalls []telego.EditEphemeralMessageTextParams
+	var regularEdits int
+	caller := &stubCaller{
+		callFn: func(_ context.Context, url string, data *ta.RequestData) (*ta.Response, error) {
+			switch {
+			case strings.Contains(url, "answerCallbackQuery"):
+				return &ta.Response{Ok: true, Result: []byte(`true`)}, nil
+			case strings.Contains(url, "editEphemeralMessageText"):
+				var req telego.EditEphemeralMessageTextParams
+				require.NoError(t, json.Unmarshal(data.BodyRaw, &req))
+				editCalls = append(editCalls, req)
+				return &ta.Response{Ok: true, Result: []byte(`true`)}, nil
+			case strings.Contains(url, "editMessageText"):
+				regularEdits++
+				return successResponseWithMessageID(t, 1), nil
+			default:
+				t.Fatalf("unexpected API call: %s", url)
+				return nil, nil
+			}
+		},
+	}
+	msgBus := bus.NewMessageBus()
+	defer msgBus.Close()
+	bc := &config.Channel{Type: config.ChannelTelegram, Enabled: true}
+	tgCfg := &config.TelegramSettings{}
+	ch := newApprovalTestChannel(t, caller, msgBus, bc, tgCfg)
+	ch.approvals.Store("ap-eph-edit", "42", 0)
+
+	err := ch.handleApprovalCallback(context.Background(), &telego.CallbackQuery{
+		ID:   "q-eph",
+		From: telego.User{ID: 42, FirstName: "Owner"},
+		Data: "approval:ap-eph-edit:approve",
+		Message: &telego.Message{
+			MessageID:          0,
+			EphemeralMessageID: 555,
+			Text:               "Approval required",
+			Chat:               telego.Chat{ID: -100123, Type: "supergroup"},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, editCalls, 1)
+	assert.Equal(t, int64(-100123), editCalls[0].ChatID.ID)
+	assert.Equal(t, int64(42), editCalls[0].ReceiverUserID)
+	assert.Equal(t, 555, editCalls[0].EphemeralMessageID)
+	assert.Contains(t, editCalls[0].Text, "Approved")
+	assert.Zero(t, regularEdits)
 }

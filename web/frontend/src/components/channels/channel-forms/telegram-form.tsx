@@ -56,6 +56,8 @@ export function TelegramForm({
   const typingConfig = asRecord(config.typing)
   const placeholderConfig = asRecord(config.placeholder)
   const placeholderEnabled = asBool(placeholderConfig.enabled)
+  const botSettings = asRecord(config.bot_settings)
+  const botSettingsEnabled = Object.keys(botSettings).length > 0
 
   return (
     <div className="space-y-6">
@@ -209,6 +211,121 @@ export function TelegramForm({
               }
               ariaLabel={t("channels.field.useRichMessages")}
             />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.ephemeralApprovals")}
+              hint={t("channels.form.desc.ephemeralApprovals")}
+              checked={asBool(config.ephemeral_approvals)}
+              onCheckedChange={(checked) =>
+                onChange("ephemeral_approvals", checked)
+              }
+              ariaLabel={t("channels.field.ephemeralApprovals")}
+            />
+          </div>
+
+          <div>
+            <SwitchCardField
+              label={t("channels.field.botSettingsEnabled")}
+              hint={t("channels.form.desc.botSettingsEnabled")}
+              checked={botSettingsEnabled}
+              onCheckedChange={(checked) => {
+                if (!checked) {
+                  onChange("bot_settings", null)
+                  return
+                }
+                onChange("bot_settings", { ...botSettings })
+              }}
+              ariaLabel={t("channels.field.botSettingsEnabled")}
+            />
+            {botSettingsEnabled && (
+              <div className="mt-4 space-y-4">
+                <Field
+                  label={t("channels.field.botSettingsInlinePlaceholder")}
+                  hint={t("channels.form.desc.botSettingsInlinePlaceholder")}
+                >
+                  <Input
+                    value={asString(botSettings.inline_query_placeholder)}
+                    onChange={(e) =>
+                      onChange("bot_settings", {
+                        ...botSettings,
+                        inline_query_placeholder: e.target.value,
+                      })
+                    }
+                  />
+                </Field>
+                <Field
+                  label={t("channels.field.botSettingsFeedbackDenominator")}
+                  hint={t("channels.form.desc.botSettingsFeedbackDenominator")}
+                >
+                  <Input
+                    type="number"
+                    value={
+                      typeof botSettings.inline_feedback_share_denominator ===
+                      "number"
+                        ? botSettings.inline_feedback_share_denominator
+                        : 0
+                    }
+                    onChange={(e) =>
+                      onChange("bot_settings", {
+                        ...botSettings,
+                        inline_feedback_share_denominator:
+                          Number(e.target.value) || 0,
+                      })
+                    }
+                  />
+                </Field>
+                <Field
+                  label={t("channels.field.botSettingsCallbackQueryMode")}
+                  hint={t("channels.form.desc.botSettingsCallbackQueryMode")}
+                >
+                  <Input
+                    value={asString(botSettings.callback_query_mode)}
+                    placeholder="default"
+                    onChange={(e) =>
+                      onChange("bot_settings", {
+                        ...botSettings,
+                        callback_query_mode: e.target.value,
+                      })
+                    }
+                  />
+                </Field>
+                {(
+                  [
+                    [
+                      "can_read_all_group_messages",
+                      "channels.field.botSettingsReadAllGroupMessages",
+                      "channels.form.desc.botSettingsReadAllGroupMessages",
+                    ],
+                    [
+                      "supports_inline_queries",
+                      "channels.field.botSettingsSupportsInlineQueries",
+                      "channels.form.desc.botSettingsSupportsInlineQueries",
+                    ],
+                    [
+                      "can_join_groups",
+                      "channels.field.botSettingsCanJoinGroups",
+                      "channels.form.desc.botSettingsCanJoinGroups",
+                    ],
+                  ] as const
+                ).map(([key, labelKey, hintKey]) => (
+                  <SwitchCardField
+                    key={key}
+                    label={t(labelKey)}
+                    hint={t(hintKey)}
+                    checked={asBool(botSettings[key])}
+                    onCheckedChange={(checked) =>
+                      onChange("bot_settings", {
+                        ...botSettings,
+                        [key]: checked,
+                      })
+                    }
+                    ariaLabel={t(labelKey)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           <div>

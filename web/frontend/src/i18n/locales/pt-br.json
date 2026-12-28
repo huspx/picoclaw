@@ -529,7 +529,15 @@
       "groupAutoReplyJudgeModel": "Modelo avaliador (opcional)",
       "groupAutoReplyQuietHours": "Respeitar horário silencioso",
       "groupAutoReplyAllowedGroups": "Grupos permitidos (opcional)",
-      "groupAutoReplyDeniedGroups": "Grupos bloqueados (opcional)"
+      "groupAutoReplyDeniedGroups": "Grupos bloqueados (opcional)",
+      "ephemeralApprovals": "Aprovações efêmeras (grupos)",
+      "botSettingsEnabled": "Sincronizar configurações do bot do Telegram",
+      "botSettingsInlinePlaceholder": "Texto de exemplo da consulta inline",
+      "botSettingsFeedbackDenominator": "Denominador de feedback de resultado inline escolhido",
+      "botSettingsCallbackQueryMode": "Modo de callback query (default/auto/inline)",
+      "botSettingsReadAllGroupMessages": "Ler todas as mensagens do grupo",
+      "botSettingsSupportsInlineQueries": "Suportar consultas inline",
+      "botSettingsCanJoinGroups": "Pode entrar em grupos"
     },
     "page": {
       "notFound": "Canal \"{{name}}\" não é suportado.",
@@ -686,7 +694,15 @@
         "groupAutoReplyQuietHours": "Reutiliza heartbeat.quiet_hours.",
         "groupAutoReplyAllowedGroups": "Vazio permite todos exceto bloqueados.",
         "groupAutoReplyDeniedGroups": "Tem prioridade sobre a lista de permitidos.",
-        "groupAutoReplyPlatformNote": "Nota: requer permissões para ler mensagens sem @ (Telegram Privacy Mode / Discord Message Content Intent)."
+        "groupAutoReplyPlatformNote": "Nota: requer permissões para ler mensagens sem @ (Telegram Privacy Mode / Discord Message Content Intent).",
+        "ephemeralApprovals": "Em grupos, envia prompts de aprovação apenas ao usuário solicitante como mensagens efêmeras (volta a mensagens normais se a API rejeitar).",
+        "botSettingsEnabled": "Aplica campos opcionais de setMySettings da Bot API ao iniciar o bot.",
+        "botSettingsInlinePlaceholder": "Texto opcional exibido aos usuários nas consultas inline.",
+        "botSettingsFeedbackDenominator": "0 desativa o feedback; valores permitidos: 1, 10, 100 ou 1000.",
+        "botSettingsCallbackQueryMode": "Sobrescrita opcional do modo de callback query.",
+        "botSettingsReadAllGroupMessages": "Desativa o modo privacidade para ler todas as mensagens do grupo.",
+        "botSettingsSupportsInlineQueries": "Ativa ou desativa consultas inline do bot.",
+        "botSettingsCanJoinGroups": "Permite ou bloqueia adicionar o bot a grupos."
       }
     },
     "mqtt": {
@@ -1331,6 +1347,7 @@
       "stream_live": "Ao vivo (SSE)",
       "stream_connecting": "Conectando...",
       "stream_fallback": "Alternado para polling",
+      "poll_error": "Falha no polling de logs: {{error}}",
       "usage_title": "Uso de tokens",
       "usage_source_gateway": "Gateway",
       "usage_source_local": "BD local",

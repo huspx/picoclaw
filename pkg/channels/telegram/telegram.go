@@ -253,6 +253,7 @@ func (c *TelegramChannel) Start(ctx context.Context) error {
 	})
 
 	c.startCommandRegistration(c.ctx, commands.BuiltinDefinitions())
+	c.startBotSettingsSync(c.ctx)
 
 	go func() {
 		if err = bh.Start(); err != nil {
@@ -605,6 +606,13 @@ func (c *TelegramChannel) DeleteMessage(ctx context.Context, chatID string, mess
 	cid, _, err := parseTelegramChatID(chatID)
 	if err != nil {
 		return err
+	}
+	if receiverUserID, ephemeralID, ok := parseTelegramEphemeralMessageRef(messageID); ok {
+		return c.bot.DeleteEphemeralMessage(ctx, &telego.DeleteEphemeralMessageParams{
+			ChatID:             tu.ID(cid),
+			ReceiverUserID:     receiverUserID,
+			EphemeralMessageID: ephemeralID,
+		})
 	}
 	mid, err := strconv.Atoi(messageID)
 	if err != nil {

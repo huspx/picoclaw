@@ -627,7 +627,15 @@
       "groupAutoReplyJudgeModel": "Judge model (optional)",
       "groupAutoReplyQuietHours": "Respect quiet hours",
       "groupAutoReplyAllowedGroups": "Allowed groups (optional)",
-      "groupAutoReplyDeniedGroups": "Denied groups (optional)"
+      "groupAutoReplyDeniedGroups": "Denied groups (optional)",
+      "ephemeralApprovals": "Ephemeral approvals (groups)",
+      "botSettingsEnabled": "Sync Telegram bot settings",
+      "botSettingsInlinePlaceholder": "Inline query placeholder",
+      "botSettingsFeedbackDenominator": "Chosen inline result feedback denominator",
+      "botSettingsCallbackQueryMode": "Callback query mode (default/auto/inline)",
+      "botSettingsReadAllGroupMessages": "Read all group messages",
+      "botSettingsSupportsInlineQueries": "Support inline queries",
+      "botSettingsCanJoinGroups": "Can be added to groups"
     },
     "page": {
       "notFound": "Channel \"{{name}}\" is not supported.",
@@ -784,7 +792,15 @@
         "groupAutoReplyQuietHours": "Reuse heartbeat.quiet_hours to suppress auto-replies during quiet windows.",
         "groupAutoReplyAllowedGroups": "Leave empty to allow all groups not listed in denied groups.",
         "groupAutoReplyDeniedGroups": "Groups listed here never trigger auto-replies (takes precedence over allowlist).",
-        "groupAutoReplyPlatformNote": "Platform note: receiving non-@ group messages requires platform permissions (e.g. disable Telegram Privacy Mode, enable Discord Message Content Intent). Enable Group History archive for best context awareness."
+        "groupAutoReplyPlatformNote": "Platform note: receiving non-@ group messages requires platform permissions (e.g. disable Telegram Privacy Mode, enable Discord Message Content Intent). Enable Group History archive for best context awareness.",
+        "ephemeralApprovals": "In group chats, send approval prompts only to the requesting user as ephemeral messages (falls back to regular messages if the API rejects them).",
+        "botSettingsEnabled": "Apply optional Bot API setMySettings fields when the bot starts.",
+        "botSettingsInlinePlaceholder": "Optional inline query placeholder text shown to users.",
+        "botSettingsFeedbackDenominator": "0 disables feedback; allowed values are 1, 10, 100, or 1000.",
+        "botSettingsCallbackQueryMode": "Optional callback query mode override for the bot.",
+        "botSettingsReadAllGroupMessages": "Disable privacy mode so the bot can read all group messages.",
+        "botSettingsSupportsInlineQueries": "Enable or disable inline queries for the bot.",
+        "botSettingsCanJoinGroups": "Allow or disallow adding the bot to groups."
       }
     },
     "validation": {
@@ -1429,6 +1445,7 @@
       "stream_live": "Live (SSE)",
       "stream_connecting": "Connecting...",
       "stream_fallback": "Polling fallback",
+      "poll_error": "Log polling failed: {{error}}",
       "usage_title": "Token usage",
       "usage_source_gateway": "Gateway",
       "usage_source_local": "Local DB",

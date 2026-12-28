@@ -627,7 +627,15 @@
       "groupAutoReplyJudgeModel": "裁决模型（可选）",
       "groupAutoReplyQuietHours": "遵守勿扰时段",
       "groupAutoReplyAllowedGroups": "允许群白名单（可选）",
-      "groupAutoReplyDeniedGroups": "禁止群黑名单（可选）"
+      "groupAutoReplyDeniedGroups": "禁止群黑名单（可选）",
+      "ephemeralApprovals": "临时审批提示（群聊）",
+      "botSettingsEnabled": "同步 Telegram 机器人设置",
+      "botSettingsInlinePlaceholder": "内联查询占位文案",
+      "botSettingsFeedbackDenominator": "已选内联结果反馈分母",
+      "botSettingsCallbackQueryMode": "回调查询模式（default/auto/inline）",
+      "botSettingsReadAllGroupMessages": "读取全部群消息",
+      "botSettingsSupportsInlineQueries": "支持内联查询",
+      "botSettingsCanJoinGroups": "允许加入群组"
     },
     "page": {
       "notFound": "不支持频道“{{name}}”。",
@@ -784,7 +792,15 @@
         "groupAutoReplyQuietHours": "复用 heartbeat.quiet_hours，勿扰时段内自动静音。",
         "groupAutoReplyAllowedGroups": "留空表示除黑名单外的全部群聊均可评估。",
         "groupAutoReplyDeniedGroups": "黑名单优先级高于白名单，命中群绝不触发自动回复。",
-        "groupAutoReplyPlatformNote": "平台提示：接收非 @ 群消息需开启对应平台权限（如 Telegram 关闭 Privacy Mode、Discord 开启 Message Content Intent；QQ 官方群默认仅推送 @ 事件）。建议同时在「工具 → 群历史」开启归档以获得最佳上下文感知。"
+        "groupAutoReplyPlatformNote": "平台提示：接收非 @ 群消息需开启对应平台权限（如 Telegram 关闭 Privacy Mode、Discord 开启 Message Content Intent；QQ 官方群默认仅推送 @ 事件）。建议同时在「工具 → 群历史」开启归档以获得最佳上下文感知。",
+        "ephemeralApprovals": "在群聊中仅向请求者发送临时审批消息（API 不支持时回退普通消息）。",
+        "botSettingsEnabled": "机器人启动时应用可选的 Bot API setMySettings 字段。",
+        "botSettingsInlinePlaceholder": "可选的用户可见内联查询占位文案。",
+        "botSettingsFeedbackDenominator": "0 表示关闭；允许值 1、10、100 或 1000。",
+        "botSettingsCallbackQueryMode": "可选的回调查询模式覆盖。",
+        "botSettingsReadAllGroupMessages": "关闭隐私模式以读取全部群消息。",
+        "botSettingsSupportsInlineQueries": "启用或禁用机器人内联查询。",
+        "botSettingsCanJoinGroups": "允许或禁止将机器人加入群组。"
       }
     },
     "validation": {
@@ -1429,6 +1445,7 @@
       "stream_live": "实时 (SSE)",
       "stream_connecting": "连接中...",
       "stream_fallback": "已回退轮询",
+      "poll_error": "日志轮询失败：{{error}}",
       "usage_title": "Token 用量",
       "usage_source_gateway": "Gateway",
       "usage_source_local": "本地账本",

@@ -303,8 +303,13 @@ func ValidateAll(cfg *Config) []string {
 				errs = append(errs, "channels.pico.token is required when pico channel is enabled")
 			}
 		case ChannelTelegram:
-			if c, ok := decoded.(*TelegramSettings); ok && c.Token.String() == "" {
-				errs = append(errs, "channels.telegram.token is required when telegram channel is enabled")
+			if c, ok := decoded.(*TelegramSettings); ok {
+				if c.Token.String() == "" {
+					errs = append(errs, "channels.telegram.token is required when telegram channel is enabled")
+				}
+				if err := c.ValidateBotSettings(); err != nil {
+					errs = append(errs, err.Error())
+				}
 			}
 		case ChannelDiscord:
 			if c, ok := decoded.(*DiscordSettings); ok && c.Token.String() == "" {

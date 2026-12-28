@@ -529,7 +529,15 @@
       "groupAutoReplyJudgeModel": "Hodnotící model (volitelný)",
       "groupAutoReplyQuietHours": "Respektovat tichý režim",
       "groupAutoReplyAllowedGroups": "Povolené skupiny (volitelné)",
-      "groupAutoReplyDeniedGroups": "Zakázané skupiny (volitelné)"
+      "groupAutoReplyDeniedGroups": "Zakázané skupiny (volitelné)",
+      "ephemeralApprovals": "Dočasná schválení (skupiny)",
+      "botSettingsEnabled": "Synchronizovat nastavení bota Telegramu",
+      "botSettingsInlinePlaceholder": "Zástupný text inline dotazu",
+      "botSettingsFeedbackDenominator": "Jmenovatel zpětné vazby vybraného inline výsledku",
+      "botSettingsCallbackQueryMode": "Režim callback dotazu (default/auto/inline)",
+      "botSettingsReadAllGroupMessages": "Číst všechny zprávy ve skupině",
+      "botSettingsSupportsInlineQueries": "Podporovat inline dotazy",
+      "botSettingsCanJoinGroups": "Může být přidán do skupin"
     },
     "page": {
       "notFound": "Kanál \"{{name}}\" není podporován.",
@@ -686,7 +694,15 @@
         "groupAutoReplyQuietHours": "Využívá heartbeat.quiet_hours.",
         "groupAutoReplyAllowedGroups": "Prázdné povolí všechny nezakázané skupiny.",
         "groupAutoReplyDeniedGroups": "Má přednost před seznamem povolených.",
-        "groupAutoReplyPlatformNote": "Pozn.: vyžaduje oprávnění pro zprávy bez @ (Telegram Privacy Mode / Discord Message Content Intent)."
+        "groupAutoReplyPlatformNote": "Pozn.: vyžaduje oprávnění pro zprávy bez @ (Telegram Privacy Mode / Discord Message Content Intent).",
+        "ephemeralApprovals": "Ve skupinových chatech posílat výzvy ke schválení jen žadateli jako dočasné zprávy (při odmítnutí API se vrátí k běžné zprávě).",
+        "botSettingsEnabled": "Při spuštění bota použít volitelná pole setMySettings Bot API.",
+        "botSettingsInlinePlaceholder": "Volitelný zástupný text inline dotazu zobrazený uživatelům.",
+        "botSettingsFeedbackDenominator": "0 vypne zpětnou vazbu; povolené hodnoty jsou 1, 10, 100 nebo 1000.",
+        "botSettingsCallbackQueryMode": "Volitelné přepsání režimu callback dotazu.",
+        "botSettingsReadAllGroupMessages": "Vypnout režim soukromí, aby bot mohl číst všechny zprávy ve skupině.",
+        "botSettingsSupportsInlineQueries": "Povolit nebo zakázat inline dotazy bota.",
+        "botSettingsCanJoinGroups": "Povolit nebo zakázat přidání bota do skupin."
       }
     },
     "validation": {
@@ -1331,6 +1347,7 @@
       "stream_live": "Živě (SSE)",
       "stream_connecting": "Připojování...",
       "stream_fallback": "Záložní dotazování",
+      "poll_error": "Dotazování logů selhalo: {{error}}",
       "usage_title": "Spotřeba tokenů",
       "usage_source_gateway": "Gateway",
       "usage_source_local": "Lokální DB",

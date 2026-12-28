@@ -1,6 +1,9 @@
 package config
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type WhatsAppSettings struct {
 	BridgeURL        string `json:"bridge_url"         yaml:"-" env:"PICOCLAW_CHANNELS_WHATSAPP_BRIDGE_URL"`
@@ -23,6 +26,11 @@ type TelegramSettings struct {
 	UseMarkdownV2     bool            `json:"use_markdown_v2"      yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_USE_MARKDOWN_V2"`
 	UseRichMessages   bool            `json:"use_rich_messages"    yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_USE_RICH_MESSAGES"`
 	MediaGroupDelayMS int             `json:"media_group_delay_ms" yaml:"-"               env:"PICOCLAW_CHANNELS_TELEGRAM_MEDIA_GROUP_DELAY_MS"`
+	// EphemeralApprovals sends group approval prompts as user-only ephemeral
+	// messages when enabled. Falls back to normal messages on API rejection.
+	EphemeralApprovals bool `json:"ephemeral_approvals" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_EPHEMERAL_APPROVALS"`
+	// BotSettings optionally synchronizes Bot API 10.5 setMySettings fields at startup.
+	BotSettings *TelegramBotSettings `json:"bot_settings,omitempty" yaml:"-"`
 	// DMAllowFrom / GroupAllowFrom restrict direct and group messages
 	// separately. When either is empty, the channel-level allow_from list
 	// applies to that chat type.
@@ -31,6 +39,25 @@ type TelegramSettings struct {
 	// CommandAllowFrom restricts who may run bot commands. Empty keeps the
 	// historical behavior where every allowed sender may run commands.
 	CommandAllowFrom FlexibleStringSlice `json:"command_allow_from,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_TELEGRAM_COMMAND_ALLOW_FROM"`
+}
+
+// TelegramBotSettings mirrors Bot API 10.5 setMySettings. Nil fields are left unchanged.
+type TelegramBotSettings struct {
+	SupportsInlineQueries          *bool  `json:"supports_inline_queries,omitempty"           yaml:"-"`
+	InlineQueryPlaceholder         string `json:"inline_query_placeholder,omitempty"          yaml:"-"`
+	NeedsInlineQueryLocation       *bool  `json:"needs_inline_query_location,omitempty"       yaml:"-"`
+	InlineFeedbackShareDenominator int    `json:"inline_feedback_share_denominator,omitempty" yaml:"-"`
+	CanJoinGroups                  *bool  `json:"can_join_groups,omitempty"                   yaml:"-"`
+	CanReadAllGroupMessages        *bool  `json:"can_read_all_group_messages,omitempty"       yaml:"-"`
+	CanConnectToBusiness           *bool  `json:"can_connect_to_business,omitempty"           yaml:"-"`
+	CanManageBots                  *bool  `json:"can_manage_bots,omitempty"                   yaml:"-"`
+	SupportsGuestQueries           *bool  `json:"supports_guest_queries,omitempty"            yaml:"-"`
+	SupportsJoinRequestQueries     *bool  `json:"supports_join_request_queries,omitempty"     yaml:"-"`
+	HasTopicsEnabled               *bool  `json:"has_topics_enabled,omitempty"                yaml:"-"`
+	AllowsUsersToCreateTopics      *bool  `json:"allows_users_to_create_topics,omitempty"     yaml:"-"`
+	HasTopicSidebar                *bool  `json:"has_topic_sidebar,omitempty"                 yaml:"-"`
+	CanCommunicateWithBots         *bool  `json:"can_communicate_with_bots,omitempty"         yaml:"-"`
+	CallbackQueryMode              string `json:"callback_query_mode,omitempty"               yaml:"-"`
 }
 
 type FeishuSettings struct {
@@ -425,4 +452,29 @@ type DevicesConfig struct {
 	NotifyChannel string `json:"notify_channel" env:"PICOCLAW_DEVICES_NOTIFY_CHANNEL"`
 	NotifyChatID  string `json:"notify_chat_id" env:"PICOCLAW_DEVICES_NOTIFY_CHAT_ID"`
 	RevealSerial  bool   `json:"reveal_serial"  env:"PICOCLAW_DEVICES_REVEAL_SERIAL"`
+}
+
+// ValidateBotSettings validates optional Telegram Bot API setMySettings fields.
+func (c *TelegramSettings) ValidateBotSettings() error {
+	if c == nil || c.BotSettings == nil {
+		return nil
+	}
+	bs := c.BotSettings
+	if bs.InlineFeedbackShareDenominator != 0 {
+		switch bs.InlineFeedbackShareDenominator {
+		case 1, 10, 100, 1000:
+		default:
+			return fmt.Errorf(
+				"channels.telegram.bot_settings.inline_feedback_share_denominator must be one of 0, 1, 10, 100, 1000",
+			)
+		}
+	}
+	if bs.CallbackQueryMode != "" {
+		switch bs.CallbackQueryMode {
+		case "default", "auto", "inline":
+		default:
+			return fmt.Errorf("channels.telegram.bot_settings.callback_query_mode must be one of default, auto, inline")
+		}
+	}
+	return nil
 }

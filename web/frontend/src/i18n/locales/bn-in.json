@@ -529,7 +529,15 @@
       "groupAutoReplyJudgeModel": "জাজ মডেল (ঐচ্ছিক)",
       "groupAutoReplyQuietHours": "নীরব সময় মানুন",
       "groupAutoReplyAllowedGroups": "অনুমোদিত গ্রুপ (ঐচ্ছিক)",
-      "groupAutoReplyDeniedGroups": "নিষিদ্ধ গ্রুপ (ঐচ্ছিক)"
+      "groupAutoReplyDeniedGroups": "নিষিদ্ধ গ্রুপ (ঐচ্ছিক)",
+      "ephemeralApprovals": "এফেমেরাল অনুমোদন (গ্রুপ)",
+      "botSettingsEnabled": "টেলিগ্রাম বট সেটিংস সিঙ্ক করুন",
+      "botSettingsInlinePlaceholder": "ইনলাইন কোয়েরি প্লেসহোল্ডার",
+      "botSettingsFeedbackDenominator": "নির্বাচিত ইনলাইন ফলাফলের ফিডব্যাক ডিনোমিনেটর",
+      "botSettingsCallbackQueryMode": "কলব্যাক কোয়েরি মোড (default/auto/inline)",
+      "botSettingsReadAllGroupMessages": "সব গ্রুপ বার্তা পড়ুন",
+      "botSettingsSupportsInlineQueries": "ইনলাইন কোয়েরি সমর্থন করুন",
+      "botSettingsCanJoinGroups": "গ্রুপে যোগ করা যাবে"
     },
     "page": {
       "notFound": "চ্যানেল \"{{name}}\" সমর্থিত নয়।",
@@ -686,7 +694,15 @@
         "groupAutoReplyQuietHours": "heartbeat.quiet_hours ব্যবহার করে।",
         "groupAutoReplyAllowedGroups": "খালি রাখলে নিষিদ্ধ ছাড়া সব গ্রুপ অনুমোদিত।",
         "groupAutoReplyDeniedGroups": "অনুমোদিত তালিকার চেয়ে অগ্রাধিকার বেশি।",
-        "groupAutoReplyPlatformNote": "নোট: মেনশন-ছাড়া বার্তার জন্য প্ল্যাটফর্ম অনুমতি প্রয়োজন।"
+        "groupAutoReplyPlatformNote": "নোট: মেনশন-ছাড়া বার্তার জন্য প্ল্যাটফর্ম অনুমতি প্রয়োজন।",
+        "ephemeralApprovals": "গ্রুপ চ্যাটে অনুরোধকারীর জন্য শুধুমাত্র এফেমেরাল বার্তায় অনুমোদন প্রম্পট পাঠান (API না মানলে সাধারণ বার্তায় ফিরে যায়)।",
+        "botSettingsEnabled": "বট চালু হলে ঐচ্ছিক Bot API setMySettings ফিল্ড প্রয়োগ করুন।",
+        "botSettingsInlinePlaceholder": "ব্যবহারকারীদের দেখানো ঐচ্ছিক ইনলাইন কোয়েরি প্লেসহোল্ডার।",
+        "botSettingsFeedbackDenominator": "0 ফিডব্যাক বন্ধ করে; অনুমোদিত মান 1, 10, 100 বা 1000।",
+        "botSettingsCallbackQueryMode": "ঐচ্ছিক কলব্যাক কোয়েরি মোড ওভাররাইড।",
+        "botSettingsReadAllGroupMessages": "সব গ্রুপ বার্তা পড়ার জন্য প্রাইভেসি মোড বন্ধ করুন।",
+        "botSettingsSupportsInlineQueries": "বটের ইনলাইন কোয়েরি চালু/বন্ধ করুন।",
+        "botSettingsCanJoinGroups": "বটকে গ্রুপে যোগ করার অনুমতি দিন বা বাতিল করুন।"
       }
     },
     "validation": {
@@ -1331,6 +1347,7 @@
       "stream_live": "লাইভ (SSE)",
       "stream_connecting": "সংযোগ করা হচ্ছে...",
       "stream_fallback": "পোলিংয়ে ফিরে গেছে",
+      "poll_error": "লগ পোলিং ব্যর্থ হয়েছে: {{error}}",
       "usage_title": "টোকেন ব্যবহার",
       "usage_source_gateway": "Gateway",
       "usage_source_local": "স্থানীয় ডেটাবেস",
