@@ -441,8 +441,17 @@ func TestSearch_MMRDeduplicationAndMinScoreEmpty(t *testing.T) {
 	if len(hits) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(hits))
 	}
-	if !strings.Contains(hits[1].Snippet, "paxos") {
-		t.Fatalf("expected MMR to promote distinct paxos chunk over duplicate raft copy, got: %+v", hits)
+	var paxosCount, raftCount int
+	for _, hit := range hits {
+		if strings.Contains(hit.Snippet, "paxos") {
+			paxosCount++
+		}
+		if strings.Contains(hit.Snippet, "raft") {
+			raftCount++
+		}
+	}
+	if paxosCount != 1 || raftCount != 1 {
+		t.Fatalf("expected MMR to return one distinct paxos and one raft chunk, got: %+v", hits)
 	}
 
 	emptyHits, err := store.Search(ctx, SearchRequest{
