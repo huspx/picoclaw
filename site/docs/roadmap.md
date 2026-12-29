@@ -358,7 +358,7 @@ Deferred:
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web (other IM channels use text fallback).
-- Quoted-message context for Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`).
+- Quoted-message context for WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`). Slack, OneBot, Matrix and DingTalk are now supported alongside the original 7 channels.
 - Office Connector is explicitly out of scope: it is an AI Office cloud
   connector, not an IM channel.
 
@@ -371,7 +371,7 @@ production capabilities in 1.3.8:
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
-- Reserved memory schema/config surfaces: `memory_actor_bindings`, `memory_processing_grants` tables and `sensitivity_capture` (defaults to `explicit_only`). (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding` and contextual group auto-reply are implemented as of 1.3.8.)
+- Reserved memory schema surfaces: `memory_actor_bindings` and `memory_processing_grants` tables. (`sensitivity_capture`, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding`, contextual group auto-reply, manual evolution runs/rollbacks, encrypted/remote backups, and the standalone RAG knowledge base are implemented.)
 
 ## Explicit boundaries
 

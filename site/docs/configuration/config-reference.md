@@ -412,6 +412,46 @@ The dashboard treats custom `dimensions` without a matching preset as a custom s
 | `llm_enabled` | bool | `false` | Separate opt-in switch for evolution cold-path/judge/draft model calls. Off uses local heuristics only. |
 | `llm_allowed_receivers` | array | `[]` | Authorized receivers in `provider` or `provider/model` form. Empty means no external model calls; each call is checked against this list, and private or unmarked-source records are not sent. |
 
+Manual cold-path runs, backup listing, diff previews (with drift detection), and safe rollbacks (creating a `pre-rollback` backup first) are available via `picoclaw evolution status|run|backups|rollback`, `/api/evolution/*`, and the dashboard.
+
+### `backup`
+
+Optional top-level archive encryption and remote sync settings. Secrets (`backup.encryption.passphrase`, `backup.remote.webdav.password`, `backup.remote.s3.secret_access_key`) are stored only in `.security.yml`.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `encryption.enabled` | bool | `false` | Enable streaming authenticated encryption (`.tar.gz.enc`) for new backups |
+| `encryption.kdf` | string | `"argon2id"` | Key derivation function |
+| `encryption.passphrase` | SecureString | `""` | Minimum 8 characters when encryption is enabled (`.security.yml` only) |
+| `remote.enabled` | bool | `false` | Enable remote backup synchronization |
+| `remote.provider` | string | `""` | `webdav` or `s3` |
+| `remote.sync_memory` | bool | `false` | Synchronize memory backup archives |
+| `remote.sync_full` | bool | `false` | Synchronize full-installation archives (requires `encryption.enabled=true` and passphrase) |
+| `remote.retention` | int | `5` | Remote archives retained per scope (`1–100`) |
+| `remote.auto_sync` | bool | `false` | Automatically sync newly created backups |
+| `remote.webdav.*` | object | `{}` | `url`, `username`, `password`, `prefix`, `allow_insecure_http`, `allow_private_network` |
+| `remote.s3.*` | object | `{}` | `endpoint`, `region`, `bucket`, `prefix`, `access_key_id`, `secret_access_key`, `use_path_style`, `allow_insecure_http`, `allow_private_network` |
+
+See [Long-term memory](../memory.md#backup-and-restore) for CLI commands (`memory remote test|list|sync|pull`) and sync state details.
+
+### `tools.knowledge`
+
+Optional standalone SQLite RAG knowledge base (`<workspace>/knowledge/rag.db`), separate from `memory.db` Schema v4.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Enable the read-only `knowledge_search` tool |
+| `chat_scope.private` | bool | `true` | Allow in private chats |
+| `chat_scope.group` | bool | `false` | Allow in group/public chats (restricted to `shared` collections) |
+| `db_path` | string | `"knowledge/rag.db"` | Standalone SQLite index path, relative to workspace |
+| `embedding_model` | string | `""` | Optional embedding model alias; falls back to `memory.embedding_model` |
+| `max_file_size_mb` | int | `20` | Single-file ingestion limit (MiB) |
+| `max_total_size_mb` | int | `512` | Total managed document storage limit (MiB) |
+| `top_k` | int | `5` | Default chunks returned by `search` |
+| `min_score` | float | `0.15` | Minimum relevance score in `(0, 1]` |
+
+See [Tools Configuration](./tools.md#knowledge-base-toolsknowledge--knowledge_search) for full details.
+
 ### `voice.tts`
 
 Provider profiles under `voice.tts.providers.<id>` accept:

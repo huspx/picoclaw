@@ -61,6 +61,7 @@ workspace/
 | `budget_tokens` | `1200` | 总注入预算。固定块正常分配 50%；基础内容最多占固定块的 70%。首条核心 boundary 可以溢出固定分配。 |
 | `auto_extract` | `true` | 每轮结束后运行规则抽取。群聊与公开会话跳过。 |
 | `review_required` | `true` | 不确定的记忆进入 `pending_review`，复核前不注入。 |
+| `sensitivity_capture` | `"explicit_only"` | 非密钥敏感信息捕获策略：`off`（拒绝敏感候选）、`explicit_only`（仅规则路径识别到明确“记住”时捕获，被动规则与 LLM 抽取跳过）或 `on`（允许捕获）。密码/验证码/API Key/私钥等密钥始终拒绝，被允许的敏感候选强制进入 `pending_review`。 |
 | `boundary_proposal_channels` | `["pico"]` | 允许生成模型 boundary 提案的 Pico 类型 Web 聊天实例；显式 `[]` 禁用，IM 渠道类型会被忽略。提案在 owner 于记忆后台批准前保持 pending。 |
 | `private_channel_exclusions` | `[]` | 默认所有渠道可读 `audience=private` 记忆；列出要排除的渠道。 |
 | `inject_fictional` | `false` | 角色扮演记忆是否可进入真实对话。 |
@@ -85,7 +86,7 @@ workspace/
 
 已废弃的 `private_channels` 仍会被接受以保证旧配置可加载，但值会被忽略。请使用 `private_channel_exclusions`。
 
-若干策略开关为 opt-in，默认关闭：`sensitivity_capture`、`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`allow_tool_forwarding`。缺失字段保持安全默认值；旧配置不会静默开启外发。规则抽取与本地摘要仍是默认路径；模型抽取、Embedding 与主动联系已实现但必须显式开启。
+若干策略开关为 opt-in，默认关闭：`summary_enabled`、`llm_extraction_enabled`、`semantic_retrieval_enabled`、`proactive_recall_enabled`、`allow_tool_forwarding`；`sensitivity_capture` 默认为 `explicit_only`。缺失字段保持安全默认值；旧配置不会静默开启外发。规则抽取与本地摘要仍是默认路径；模型抽取、Embedding 与主动联系已实现但必须显式开启。
 
 ## 记忆模型
 
@@ -200,7 +201,8 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 记忆设置页支持两种归档范围：
 
 - **记忆备份**：`memory/backups/memory-backup-<时间>.tar.gz`，包含 `memory.db`、`forget-ledger.db` 与 manifest。先合并 WAL，再在共享写屏障下用 `VACUUM INTO` 生成两个一致快照；manifest 记录配对证明（`pairing_version: 1`、主库 revision、账本 UUID/key ID/水位/义务计数与摘要）和校验和。归档写入后回读校验，只保留 `memory.backup_retention` 份（默认 2）。
-- **整机迁移**：`PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、launcher 登录库、模型目录、home 的 state/skills 与 workspace（会话、人格文件、cron 和一致的 SQLite 快照）。manifest 同样携带记忆配对证明；解包限制条目数、累计展开字节与路径长度，并双向核对 manifest 与实际文件。logs、cache、media、`runtime-user-env`、`.git`、`node_modules` 与嵌套记忆备份会被排除。归档含明文密钥，不加密。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部记忆库请先移入或改用记忆备份。
+- **整机迁移**：`PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`（加密时为 `.tar.gz.enc`），包含 `config.json`、`.security.yml`、`launcher-auth.db`、`model_catalogs.json`、home 的 `skills/` 与 `state/` 及 workspace（会话、人格文件、cron、`<workspace>/knowledge/docs/` + `manifest.json` 和一致的 SQLite 快照）。manifest 同样携带记忆配对证明；解包限制条目数、累计展开字节与路径长度，并双向核对 manifest 与实际文件。logs、cache、media、可重建的知识库索引（`knowledge/rag.db` 及 `-wal`/`-shm`）与 `knowledge/.locks/`、`runtime-user-env`、`.git`、`node_modules` 与嵌套记忆备份会被排除。整机还原后可通过 `/knowledge` 页面横幅或 `picoclaw knowledge rebuild` 一键重建索引。未加密归档含明文密钥；开启 `backup.encryption` 后改为流式认证加密 `.tar.gz.enc`。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部记忆库请先移入或改用记忆备份。
+- **归档加密与远端同步（WebDAV / S3）**：顶层 `backup.encryption`（`enabled`、`kdf` 默认 `argon2id`、`passphrase` 至少 8 字符且仅存于 `.security.yml`）生成 `.tar.gz.enc` 归档；列出归档无需口令，上传与排队还原支持可选口令。顶层 `backup.remote` 支持 `webdav` 与 `s3`（`retention` 默认 `5`，范围 `1–100`），使用独立跨进程锁并将状态写入 `<PICOCLAW_HOME>/state/backup-sync-state.json`，凭据仅保存在 `.security.yml`。开启 `backup.remote.sync_full` 时强制要求开启加密并配置口令，禁止明文上传整机备份。可在「记忆 → 设置」或 `picoclaw memory remote test|list|sync|pull <name>` 中操作。
 
 还原采用排队 + 启动前应用。记忆还原由 launcher 或 gateway 在打开 Store 前应用；整机还原由 launcher 在读取配置前应用，必须完全重启 PicoClaw。完全停止进程后也可用 CLI 立即应用整机还原。当前文件会移动到 `backups/pre-*-restore-*`，回滚 manifest 记录每项原路径与回滚路径；安装、迁移或结构校验失败时会按原路径恢复原文件。
 
@@ -210,7 +212,7 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 
 `memory.backup_auto_enabled` 与 `memory.backup_interval_hours` 可开启自动记忆备份（默认关闭）。待还原可取消，仪表盘显示最近还原与恢复后健康状态（Schema、账本、intent、cleanup）。跨进程锁串行化备份与还原（包括移动安装目录），gateway/资源租约通过共享锁目录协调。
 
-CLI：`picoclaw memory backup [--full]`、`list-backups [--full]`、`restore --archive NAME [--full] [--migrate] [--yes] [--apply]`、`cancel-restore [--full]`。
+CLI：`picoclaw memory backup [--full] [--encrypt] [--passphrase PASS]`、`list-backups [--full]`、`restore --archive NAME [--full] [--migrate] [--passphrase PASS] [--yes] [--apply]`、`cancel-restore [--full]` 以及 `remote test|list|sync|pull <name>`（亦支持 `PICOCLAW_BACKUP_PASSPHRASE` 环境变量）。
 
 ## 控制台
 
@@ -255,6 +257,6 @@ picoclaw memory render
 
 ## 明确边界
 
-自 1.3.5 起，持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、零迁移多域关系状态/胶囊，以及 `summary_enabled` / `allow_tool_forwarding` 守卫均已接线。仍预留但未接线的基础设施为 `memory_actor_bindings`、`memory_processing_grants` 表以及 `sensitivity_capture` 配置字段（默认 `explicit_only`）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
+自 1.3.5 起，持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、零迁移多域关系状态/胶囊，以及 `summary_enabled` / `allow_tool_forwarding` 守卫均已接线。`sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）也已在配置与记忆设置页生效。仍预留但未接线的基础设施为 `memory_actor_bindings` 与 `memory_processing_grants` 表。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

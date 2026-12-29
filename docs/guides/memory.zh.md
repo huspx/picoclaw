@@ -34,6 +34,7 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
+  "sensitivity_capture": "explicit_only",
   "boundary_proposal_channels": ["pico"],
   "episodic_retention_days": 365,
   "proactive_recall_enabled": false,
@@ -63,6 +64,7 @@ workspace/
 - `auto_extract`：每轮结束后抽取候选记忆；群聊/公开会话不参与抽取。
 - `llm_extraction_enabled`（默认关闭）：开启后用模型做抽取，失败自动降级规则抽取；`extract_model` 指定 `model_list` 中的模型名，留空时回退轻量模型（`routing.light_model`）再回退主模型。模型输出按非可信数据处理：`layer` 只允许 `profile`/`episodic`，数值裁剪到 `[0,1]`；`review_required` 开启时全部候选进入待审核。抽取 prompt 版本记录在 `sources.prompt_version`（`extraction_prompt_v1`），抽取模型记录在 `sources.extraction_model`。
 - `review_required`：新抽取的未知领域记忆进入待审核队列，不进入提示词。
+- `sensitivity_capture`（默认 `"explicit_only"`）：控制自动/抽取流程对非密钥类敏感信息的处理策略。支持 `off`（拒绝敏感候选）、`explicit_only`（仅在规则路径识别到明确“记住”指令时允许捕获，被动规则与 LLM 抽取跳过）和 `on`（允许捕获敏感候选）。无论哪种模式，密码、验证码、API Key、私钥等密钥始终被拒绝；被允许的敏感候选统一强制进入 `pending_review`。
 - `boundary_proposal_channels`：允许发起模型 boundary 提案的 Web 聊天渠道名，只接受 Pico 类型实例；字段缺失时默认 `["pico"]`，显式空列表禁用该能力。即使 IM 实例名称被列入，也会因渠道类型不是 Pico 而被忽略。提案在记忆后台批准前不会写入实际记忆，也不会进入提示词。
 - `private_channel_exclusions`（0.7.3）：默认所有渠道都能读取 `audience=private` 的记忆；把不想读取的渠道加进排除列表即可，设置页提供默认全选的复选框。旧字段 `private_channels` 已废弃且不再读取。群聊/公开会话无论配置如何始终不可见（0.7.10 起提示词与工具路径同样强制执行）。
 - `inject_fictional`：是否把角色扮演/虚构记忆注入真实对话，默认关闭。
@@ -288,9 +290,9 @@ picoclaw memory migrate
 
 ### 整机迁移
 
-整机归档位于 `PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`，包含 `config.json`、`.security.yml`、`launcher-auth.db`、`model_catalogs.json`、home 下的 `skills/` 与 `state/`，以及 workspace 中的会话历史、人格文件、cron 状态和一致的 SQLite 快照。`workspace/memory/backups`、`workspace/media`、logs、cache、`runtime-user-env`、`.git`、`node_modules` 和嵌套备份会被排除。每个文件都有校验和，内嵌 SQLite 都会做完整性检查。
+整机归档位于 `PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`（启用加密时为 `.tar.gz.enc`），包含 `config.json`、`.security.yml`、`launcher-auth.db`、`model_catalogs.json`、home 下的 `skills/` 与 `state/`，以及 workspace 中的会话历史、人格文件、cron 状态、`<workspace>/knowledge/docs/` 与 `manifest.json`（托管 RAG 原文档）和一致的 SQLite 快照。`workspace/memory/backups`、`workspace/media`、可重建的知识库索引（`knowledge/rag.db` 及 `-wal`/`-shm`）与 `knowledge/.locks/`、logs、cache、`runtime-user-env`、`.git`、`node_modules` 和嵌套备份会被排除。整机还原后可通过 `/knowledge` 页面横幅或 `picoclaw knowledge rebuild` 一键重建索引。每个文件都有校验和，内嵌 SQLite 都会做完整性检查。
 
-归档包含 `.security.yml` 的明文密钥；文件权限 0600、目录 0700，**不提供加密**。请按敏感数据保管。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部绝对路径的记忆库请先移入 workspace，或改用记忆备份。
+未开启加密时，归档包含 `.security.yml` 的明文密钥（文件权限 `0600`、目录 `0700`），请按敏感数据保管；开启 `backup.encryption` 后生成流式认证加密归档 `.tar.gz.enc`，且开启 `backup.remote.sync_full` 时强制要求启用加密并配置口令。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部绝对路径的记忆库请先移入 workspace，或改用记忆备份。
 
 整机还原会替换配置、密钥、home 状态和 workspace。它由 launcher 在**读取配置之前**应用，因此必须完全重启 PicoClaw；只重启网关不会生效。CLI 用户可在完全停止 gateway 后执行：
 
@@ -301,6 +303,50 @@ picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 还原前会把当前配置、密钥和 workspace 移到 `backups/pre-full-restore-*`。配置加载、记忆校验、v3 迁移、账本比较或恢复后结构校验失败时自动回滚；如果回滚本身无法完成，错误会明确给出保全原件所在的回滚目录，不会虚报成功。替换前会记录回滚清单，按逆序把所有已移动路径恢复到原位置，因此自定义的绝对 workspace 或配置路径也会回到原位。路径重叠和跨文件系统移动会在移动任何文件前被拒绝。若记忆归档的遗忘账本比当前账本旧，会被拒绝，避免已遗忘内容复活。
 
 整机归档解压有累计预算：最多 50,000 个条目、展开总计 16 GiB、单条目路径 4,096 字节且深度不超过 64 级、`home/config.json` 最大 32 MiB、manifest 最大 2 MiB，gzip 尾部最多 1 MiB。manifest 与实际条目清单双向核对，并逐个校验文件摘要与大小。解压先在暂存目录进行；失败会清理暂存产物，不会触碰旧安装。
+
+### 归档加密与远端同步（WebDAV / S3）
+
+顶层 `backup` 配置支持流式归档加密与远端同步（敏感凭据仅保存在 `.security.yml`，不会明文写入 `config.json`）：
+
+```json
+"backup": {
+  "encryption": {
+    "enabled": false,
+    "kdf": "argon2id"
+  },
+  "remote": {
+    "enabled": false,
+    "provider": "webdav",
+    "sync_memory": true,
+    "sync_full": false,
+    "retention": 5,
+    "auto_sync": false,
+    "webdav": {
+      "url": "https://dav.example.com/picoclaw",
+      "username": "",
+      "prefix": "",
+      "allow_insecure_http": false,
+      "allow_private_network": false
+    },
+    "s3": {
+      "endpoint": "https://s3.example.com",
+      "region": "us-east-1",
+      "bucket": "my-bucket",
+      "prefix": "picoclaw/",
+      "access_key_id": "",
+      "use_path_style": false,
+      "allow_insecure_http": false,
+      "allow_private_network": false
+    }
+  }
+}
+```
+
+- **凭据隔离**：`backup.encryption.passphrase`（开启时至少 8 个字符）、`backup.remote.webdav.password`、`backup.remote.s3.secret_access_key` 仅存于 `.security.yml`。
+- **加密归档**：扩展名为 `.tar.gz.enc`（默认 KDF `argon2id`）。列出归档无需口令；上传与排队还原支持可选口令输入。CLI 按 `--passphrase` → `PICOCLAW_BACKUP_PASSPHRASE` 环境变量 → 配置口令的顺序读取。
+- **整机远端同步安全策略**：开启 `backup.remote.sync_full` 时强制要求开启 `backup.encryption.enabled` 并配置非空口令，禁止明文上传含 `.security.yml` 与 `launcher-auth.db` 的整机备份；记忆备份远端同步可按需开启加密。
+- **同步状态与保留策略**：使用独立跨进程锁，状态记录在 `<PICOCLAW_HOME>/state/backup-sync-state.json`，按备份类型精准裁剪远端过期归档（`retention` 默认 `5`，范围 `1–100`）。
+- **后台与 API**：「记忆 → 设置」提供备份加密与远端同步表单、测试连接、立即同步、远端列表与拉取到本地操作（`GET/PUT /api/backup/settings`、`POST /api/backup/remote/test`、`GET /api/backup/remote/list`、`POST /api/backup/remote/sync`、`POST /api/backup/remote/pull`）。
 
 ### 计划、取消与校验
 
@@ -313,10 +359,14 @@ picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 CLI 等价命令：
 
 ```text
-picoclaw memory backup [--full]
+picoclaw memory backup [--full] [--encrypt] [--passphrase PASS]
 picoclaw memory list-backups [--full]
-picoclaw memory restore --archive NAME [--full] [--migrate] [--yes] [--apply]
+picoclaw memory restore --archive NAME [--full] [--migrate] [--passphrase PASS] [--yes] [--apply]
 picoclaw memory cancel-restore [--full]
+picoclaw memory remote test
+picoclaw memory remote list
+picoclaw memory remote sync
+picoclaw memory remote pull <name>
 ```
 
 不带 `--yes` 时只做校验预览；`--apply` 可立即应用记忆或整机还原，但必须先停止所有 PicoClaw 进程（包括 gateway）。

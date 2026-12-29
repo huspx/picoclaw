@@ -127,4 +127,4 @@ The bot reacts with a 👀 emoji to acknowledge receipt of a message.
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies inside a thread (`thread_ts != event.ts`), PicoClaw calls `conversations.history` to fetch the root message in the same channel and attaches a single-level reply snapshot as untrusted reference data (`<im_reply_to>`). Add `channels:history`, `groups:history`, and `mpim:history` to Bot Token Scopes (no user token required); missing scopes degrade to `permission-denied`. Quoted images are downloaded and follow existing image limits; files, audio, and video keep only a type and filename summary. Quoted text never affects command, approval, or question matching.

@@ -34,6 +34,7 @@ workspace/
   "private_channel_exclusions": [],
   "inject_fictional": false,
   "review_required": true,
+  "sensitivity_capture": "explicit_only",
   "boundary_proposal_channels": ["pico"],
   "episodic_retention_days": 365,
   "proactive_recall_enabled": false,
@@ -63,6 +64,7 @@ workspace/
 - `auto_extract`: run extraction after each turn. Group/public chats are skipped: shared conversation never enters the personal profile.
 - `llm_extraction_enabled` (off by default): use the model for extraction with automatic fallback to rule extraction on failure. `extract_model` names a `model_list` entry; when empty it falls back to the light model (`routing.light_model`) and then the primary model. Model output is untrusted: `layer` is limited to `profile`/`episodic`, numbers are clamped to `[0,1]`, and with `review_required` every candidate waits for review. The prompt version is recorded in `sources.prompt_version` (`extraction_prompt_v1`) and the model in `sources.extraction_model`.
 - `review_required`: uncertain memories enter `pending_review` and are not injected.
+- `sensitivity_capture` (default `"explicit_only"`): controls how non-secret sensitive information is captured during automatic/extraction writes. Accepted values are `off` (reject sensitive candidates), `explicit_only` (capture sensitive facts only from explicit rule-based imperative "remember" statements; passive rules and LLM extraction skip them), and `on` (allow sensitive candidates). Secrets (passwords, verification codes, API keys, private keys) are always rejected regardless of mode, and allowed sensitive candidates are forced to `pending_review`.
 - `boundary_proposal_channels`: web chat channel names (Pico-type instances only) that may create model boundary proposals. Defaults to `["pico"]` when the field is absent; an explicit empty list disables the path. IM channel types are ignored even when their instance name is listed. Proposals remain pending and do not enter prompts until approved in the memory dashboard.
 - `private_channel_exclusions` (0.7.3): every channel reads `audience=private` memories by default; add the channels you want to opt out. The settings page renders this as checkboxes, checked by default. The old `private_channels` field is no longer read. Group/public chats stay invisible regardless of this setting; since 0.7.10 the prompt and tool paths enforce this as well.
 - `inject_fictional`: whether role-play memories may enter real conversations (off by default).
@@ -286,9 +288,9 @@ Restore validation is strict. If the active ledger is missing, corrupt, unreadab
 
 ### Full installation migration
 
-A full archive is `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz`. It contains `config.json`, `.security.yml`, `launcher-auth.db`, `model_catalogs.json`, the home `skills/` and `state/` trees, and the workspace with session history, personality files, cron state and consistent SQLite snapshots. `workspace/memory/backups`, `workspace/media`, logs, caches, `runtime-user-env`, `.git`, `node_modules` and nested backup archives are excluded. Every file is checksummed and every embedded SQLite database is integrity-checked.
+A full archive is `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` (or `.tar.gz.enc` when encrypted). It contains `config.json`, `.security.yml`, `launcher-auth.db`, `model_catalogs.json`, the home `skills/` and `state/` trees, and the workspace with session history, personality files, cron state, `<workspace>/knowledge/docs/` + `manifest.json` (managed RAG source documents), and consistent SQLite snapshots. `workspace/memory/backups`, `workspace/media`, the rebuildable knowledge index (`knowledge/rag.db`, `-wal`/`-shm`) and `knowledge/.locks/`, logs, caches, `runtime-user-env`, `.git`, `node_modules` and nested backup archives are excluded. After a full restore, rebuild the knowledge index from the `/knowledge` banner or `picoclaw knowledge rebuild`. Every file is checksummed and every embedded SQLite database is integrity-checked.
 
-The archive contains plaintext secrets from `.security.yml`; it is written 0600 in a 0700 directory, and encryption is intentionally not provided. Treat it as sensitive data. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup instead.
+When encryption is disabled, the archive contains plaintext secrets from `.security.yml` and is written `0600` in a `0700` directory; treat it as sensitive data. Enabling `backup.encryption` writes authenticated streaming `.tar.gz.enc` archives instead, and `backup.remote.sync_full` requires encryption to be enabled with a passphrase before uploading full archives. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup instead.
 
 A full restore replaces the configuration, secrets, home state and workspace. It is applied by the launcher **before the configuration is loaded**, so it requires a complete PicoClaw restart; restarting only the gateway is not enough. CLI users can apply it after stopping the gateway:
 
@@ -299,6 +301,50 @@ picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 The current configuration, secrets and workspace are moved to `backups/pre-full-restore-*` before installation. A failed config load, memory validation, v3 migration, ledger comparison, or post-restore structural check is rolled back; if rollback itself cannot complete, the error names the preserved rollback directory instead of reporting success. The replacement uses a recorded rollback manifest and restores every moved path in reverse order, so custom absolute workspace or config paths return to their original locations. Path overlap and cross-filesystem moves are rejected before any file is moved. A memory archive whose forget ledger is older than the active ledger is refused because it could resurrect forgotten memories.
 
 Full archives are extracted with cumulative budgets: at most 50,000 entries, 16 GiB of expanded data, 4,096 bytes per entry path and 64 path segments, a 32 MiB `home/config.json` and a 2 MiB manifest, plus a 1 MiB trailing-gzip limit. The manifest is checked against the actual entry list in both directions, and every file hash/size is verified. Extraction happens in a staged directory; failures remove the staging output before installation.
+
+### Archive encryption and remote sync (WebDAV / S3)
+
+Top-level `backup` configuration adds optional streaming archive encryption and remote synchronization (secrets are persisted only in `.security.yml`, never in `config.json`):
+
+```json
+"backup": {
+  "encryption": {
+    "enabled": false,
+    "kdf": "argon2id"
+  },
+  "remote": {
+    "enabled": false,
+    "provider": "webdav",
+    "sync_memory": true,
+    "sync_full": false,
+    "retention": 5,
+    "auto_sync": false,
+    "webdav": {
+      "url": "https://dav.example.com/picoclaw",
+      "username": "",
+      "prefix": "",
+      "allow_insecure_http": false,
+      "allow_private_network": false
+    },
+    "s3": {
+      "endpoint": "https://s3.example.com",
+      "region": "us-east-1",
+      "bucket": "my-bucket",
+      "prefix": "picoclaw/",
+      "access_key_id": "",
+      "use_path_style": false,
+      "allow_insecure_http": false,
+      "allow_private_network": false
+    }
+  }
+}
+```
+
+- **Credentials in `.security.yml`**: store `backup.encryption.passphrase` (minimum 8 characters when enabled), `backup.remote.webdav.password`, and `backup.remote.s3.secret_access_key` exclusively in `.security.yml`.
+- **Encrypted archives**: use `.tar.gz.enc` (default KDF `argon2id`). Listing archives does not require the passphrase; uploading and queuing a restore accept an optional passphrase. CLI commands read `--passphrase`, `PICOCLAW_BACKUP_PASSPHRASE`, or the configured passphrase.
+- **Full-backup sync policy**: enabling `backup.remote.sync_full` requires `backup.encryption.enabled=true` with a non-empty passphrase, preventing plaintext upload of `.security.yml` and `launcher-auth.db`. Memory-only remote sync can enable encryption on demand.
+- **Sync state & retention**: remote sync uses its own cross-process lock, persists status in `<PICOCLAW_HOME>/state/backup-sync-state.json`, and prunes old remote archives per scope (`retention`, default `5`, range `1–100`).
+- **Dashboard & API**: **Memory → Settings** provides encryption/remote forms, connection testing, sync-now, remote listing, and pull-to-local actions (`GET/PUT /api/backup/settings`, `POST /api/backup/remote/test`, `GET /api/backup/remote/list`, `POST /api/backup/remote/sync`, `POST /api/backup/remote/pull`).
 
 ### Schedule, cancel and verify
 
@@ -311,10 +357,14 @@ Regular restore commands and the dashboard never replace a ledger they cannot co
 CLI equivalents:
 
 ```text
-picoclaw memory backup [--full]
+picoclaw memory backup [--full] [--encrypt] [--passphrase PASS]
 picoclaw memory list-backups [--full]
-picoclaw memory restore --archive NAME [--full] [--migrate] [--yes] [--apply]
+picoclaw memory restore --archive NAME [--full] [--migrate] [--passphrase PASS] [--yes] [--apply]
 picoclaw memory cancel-restore [--full]
+picoclaw memory remote test
+picoclaw memory remote list
+picoclaw memory remote sync
+picoclaw memory remote pull <name>
 ```
 
 Without `--yes`, `restore` only verifies and prints the preview. `--apply` applies the queued memory or full restore immediately and requires all PicoClaw processes (including the gateway) to be stopped.

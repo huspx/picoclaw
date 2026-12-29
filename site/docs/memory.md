@@ -72,6 +72,7 @@ defaults.
 | `budget_tokens` | `1200` | Total injection budget. The fixed block normally receives 50%; base content is capped at 70% of that fixed block. The first core boundary may overflow the fixed allocation. |
 | `auto_extract` | `true` | Runs rule-based extraction after a turn. Group and public chats are skipped. |
 | `review_required` | `true` | Uncertain memories wait in `pending_review` and are not injected until approved. |
+| `sensitivity_capture` | `"explicit_only"` | Non-secret sensitive capture policy: `off` (reject sensitive candidates), `explicit_only` (rule-based explicit "remember" only; passive rules and LLM extraction skip them), or `on` (allow sensitive candidates). Secrets are always rejected; allowed sensitive candidates are forced to `pending_review`. |
 | `boundary_proposal_channels` | `["pico"]` | Pico-type web chat instances that may create model boundary proposals. Explicit `[]` disables; IM channel types are ignored. Proposals remain pending until the owner approves them in the memory dashboard. |
 | `private_channel_exclusions` | `[]` | Every channel reads `audience=private` memories by default; list the channels to opt out. |
 | `inject_fictional` | `false` | Whether role-play memories may enter real conversations. |
@@ -97,12 +98,13 @@ defaults.
 The deprecated `private_channels` field is still accepted so old config files load, but
 its value is ignored. Use `private_channel_exclusions` instead.
 
-Several V4 policy switches are opt-in and default to off: `sensitivity_capture`,
-`summary_enabled`, `llm_extraction_enabled`, `semantic_retrieval_enabled`,
-`proactive_recall_enabled`, `allow_tool_forwarding`. A missing field keeps the safe
-default; an old config never silently enables external processing. Rule extraction and
-local summarization remain the defaults; model-based extraction, embeddings and
-proactive outreach are implemented but opt-in and disabled unless explicitly enabled.
+Several V4 policy switches are opt-in and default to off: `summary_enabled`,
+`llm_extraction_enabled`, `semantic_retrieval_enabled`, `proactive_recall_enabled`,
+`allow_tool_forwarding`. `sensitivity_capture` defaults to `explicit_only`. A missing
+field keeps the safe default; an old config never silently enables external processing.
+Rule extraction and local summarization remain the defaults; model-based extraction,
+embeddings and proactive outreach are implemented but opt-in and disabled unless
+explicitly enabled.
 
 ## Memory model
 
@@ -297,7 +299,8 @@ Entries, personas, relationship state and capsules are isolated by `domain_id` (
 The memory settings page supports two archive scopes:
 
 - **Memory backup**: `memory/backups/memory-backup-<timestamp>.tar.gz` contains `memory.db`, `forget-ledger.db` and a manifest. The WAL is checkpointed, both databases are snapshotted with `VACUUM INTO` under a shared write barrier, and the manifest records a pairing proof (`pairing_version: 1`, memory revision, ledger UUID/key ID/watermark/obligation counts and digest) plus checksums. Archives are verified by reading them back, and only `memory.backup_retention` files are kept (default 2).
-- **Full migration**: `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` contains `config.json`, `.security.yml`, launcher auth, model catalogs, home state/skills and the workspace (sessions, personality files, cron and consistent SQLite snapshots). The manifest also carries the memory pairing proof, and archive extraction enforces bounded entry/byte/path limits and two-way manifest consistency. Logs, caches, media, `runtime-user-env`, `.git`, `node_modules` and nested memory backups are excluded. The archive contains plaintext secrets and is not encrypted. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup.
+- **Full migration**: `PICOCLAW_HOME/backups/full-backup-<timestamp>.tar.gz` (or `.tar.gz.enc` when encrypted) contains `config.json`, `.security.yml`, launcher auth, model catalogs, home state/skills and the workspace (sessions, personality files, cron, `<workspace>/knowledge/docs/` + `manifest.json`, and consistent SQLite snapshots). The manifest also carries the memory pairing proof, and archive extraction enforces bounded entry/byte/path limits and two-way manifest consistency. Logs, caches, media, rebuildable knowledge index files (`knowledge/rag.db`, `-wal`/`-shm`) and `knowledge/.locks/`, `runtime-user-env`, `.git`, `node_modules` and nested memory backups are excluded. After a full restore, rebuild the knowledge index from the `/knowledge` banner or `picoclaw knowledge rebuild`. Unencrypted archives contain plaintext secrets; enable `backup.encryption` for authenticated streaming `.tar.gz.enc` archives. Full migration requires `memory.db_path` to resolve inside the workspace; move an external database under the workspace or use a memory-only backup.
+- **Encryption & remote sync (WebDAV / S3)**: top-level `backup.encryption` (`enabled`, `kdf` default `argon2id`, `passphrase` minimum 8 chars in `.security.yml`) produces `.tar.gz.enc` archives; listing works without the passphrase, while upload and restore accept an optional passphrase. Top-level `backup.remote` supports `webdav` and `s3` (`retention` default `5`, range `1–100`), persists status in `<PICOCLAW_HOME>/state/backup-sync-state.json` under its own cross-process lock, and stores credentials exclusively in `.security.yml`. Enabling `backup.remote.sync_full` requires encryption with a non-empty passphrase (no plaintext upload of full backups). Manage it from **Memory → Settings** or `picoclaw memory remote test|list|sync|pull <name>`.
 
 Restore is queued and applied at startup. A memory restore can be applied by the launcher or gateway before opening the store; a full restore is applied by the launcher before loading configuration and requires a complete PicoClaw restart. Full restores can also be applied from the CLI after stopping all processes. Current files move to `backups/pre-*-restore-*` with a rollback manifest recording each original and rollback path; failed installs, migrations or structural validation restore the exact originals.
 
@@ -307,7 +310,7 @@ Regular dashboard/CLI restores never accept unverifiable ledgers. The library-le
 
 `memory.backup_auto_enabled` and `memory.backup_interval_hours` enable automatic memory-only backups (off by default). Pending restores can be cancelled, and the dashboard shows the last restore plus post-restore health (schema, ledger, pending intents and cleanup). A cross-process lock serializes backup and restore operations (including moving the installation), and gateway/resource leases are coordinated through the shared lock directory.
 
-CLI: `picoclaw memory backup [--full]`, `list-backups [--full]`, `restore --archive NAME [--full] [--migrate] [--yes] [--apply]`, and `cancel-restore [--full]`.
+CLI: `picoclaw memory backup [--full] [--encrypt] [--passphrase PASS]`, `list-backups [--full]`, `restore --archive NAME [--full] [--migrate] [--passphrase PASS] [--yes] [--apply]`, `cancel-restore [--full]`, and `remote test|list|sync|pull <name>` (also reads `PICOCLAW_BACKUP_PASSPHRASE`).
 
 ## Dashboard
 
@@ -363,14 +366,15 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 Since 1.3.5, the persistent `MemoryUseManifest`, `/incognito` temporary no-memory
 sessions, LLM + deterministic event-time extraction, zero-migration multi-domain
 relationship state/capsules, and `summary_enabled` / `allow_tool_forwarding` guards
-are all wired. Reserved but not wired surfaces are the `memory_actor_bindings` and
-`memory_processing_grants` tables and the `sensitivity_capture` config field
-(defaults to `explicit_only`). MMR and chunked retrieval are wired. Model-based
-extraction, embeddings/vector retrieval, proactive outreach and domain routing
-(including per-domain personas) are implemented but opt-in and off by default;
-presence of a field is not proof that the capability is enabled. Semantic retrieval
-scans whole-entry and chunk vectors once enabled: negligible at ten-thousand scale, but
-evaluate host memory at hundred-thousand scale.
+are all wired. `sensitivity_capture` (`off` / `explicit_only` / `on`, default
+`explicit_only`) is also active and wired in both config and the settings UI. Reserved
+but not wired surfaces are the `memory_actor_bindings` and `memory_processing_grants`
+tables. MMR and chunked retrieval are wired. Model-based extraction, embeddings/vector
+retrieval, proactive outreach and domain routing (including per-domain personas) are
+implemented but opt-in and off by default; presence of a field is not proof that the
+capability is enabled. Semantic retrieval scans whole-entry and chunk vectors once
+enabled: negligible at ten-thousand scale, but evaluate host memory at hundred-thousand
+scale.
 
 Long-term memory is not a security boundary by itself: a process with the same UID and
 filesystem access can bypass the application layer. Use host isolation and trusted

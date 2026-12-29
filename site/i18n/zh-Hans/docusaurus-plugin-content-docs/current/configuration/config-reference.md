@@ -412,6 +412,46 @@ Dashboard 会把没有匹配预设的自定义 `dimensions` 视为“自定义�
 | `llm_enabled` | bool | `false` | Evolution 冷路径/评判/草稿模型调用的独立开关；关闭时仅使用本地启发式。 |
 | `llm_allowed_receivers` | array | `[]` | 授权接收方，格式为 `provider` 或 `provider/model`。空列表表示不进行任何外部模型调用；每次调用都会检查该列表，私密或缺少可信来源标记的记录不会外发。 |
 
+支持通过 `picoclaw evolution status|run|backups|rollback`、`/api/evolution/*` 与后台页面手动触发单次冷路径运行、查看备份、预览差异（含漂移检测）并执行安全回滚（回滚前自动创建 `pre-rollback` 备份）。
+
+### `backup`
+
+可选的顶层归档加密与远端同步配置。密钥（`backup.encryption.passphrase`、`backup.remote.webdav.password`、`backup.remote.s3.secret_access_key`）仅存于 `.security.yml`。
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `encryption.enabled` | bool | `false` | 为新备份启用流式认证加密（`.tar.gz.enc`） |
+| `encryption.kdf` | string | `"argon2id"` | 密钥派生算法 |
+| `encryption.passphrase` | SecureString | `""` | 开启加密时至少 8 个字符（仅存于 `.security.yml`） |
+| `remote.enabled` | bool | `false` | 启用远端备份同步 |
+| `remote.provider` | string | `""` | `webdav` 或 `s3` |
+| `remote.sync_memory` | bool | `false` | 同步记忆备份归档 |
+| `remote.sync_full` | bool | `false` | 同步整机备份归档（强制要求 `encryption.enabled=true` 且已配置口令） |
+| `remote.retention` | int | `5` | 远端按类型保留份数（`1–100`） |
+| `remote.auto_sync` | bool | `false` | 新备份创建后自动同步 |
+| `remote.webdav.*` | object | `{}` | `url`、`username`、`password`、`prefix`、`allow_insecure_http`、`allow_private_network` |
+| `remote.s3.*` | object | `{}` | `endpoint`、`region`、`bucket`、`prefix`、`access_key_id`、`secret_access_key`、`use_path_style`、`allow_insecure_http`、`allow_private_network` |
+
+CLI 命令（`memory remote test|list|sync|pull`）与同步状态详见[长期记忆](../memory.md#备份与还原)。
+
+### `tools.knowledge`
+
+可选的独立 SQLite RAG 知识库（`<workspace>/knowledge/rag.db`），与 `memory.db` Schema v4 完全分离。
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | 启用只读 `knowledge_search` 工具 |
+| `chat_scope.private` | bool | `true` | 允许私聊使用 |
+| `chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用（强制仅访问 `shared` 集合） |
+| `db_path` | string | `"knowledge/rag.db"` | 独立 SQLite 索引路径（相对于 workspace） |
+| `embedding_model` | string | `""` | 可选向量模型别名；留空回退 `memory.embedding_model` |
+| `max_file_size_mb` | int | `20` | 单文件入库上限（MiB） |
+| `max_total_size_mb` | int | `512` | 托管原文档总容量上限（MiB） |
+| `top_k` | int | `5` | `search` 默认返回分块数 |
+| `min_score` | float | `0.15` | 最小相关度分数，范围 `(0, 1]` |
+
+完整说明详见[工具配置](./tools.md#知识库toolsknowledge--knowledge_search)。
+
 ### `voice.tts`
 
 `voice.tts.providers.<id>` 下的配置还支持：

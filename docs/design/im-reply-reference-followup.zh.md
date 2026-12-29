@@ -1,12 +1,12 @@
-# IM 引用消息后续计划
+# IM 引用消息接入状态
 
-> 文档状态：v1.3.1 已完成 7 渠道统一 `ReplyReference` 语义层接入；v1.3.5 已修复引用图片路由 `HasReplyMedia`；`v1.3.6`–`v1.3.8` 未新增渠道接入，7 个待接入渠道未变
+> 文档状态：已完成 11 个渠道统一 `ReplyReference` 语义层接入（原有 7 渠道 + 新增 Slack、OneBot、Matrix、钉钉）；v1.3.5 已修复引用图片路由 `HasReplyMedia`；目前仅剩 3 个渠道暂不支持（企业微信自建应用 `wecomapp`、Email、LINE）
 > 代码基线：`v1.3.8`
 > Schema 约束：主库 Schema v4、配置 Schema v3 不变（无新增配置字段与依赖）
 
 ## 已实施范围
 
-本轮的入站引用消息统一接入覆盖：
+当前入站引用消息统一接入已覆盖 **11 个渠道**：
 
 - QQ 原生（群聊与 C2C）
 - 企业微信 AI Bot
@@ -15,6 +15,10 @@
 - Telegram
 - Discord
 - 飞书
+- Slack（通过 `conversations.history` 读取当前频道 `thread_ts` 根消息；需补充 `channels:history`、`groups:history`、`mpim:history`，缺权限降级为 `permission-denied`，不引入 user token）
+- OneBot（解析消息 segment 中的 `reply.id` 并经 `get_msg` 查询，5 秒超时，跨会话结果按 `not-found` 丢弃）
+- Matrix（解析 `m.relates_to.m.in_reply_to.event_id` 并校验当前房间与事件归属）
+- 钉钉（从 Stream 原始回调 JSON 运行时探测引用字段，支持文本/富文本/图片与附件摘要，缺失时降级为 `not-delivered`）
 
 统一行为：
 
@@ -24,32 +28,7 @@
 - 引用内容不写入 `msg.Content`，不参与命令、审批、问题回答或批量输入判定。
 - 不支持引用的渠道保持原行为，并标记为 `not-delivered`。
 
-## 后续渠道
-
-### Slack
-
-- 数据来源：`thread_ts` 指向的根消息。
-- 计划：当 `thread_ts != event.ts` 时调用 `conversations.history` 读取当前频道根消息。
-- 需要补充 Slack Manifest 权限：`channels:history`、`groups:history`、`mpim:history`；缺权限降级为 `permission-denied`。
-- 不引入 user token。
-
-### OneBot
-
-- 数据来源：消息 segment 中的 `reply.id`。
-- 计划：通过 OneBot `get_msg` 查询当前会话被引用消息，设置 5 秒超时；跨会话结果丢弃。
-- 需要确认具体 OneBot 实现的 `get_msg` 返回结构。
-
-### Matrix
-
-- 数据来源：`m.relates_to.m.in_reply_to.event_id`。
-- 计划：通过 Matrix 客户端读取当前房间事件，校验房间和事件归属。
-- 需要补当前 Matrix 客户端的事件读取封装。
-
-### 钉钉
-
-- 数据来源：Stream 回调中的 `text.isReplyMsg` / `text.repliedMsg`。
-- 当前 `dingtalk-stream-sdk-go v0.9.1` 的 `BotCallbackDataModel` 未声明这些字段，需要用原始回调 JSON 做运行时字段探测。
-- 字段稳定前只标记 `not-delivered`，不猜测或解密历史卡片内容。
+## 暂不支持的渠道（剩余 3 个）
 
 ### 企业微信自建应用（wecomapp）
 

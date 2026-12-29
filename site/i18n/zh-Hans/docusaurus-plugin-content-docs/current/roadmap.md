@@ -240,7 +240,7 @@ title: 路线图与边界
   text、notice 与媒体事件并延续至 1.3.8。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
-- Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）。
+- 企业微信自建应用（`wecomapp`）、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）；Slack、OneBot、Matrix、钉钉已与原有 7 个渠道一同接入。
 - Office Connector 明确不在范围内：它是 AI Office 云端连接器，不是 IM 渠道。
 
 ## 已预留但未接线
@@ -249,7 +249,7 @@ title: 路线图与边界
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-- 预留的记忆表与配置字段：`memory_actor_bindings`、`memory_processing_grants` 表及 `sensitivity_capture`（默认 `explicit_only`）。（截至 1.3.8，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled`、`allow_tool_forwarding` 与群聊上下文自动回复均已落地。）
+- 预留的记忆表：`memory_actor_bindings` 与 `memory_processing_grants`。（`sensitivity_capture`、`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled`、`allow_tool_forwarding`、群聊上下文自动回复、Evolution 手动冷路径/安全回滚、备份加密与 WebDAV/S3 远端同步，以及独立 RAG 知识库均已落地。）
 
 ## 明确边界
 

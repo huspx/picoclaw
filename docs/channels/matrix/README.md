@@ -64,4 +64,4 @@ the `goolm` tag.
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies to an earlier message (`m.relates_to.m.in_reply_to.event_id`), PicoClaw fetches the referenced event from the same room, verifies room and event ownership, and attaches a single-level snapshot inside `<im_reply_to>`. Quoted images are downloaded through the media store and follow the existing image limits; files, audio, and video keep only a type/name summary. Quoted content is never appended to `msg.Content` and does not affect command, approval, or question matching. Missing or redacted events degrade cleanly to `not-found` / `deleted`.

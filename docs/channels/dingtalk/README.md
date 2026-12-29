@@ -42,4 +42,4 @@ DingTalk is Alibaba's enterprise communication platform, widely used in Chinese 
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies to an earlier message, PicoClaw inspects the raw Stream callback JSON for reply fields and attaches a single-level reply snapshot to the current turn inside `<im_reply_to>` (text, rich text, and attachment type/name summaries). Quoted images are downloaded through the media store and follow the existing image limits; files, audio, and video keep only a type/name summary. Quoted content is never appended to `msg.Content` and does not affect command, approval, or question matching. When the platform omits reply fields, the reference degrades cleanly to `not-delivered`.

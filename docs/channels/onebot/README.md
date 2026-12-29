@@ -35,4 +35,4 @@ OneBot is an open protocol standard for QQ bots, providing a unified interface f
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies to an earlier message (a `reply.id` message segment), PicoClaw queries `get_msg` with a 5-second timeout, drops cross-session results as `not-found`, and attaches a single-level snapshot inside `<im_reply_to>`. Quoted images are downloaded through the media store and follow the existing image limits; files, audio, and video keep only a type/name summary. Quoted content is never appended to `msg.Content` and does not affect command, approval, or question matching.

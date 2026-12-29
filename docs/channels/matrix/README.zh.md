@@ -55,4 +55,4 @@ Matrix 渠道使用 Client-Server API 长轮询，支持文本、HTML 格式、�
 
 ## 引用消息
 
-本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。
+用户回复历史消息（`m.relates_to.m.in_reply_to.event_id`）时，PicoClaw 会从当前房间读取被引用事件并校验房间与事件归属，将一层引用快照作为 `<im_reply_to>` 参考块传给当前 turn。引用图片会下载到 MediaStore 并沿用现有图片限制；文件、语音和视频仅保留类型与名称摘要，不下载实体。引用内容不会写入 `msg.Content`，不影响命令、审批或问题回答判定。事件缺失或已撤回时自动降级为 `not-found` / `deleted`。

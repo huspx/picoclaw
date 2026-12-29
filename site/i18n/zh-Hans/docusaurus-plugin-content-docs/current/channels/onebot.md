@@ -61,4 +61,4 @@ picoclaw gateway
 
 ## 引用消息
 
-本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。
+用户回复历史消息（消息 segment 中的 `reply.id`）时，PicoClaw 会调用 `get_msg` 查询原消息（5 秒超时，跨会话结果按 `not-found` 丢弃），并将一层引用快照作为当前 turn 的不可信参考数据（`<im_reply_to>`）传给模型。引用图片会下载并沿用现有图片限制，引用文件/语音/视频只保留类型和文件名摘要。引用文字不会参与命令、审批或问题回答判定。

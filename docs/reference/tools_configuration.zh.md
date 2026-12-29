@@ -941,3 +941,39 @@ Skills 工具用于通过仓库源发现和安装 Skill，支持 ClawHub 与 Git
   - `picoclaw config validate` / `picoclaw config show`
   - `picoclaw doctor`
   - `picoclaw gateway status` / `picoclaw gateway reload` / `picoclaw gateway stop`
+
+## 本地 RAG 知识库（`tools.knowledge` / `knowledge_search`）
+
+PicoClaw 提供可选的独立 SQLite RAG 知识库，与长期记忆完全隔离（不改变 `memory.db` Schema v4）。
+
+- **存储布局**：
+  - 索引数据库：`<workspace>/knowledge/rag.db`（WAL 模式，运行时自动探测 `trigram` / `unicode61` / `LIKE` 降级）。
+  - 托管原文档：`<workspace>/knowledge/docs/` 及 `manifest.json`。
+  - 支持格式：纯文本、代码、Markdown、HTML/XML 与 `.docx`/`.xlsx`/`.pptx`（自动识别 UTF-8 / GBK 等编码）。
+  - 整机备份策略：保留 `<workspace>/knowledge/docs/` 与 `manifest.json`，排除可重建的 `rag.db`（含 `-wal`/`-shm`）及 `.locks/` 目录；整机还原后可通过 `/knowledge` 页面横幅或 `picoclaw knowledge rebuild` 一键重建索引。
+  - 文件与 Shell 防误删保护覆盖 `rag.db`（及 `-wal`/`-shm`）与知识库目录。
+
+### 配置（`tools.knowledge`）
+
+默认关闭，支持私聊/群聊双开关：
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | 启用只读 `knowledge_search` 工具 |
+| `chat_scope.private` | bool | `true` | 允许私聊使用 |
+| `chat_scope.group` | bool | `false` | 允许群聊/公开渠道使用（强制仅访问 `shared` 集合） |
+| `db_path` | string | `"knowledge/rag.db"` | 独立索引数据库路径（相对于 workspace 解析） |
+| `embedding_model` | string | `""` | 可选向量模型别名；留空回退 `memory.embedding_model`，均未配置时走纯关键词检索 |
+| `max_file_size_mb` | int | `20` | 单文件入库上限（MiB） |
+| `max_total_size_mb` | int | `512` | 托管原文档总容量上限（MiB） |
+| `top_k` | int | `5` | `search` 默认返回分块数 |
+| `min_score` | float | `0.15` | 最小相关度分数，范围 `(0, 1]` |
+
+### 工具动作与可见性隔离
+
+`knowledge_search` 为只读工具，支持 `search`、`get_chunk`、`list_collections`、`list_documents`，返回结果使用 `<knowledge_base_reference>...</knowledge_base_reference>` 边界标签包装。群聊场景强制仅访问 `shared` 集合；`private` 集合与分块仅限私聊访问。
+
+### CLI 与后台页面
+
+- **CLI（`picoclaw knowledge`）**：`collection list|create|delete`、`ingest <file>`、`list`、`delete <doc-id>`、`search <query>`、`backfill`、`rebuild`、`stats`。
+- **后台页面（`/knowledge`）**：提供统计概览、集合管理、文档上传/删除、向量回填、检索调试，以及整机还原后一键重建索引。

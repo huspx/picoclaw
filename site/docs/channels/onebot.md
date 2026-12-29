@@ -60,4 +60,4 @@ Full OneBot documentation is available in Chinese in the repository at `docs/cha
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies to an earlier message (`reply.id` segment), PicoClaw queries `get_msg` with a 5-second timeout, drops cross-session results as `not-found`, and attaches a single-level reply snapshot as untrusted reference data (`<im_reply_to>`). Quoted images are downloaded and follow existing image limits; files, audio, and video keep only a type and filename summary. Quoted text never affects command, approval, or question matching.

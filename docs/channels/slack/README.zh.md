@@ -37,4 +37,4 @@ Slack 是全球领先的企业级即时通讯平台。PicoClaw 采用 Slack 的 
 
 ## 引用消息
 
-本渠道暂不支持把引用原文传给模型；当前 turn 只能看到用户本次回复的正文。后续接入条件见 `docs/design/im-reply-reference-followup.zh.md`。
+用户在线程中回复（`thread_ts != event.ts`）时，PicoClaw 会调用 `conversations.history` 读取当前频道的根消息，并将一层引用快照作为 `<im_reply_to>` 参考块传给当前 turn。请在 Bot Token Scopes 中补充 `channels:history`、`groups:history` 与 `mpim:history`（除 `im:history` 外），无需 user token；缺少权限时自动降级为 `permission-denied`。引用图片会下载到 MediaStore 并沿用现有图片限制；文件、语音和视频仅保留类型与名称摘要，不下载实体。引用内容不会写入 `msg.Content`，不影响命令、审批或问题回答判定。

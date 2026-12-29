@@ -1047,3 +1047,39 @@ For MCP tools, `tools.mcp.max_inline_text_chars` controls how much text result i
   - `picoclaw config validate` / `picoclaw config show`
   - `picoclaw doctor`
   - `picoclaw gateway status` / `picoclaw gateway reload` / `picoclaw gateway stop`
+
+## Local RAG Knowledge Base (`tools.knowledge` / `knowledge_search`)
+
+PicoClaw provides an optional standalone SQLite RAG knowledge base that stays physically separate from long-term memory (`memory.db` Schema v4 is unchanged).
+
+- **Storage layout**:
+  - Database: `<workspace>/knowledge/rag.db` (WAL mode; probes `trigram`, then `unicode61`, then `LIKE` fallback at runtime).
+  - Managed source files: `<workspace>/knowledge/docs/` with `manifest.json`.
+  - Supported formats: plain text, code, Markdown, HTML/XML, and `.docx`/`.xlsx`/`.pptx` (with automatic UTF-8/GBK charset detection).
+  - Full-backup policy: `<workspace>/knowledge/docs/` and `manifest.json` are included in full backups, while rebuildable `rag.db` (including `-wal`/`-shm`) and `.locks/` are excluded. Rebuild the index after a full restore via the `/knowledge` banner or `picoclaw knowledge rebuild`.
+  - File/Shell delete guards protect `rag.db` (and `-wal`/`-shm`) as well as the managed knowledge directory from accidental deletion.
+
+### Configuration (`tools.knowledge`)
+
+Disabled by default, with separate private/group switches:
+
+| Config | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Enable the read-only `knowledge_search` tool |
+| `chat_scope.private` | bool | `true` | Allow in private chats |
+| `chat_scope.group` | bool | `false` | Allow in group/public chats (restricted to `shared` collections) |
+| `db_path` | string | `"knowledge/rag.db"` | Path to the standalone SQLite index, resolved relative to the workspace |
+| `embedding_model` | string | `""` | Optional embedding model alias; falls back to `memory.embedding_model`, or keyword-only search when unset |
+| `max_file_size_mb` | int | `20` | Single-file ingestion limit (MiB) |
+| `max_total_size_mb` | int | `512` | Total managed document storage limit (MiB) |
+| `top_k` | int | `5` | Default chunk count returned by `search` |
+| `min_score` | float | `0.15` | Minimum relevance score in `(0, 1]` |
+
+### Tool Actions & Isolation
+
+`knowledge_search` is read-only and exposes `search`, `get_chunk`, `list_collections`, and `list_documents`. Results are wrapped inside `<knowledge_base_reference>...</knowledge_base_reference>` boundary tags. In group/public chats, access is strictly limited to `shared` collections; `private` collections and chunks are accessible only in private chats.
+
+### CLI & Dashboard
+
+- **CLI (`picoclaw knowledge`)**: `collection list|create|delete`, `ingest <file>`, `list`, `delete <doc-id>`, `search <query>`, `backfill`, `rebuild`, and `stats`.
+- **Dashboard (`/knowledge`)**: displays stats, manages collections, uploads/deletes documents, triggers embedding backfill, runs search debugging, and provides one-click index rebuild after a full restore.

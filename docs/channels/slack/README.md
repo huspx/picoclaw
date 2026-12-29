@@ -37,4 +37,4 @@ Slack is a leading enterprise instant messaging platform. PicoClaw uses Slack's 
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies inside a thread (`thread_ts != event.ts`), PicoClaw calls `conversations.history` to fetch the root message in the same channel and attaches a single-level snapshot inside `<im_reply_to>`. Ensure the bot token includes `channels:history`, `groups:history`, and `mpim:history` (in addition to `im:history`); missing scopes degrade cleanly to `permission-denied` without requiring a user token. Quoted images are downloaded through the media store and follow the existing image limits; files, audio, and video keep only a type/name summary. Quoted content is never appended to `msg.Content` and does not affect command, approval, or question matching.

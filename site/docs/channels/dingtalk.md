@@ -107,4 +107,4 @@ When the bot is @-mentioned in a group chat, PicoClaw automatically strips leadi
 
 ## Quoted messages
 
-Quoted-message context is not yet forwarded to the model for this channel. The current turn contains only the user's reply text; the skipped channel is tracked in `docs/design/im-reply-reference-followup.zh.md`.
+When a user replies to an earlier message, PicoClaw inspects the raw Stream callback JSON for reply fields and attaches a single-level reply snapshot to the current turn as untrusted reference data (`<im_reply_to>`). Quoted images are downloaded and follow existing image limits; files, audio, and video keep only a type and filename summary. Quoted text never affects command, approval, or question matching. When the platform omits reply fields, it degrades to `not-delivered`.
