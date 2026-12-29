@@ -161,6 +161,21 @@ func queryEmbeddingVector(
 	return vectors[0], effectiveModel, true
 }
 
+// ResolveEmbeddingTarget resolves model_list metadata without constructing a
+// provider, returning (modelCfg, providerName, effectiveModelID, ok).
+func ResolveEmbeddingTarget(cfg *config.Config, model string) (*config.ModelConfig, string, string, bool) {
+	return resolveEmbeddingTarget(cfg, model)
+}
+
+// CreateEmbeddingProvider instantiates an EmbeddingProvider from a resolved model config.
+func CreateEmbeddingProvider(modelCfg *config.ModelConfig, model string) (providers.EmbeddingProvider, error) {
+	embedder, _, ok := createEmbeddingProvider(modelCfg, model)
+	if !ok {
+		return nil, fmt.Errorf("embedding provider unavailable for model %q", model)
+	}
+	return embedder, nil
+}
+
 // resolveEmbeddingTarget resolves model_list metadata without constructing a
 // provider, so cache hits avoid allocating a temporary client while still
 // enforcing egress checks against the effective model ID.

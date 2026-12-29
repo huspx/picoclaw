@@ -89,22 +89,39 @@ func (t *ReadOfficeTool) Execute(_ context.Context, args map[string]any) *ToolRe
 		maxChars = maxReadOfficeChars
 	}
 
-	ext := strings.ToLower(filepath.Ext(resolvedPath))
+	text, err := ExtractOfficeText(resolvedPath)
+	if err != nil {
+		return ErrorResult(err.Error())
+	}
+
+	runes := []rune(text)
+	truncated := len(runes) > maxChars
+	if truncated {
+		text = string(runes[:maxChars]) + "\n[Content truncated due to size limit]"
+	}
+
+	return NewToolResult(text)
+}
+
+// ExtractOfficeText extracts plain text from an OOXML Office document (.docx, .xlsx, .pptx)
+// with zip-bomb protections (entry count, per-entry size, and total uncompressed size limits).
+func ExtractOfficeText(filePath string) (string, error) {
+	ext := strings.ToLower(filepath.Ext(filePath))
 	switch ext {
 	case ".docx", ".xlsx", ".pptx":
 	default:
-		return ErrorResult(fmt.Sprintf("unsupported office file extension %q (supported: .docx, .xlsx, .pptx)", ext))
+		return "", fmt.Errorf("unsupported office file extension %q (supported: .docx, .xlsx, .pptx)", ext)
 	}
 
-	zr, err := zip.OpenReader(resolvedPath)
+	zr, err := zip.OpenReader(filePath)
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("failed to open office document: %v", err))
+		return "", fmt.Errorf("failed to open office document: %w", err)
 	}
 	defer zr.Close()
 
 	entries, err := validateOfficeZip(&zr.Reader)
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("invalid office document archive: %v", err))
+		return "", fmt.Errorf("invalid office document archive: %w", err)
 	}
 
 	var totalRead int64
@@ -122,16 +139,9 @@ func (t *ReadOfficeTool) Execute(_ context.Context, args map[string]any) *ToolRe
 		text, err = extractPPTXText(entries, readEntry)
 	}
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("failed to extract %s text: %v", ext, err))
+		return "", fmt.Errorf("failed to extract %s text: %w", ext, err)
 	}
-
-	runes := []rune(text)
-	truncated := len(runes) > maxChars
-	if truncated {
-		text = string(runes[:maxChars]) + "\n[Content truncated due to size limit]"
-	}
-
-	return NewToolResult(text)
+	return text, nil
 }
 
 func validateOfficeZip(zr *zip.Reader) (map[string]*zip.File, error) {
