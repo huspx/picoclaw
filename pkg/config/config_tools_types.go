@@ -507,7 +507,7 @@ type ToolsConfig struct {
 	Question        ToolConfig            `json:"question"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
 	ReadFile        ReadFileToolConfig    `json:"read_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
 	ReadOffice      ToolConfig            `json:"read_office"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_OFFICE_"`
-	Knowledge       KnowledgeToolConfig   `json:"knowledge"         yaml:"knowledge,omitempty"`
+	Knowledge       KnowledgeToolConfig   `json:"knowledge"         yaml:"-"`
 	SearchFiles     ToolConfig            `json:"search_files"      yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
 	Serial          ToolConfig            `json:"serial"            yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
 	SendFile        ToolConfig            `json:"send_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`
