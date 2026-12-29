@@ -172,11 +172,11 @@ schema v3 新增：
 
 - 设置页可开关三项能力并调整半衰期；关系页可查看当前阶段、候选、证据与助手状态，执行确认/拒绝/退出保护模式/重新评估/清除状态。
 - 新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`；删除只允许派生键（`ai_mood`/`relationship_evidence`/`relationship_stage*`），用户事实键不可删。
-- 关系状态在 schema v4 中主键为全局 `key`，默认且当前只支持 `legacy_unassigned` 单域。启用 `domain_routes` 的用户，关系状态/情绪/阶段仍只写 legacy，非 legacy 域不可见；真正多域需要重建主键，单独立项，不在当前能力范围。
+- 关系状态在 schema v4 中主键仍为全局 `key`（无需迁移）。自 1.3.5 起，非 `legacy_unassigned` 域通过键前缀 `d:<domain_id>:<raw_key>` 实现零迁移多域隔离（`legacy_unassigned` 保留裸键兼容老数据）。
 
 ## 多域路由
 
-store 层按 `domain_id` 隔离条目与 persona；关系状态当前只支持 `legacy_unassigned` 单域（见上一节）。`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
+store 层按 `domain_id` 隔离条目、persona、关系状态与胶囊（`capsule`；关系状态自 1.3.5 起对非 legacy 域使用 `d:<domain_id>:<raw_key>` 前缀编码）。`domain_routes` 补上请求级路由：每条入站消息按渠道/会话解析一次域，写入（自动抽取、`memory` 工具）、检索（固定块 + 查询相关块）与主动联系都使用同一个域。未配置路由时行为与之前完全一致（`legacy_unassigned`）。
 
 - **域创建是 owner 操作**：`POST /api/memory/domains`（或 Dashboard「记忆域」区块）。路由引用的域不存在时仍按该域隔离（不会回退到全库视图），owner 可在 Dashboard 修复。
 - **persona 按域隔离（0.9.16）**：`personas` 表新增 `domain_id`；固定块优先取当前域的 active persona，该域没有时回退 `legacy_unassigned` 的全局默认 persona。不同域各自维护 active persona，激活一个域不会取消另一个域。群聊/公开会话的抽取跳过与 audience 规则不因域路由改变。

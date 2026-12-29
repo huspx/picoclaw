@@ -24,7 +24,7 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 ## 0.9.30 伴侣状态（不改变 v4）
 
 - 不新增表、列或 `schema_version`。派生状态写入 `relationship_state` 的四个内部键：`ai_mood`、`relationship_evidence`、`relationship_stage`、`relationship_stage_candidate`（值为 JSON 文本）。
-- `relationship_state` 与历史表主键不变（`key` / `(key, valid_from)`），因此关系状态当前只支持单 `legacy_unassigned` 域；启用 `domain_routes` 时这些键仍写 legacy，非 legacy 域不可见。真正多域需重建主键，单独立项。
+- `relationship_state` 与历史表主键保持不变（`key` / `(key, valid_from)`）。0.9.30 初期仅支持单 `legacy_unassigned` 域；自 1.3.5 起，非 legacy 域通过 `d:<domain_id>:<raw_key>` 键前缀实现零迁移多域隔离，不改变 `schema_version` 或主键（见下方「1.3.5 增量」）。
 - 关系里程碑复用 `entries`：`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`；模型/规则候选强制 pending，owner review 后 active。
 - 四个配置默认关闭（`companion_mood_enabled`、`companion_mood_half_life_hours`、`relationship_stage_enabled`、`narrative_enabled`）；关闭时无派生写入与固定块注入。
 - 删除派生键走 `DELETE /api/memory/relationship` 白名单；`user_name`/`birthday` 等用户事实键不可删。

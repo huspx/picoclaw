@@ -36,7 +36,7 @@ Each tool card has separate **Private** and **Group** switches; `enabled` is der
 }
 ```
 
-- All tools are enabled by default except hardware tools (`i2c`, `spi`, `serial`) and the optional CLI integrations (`bilibili`, `xiaohongshu`).
+- All tools are enabled by default except hardware tools (`i2c`, `spi`, `serial`), optional CLI integrations (`bilibili`, `xiaohongshu`), and optional image generation / speech recognition tools (`generate_image`, `transcribe_audio`).
 - Hard private-only (Group locked off): `exec`, `run_program`, `find_skills`, `install_skill`, `mcp` + discovery tools, `zhihu_knowledge`, `zhihu_tools`.
 - Other file/media/search/message/cron tools default to private + group; channel capabilities, credentials and tool-specific gates still apply.
 - `memory` has no card and keeps its audience filtering for group/public chats.
@@ -709,11 +709,11 @@ Query mode uses the same `tools.web.tavily`, `tools.web.serpapi`, and `tools.web
 
 ### Todo
 
-`todo` maintains a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` items. At most one item may be `in_progress`. It is visible to the model, is not long-term memory, and is cleared on restart. It is enabled by default via `tools.todo.enabled`.
+`todo` maintains a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` items. At most one item may be `in_progress`. It is visible to the model and persisted to `<workspace>/state/todos.json` across restarts since 1.3.5 (separate from governed long-term memory). It is enabled by default via `tools.todo.enabled`.
 
 ### Send TTS
 
-The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo, Qwen-Audio-TTS or Voice Studio on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. The global tool is on by default; the per-channel voice switch still defaults to off.
+The `send_tts` tool converts text to speech and sends MP3 audio to the current chat. Configure MiMo, Qwen-Audio-TTS, Voice Studio or OpenAI TTS on the dashboard **Voice** page, then enable **Allow voice replies** on each channel. The global tool is on by default; the per-channel voice switch still defaults to off.
 
 The tool is explicit: enabling voice does not automatically convert every assistant reply. Telegram sends the generated MP3 as a native voice note through `SendVoice`; WeCom voice messages accept AMR only, so MP3 is delivered as a file attachment. See [Voice Synthesis](./voice.md) for Base URL rules, supported modes and cache cleanup.
 

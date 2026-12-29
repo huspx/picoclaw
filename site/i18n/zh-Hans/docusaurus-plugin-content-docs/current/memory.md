@@ -177,11 +177,11 @@ Prompt 注入使用更窄的检索路径：active 的 relationship、episodic、
 - `dependent_risk` 是保护态，不是更高亲密度：降低主动联系、禁用独占话术、鼓励现实支持。自伤/危机表达不进入该状态机。
 - 里程碑复用 `entries`（`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`）。模型/规则候选保持 pending，owner 复核后才 active；固定块最多注入 3 条，预留最多 60 tokens。
 - 设置页可开关四项能力；关系页展示阶段/候选/证据/情绪，并提供确认、拒绝、退出保护模式、重新评估与清除状态。新增 `POST /api/memory/relationship/stage` 与 `DELETE /api/memory/relationship`。
-- schema v4 的 `relationship_state` 主键仍是全局 `key`，当前只支持单 `legacy_unassigned` 域；启用 `domain_routes` 时伴侣状态仍写 legacy，非 legacy 域不可见。
+- schema v4 的 `relationship_state` 主键仍为全局 `key`（无需迁移）。自 1.3.5 起，非 `legacy_unassigned` 域通过 `d:<domain_id>:<raw_key>` 键前缀实现零迁移多域隔离（`legacy_unassigned` 保留裸键）。
 
 ## 记忆域
 
-条目与 persona 按 `domain_id` 隔离；关系状态当前只支持单 `legacy_unassigned` 域。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
+条目、persona、关系状态与胶囊（`capsule`）按 `domain_id` 隔离（自 1.3.5 起非 legacy 域的关系状态键编码为 `d:<domain_id>:<raw_key>`）。`domain_routes` 为每条入站请求按渠道/会话解析一个域；自动抽取、`memory` 工具、固定块与查询相关检索、主动联系都使用同一个域。没有配置路由时全部留在隔离的 `legacy_unassigned`，旧配置行为与之前完全一致。
 
 - 域创建是 owner 操作（`POST /api/memory/domains` 或 Dashboard）；模型不能提供或选择域。
 - persona 按记忆域隔离（`personas.domain_id`，0.9.16）：固定块优先取当前域 active persona，域无 active 时回退 `legacy_unassigned` 全局默认。
@@ -237,6 +237,9 @@ picoclaw memory cleanup
 picoclaw memory requeue-job <job-id> --yes
 picoclaw memory recovery-status
 picoclaw memory ledger-verify --backup <ledger snapshot>
+picoclaw memory rotate-ledger-key [--yes]
+picoclaw memory backfill-embeddings [--max-batches <n>]
+picoclaw memory search <query> [--limit 20 --domain <id>]
 picoclaw memory capsule --preset t0_compact
 picoclaw memory import --from /path/to/old-workspace
 picoclaw memory audit
@@ -252,6 +255,6 @@ picoclaw memory render
 
 ## 明确边界
 
-仍未接线：完整持久化 `MemoryUseManifest`、临时无记忆会话与超出确定性相对时间解析器的事件时间抽取（本构建）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
+自 1.3.5 起，持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、零迁移多域关系状态/胶囊，以及 `summary_enabled` / `allow_tool_forwarding` 守卫均已接线。仍预留但未接线的基础设施为 `memory_actor_bindings`、`memory_processing_grants` 表以及 `sensitivity_capture` 配置字段（默认 `explicit_only`）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

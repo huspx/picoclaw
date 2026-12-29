@@ -262,11 +262,11 @@ Three opt-in capabilities are off by default. When disabled, no derived state is
 - `dependent_risk` is a protective state, not higher intimacy: fewer proactive messages, no possessive wording, promotion of real-world support. Self-harm/crisis expressions never enter this state machine.
 - Milestones reuse `entries` (`layer=episodic`, `facet=关系里程碑`, `attributes.milestone_kind`). Model/rule candidates stay pending until owner review; only active rows enter the fixed block, up to three and within a 60-token reserve.
 - Settings page exposes the four settings; the relationship page shows stage/candidate/evidence/mood and supports confirm, reject, exit protective mode, re-evaluate and clear state. New endpoints: `POST /api/memory/relationship/stage`, `DELETE /api/memory/relationship`.
-- `relationship_state` keeps a global `key` primary key in schema v4, so only the single `legacy_unassigned` domain is supported. With `domain_routes` enabled, companion state still writes to legacy and is not visible in other domains.
+- `relationship_state` keeps a global `key` primary key in schema v4 (no migration). Since 1.3.5, non-`legacy_unassigned` domains use the `d:<domain_id>:<raw_key>` key prefix for zero-migration multi-domain isolation (`legacy_unassigned` keeps bare keys).
 
 ## Memory domains
 
-Entries and personas are isolated by `domain_id`; relationship state currently supports only the single `legacy_unassigned` domain. `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
+Entries, personas, relationship state and capsules are isolated by `domain_id` (since 1.3.5, non-legacy relationship keys are encoded as `d:<domain_id>:<raw_key>`). `domain_routes` resolves one domain per inbound request from its channel/chat, and the same domain is used for auto-extraction, the `memory` tool, fixed and query-relevant retrieval and proactive outreach. Without routes everything stays in the isolated `legacy_unassigned` partition, so old configs behave exactly as before.
 
 - Domain creation is an owner action (`POST /api/memory/domains` or the dashboard); the model can never supply or choose a domain.
 - Personas are per-domain (`personas.domain_id`, 0.9.16): the fixed block prefers the
@@ -339,6 +339,9 @@ picoclaw memory cleanup
 picoclaw memory requeue-job <job-id> --yes
 picoclaw memory recovery-status
 picoclaw memory ledger-verify --backup <ledger snapshot>
+picoclaw memory rotate-ledger-key [--yes]
+picoclaw memory backfill-embeddings [--max-batches <n>]
+picoclaw memory search <query> [--limit 20 --domain <id>]
 picoclaw memory capsule --preset t0_compact
 picoclaw memory import --from /path/to/old-workspace
 picoclaw memory audit
@@ -357,9 +360,12 @@ See [Schema v4 and migration](./memory-schema-v4.md) and
 
 ## Explicit boundaries
 
-This build does not wire the full persistent `MemoryUseManifest`, temporary
-no-memory sessions, or event-time extraction beyond the deterministic relative-time
-parser. MMR and chunked retrieval are wired. Model-based
+Since 1.3.5, the persistent `MemoryUseManifest`, `/incognito` temporary no-memory
+sessions, LLM + deterministic event-time extraction, zero-migration multi-domain
+relationship state/capsules, and `summary_enabled` / `allow_tool_forwarding` guards
+are all wired. Reserved but not wired surfaces are the `memory_actor_bindings` and
+`memory_processing_grants` tables and the `sensitivity_capture` config field
+(defaults to `explicit_only`). MMR and chunked retrieval are wired. Model-based
 extraction, embeddings/vector retrieval, proactive outreach and domain routing
 (including per-domain personas) are implemented but opt-in and off by default;
 presence of a field is not proof that the capability is enabled. Semantic retrieval

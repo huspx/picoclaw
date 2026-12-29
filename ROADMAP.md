@@ -4,11 +4,38 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **1.3.1** from what is explicitly not wired. A
+This page separates what ships in **1.3.8** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.3.8
+
+- **OpenAI-compatible image provider and single-reference editing**: `generate_image` adds an `openai` provider profile (`POST {base_url}/images/generations` for text-to-image and `POST {base_url}/images/edits` multipart for single-reference editing, configurable via `submit_path`/`edit_path`, model name left empty by default, `size` accepts `auto` or `WIDTHxHEIGHT`) and an optional `image` argument (`media://`, workspace path or public URL) that switches to image-to-image editing when the provider supports it. Dashboard media settings, provider-aware size validation, edit-intent guidance and five-language UI are wired.
+- **Telegram Bot API 10.5**: optional `channels.<id>.settings.bot_settings` syncs `setMySettings` at startup (validated fields, failures logged without blocking); optional `ephemeral_approvals` sends group approval prompts only to the requester with ephemeral edit/delete resolution and normal-message fallback. Interactive widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain unwired.
+- **Reliability audit closure**: state snapshots persist outside the state lock with monotonic versions (C-3); cron fallback IDs use a process-local atomic counter (C-5); Matrix `sentEvents` uses the shared `BoundedCache` LRU (G-6); heartbeat reuses a lazily opened log handle (A-1); DeltaChat RPC and process hooks own lifecycle contexts with `exec.CommandContext` (X-1/X-2); gateway log polling errors show a throttled non-intrusive banner (F-6).
+
+## Shipped in 1.3.7
+
+- **Group auto-reply reliability**: enabling `group_trigger.auto_reply` forces `mention_only=true`; candidate evaluation runs asynchronously off the session/worker path (one per session), triggered candidates republish as normal inbound messages, pending queues drain only after session release, session keys are unified across steering/continuation/chat binding, and all group-capable channels filter bot/self messages and deduplicate candidates by message ID.
+- **Web console CSRF restored**: `/api/*` mutations and `/pico/ws` enforce `Sec-Fetch-Site` or `Origin`/`Referer`; forwarded host/proto are trusted only from `trusted_proxy_cidrs`; JSON content-type required for bodies with multipart and bodyless exemptions; `/api/auth/setup` reuses the same check.
+- **Pico default same-origin with proxy compatibility**: `allow_origins: []` enforces default same-origin; the launcher strips upstream `Origin` only in that mode, while explicit allowlists are forwarded unchanged.
+
+## Shipped in 1.3.6
+
+- **1.3.5 Web dashboard wiring completed**: Timeline tab, topic cluster suggestions/approvals, Capsule preview, multi-domain relationship switching, entry temporal editing with `used_in`, ledger key rotation/retraction UI, filtered NDJSON export, `proactive_anniversary_advance_days`, SSE Gateway events card, MCP refresh button, and 5 core config forms.
+- **Multi-agent visual editor (Wave 4.3)**: `/agent/agents` 2-tab page backed by `GET/PUT /api/agents` with validation, channel reference checks and Gateway restart signatures.
+- **Context-aware group auto-reply (Wave 4.3)**: optional `group_trigger.auto_reply` with 3-layer rate limiting/backoff, `heartbeat.quiet_hours` suppression, lightweight JSON confidence gate across 7 major channels, multi-instance channel support, and RFC 7396 `null` clearing.
+
+## Shipped in 1.3.5
+
+- **Phase 1 — Provider & Multimodal**: Anthropic native streaming and prompt caching, Gemini cache token usage, persistent streaming cooldowns, non-UTF-8 `web_fetch` decoding, OOXML `read_office`, and Whisper/OpenAI TTS providers.
+- **Phase 2 — Memory & Governance**: Seahorse config/`sessionKey` fixes, Evolution cleaner, `/incognito` ephemeral no-memory sessions, zero-migration multi-domain relationship state and capsules, ledger HMAC key rotation (`ledger_keys`), cross-backup `origin_retractions` sync, persistent `MemoryUseManifest`, LLM + deterministic event-time extraction, B-stage topic suggestions/timeline, communication preference proposals, and enforced `summary_enabled` / `allow_tool_forwarding` guards.
+- **Phase 3 — Cron, Todo, Channels & CLI**: persistent `todo` store (`<workspace>/state/todos.json`), cron `gronx`/timezone validation, `run_now` and run history, outbox backoff and `/outbox`, 4-channel `MediaResultSender`, `IdentityLinks`, `/whoami`, and headless ops CLI commands with shared validators/probes.
+- **Phase 4 — Usage, Observability & Ops**: standalone token usage ledger with budget breaker (`UsageBudgetConfig`), Gateway SSE observability, dynamic `/ready`, updater rollback, backup upload/download, memory export filtering, and MCP dynamic refresh.
+- **Phase 5 — Pico Web**: session search/rename/export/fork, non-image file uploads, and native Pico Web approval cards.
+- **Phase 6 — Proactive Care & Routing**: quiet hours, commitment proposals, birthday/anniversary scans, multi-target private proactive recall, multimodal routing fixes, and opt-in intent weights.
 
 ## Shipped in 1.3.1
 
@@ -21,7 +48,7 @@ the parity target, not a runtime dependency.
 
 - **Per-channel DM pairing (Wave 1.0)**: optional `dm_policy` (default `pairing`, also `allowlist`/`open`; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook`, `teams_webhook`) with `PICOCLAW_HOME/state/pairing.json` (`0600`), 5-language prompt and Dashboard approval.
 - **Command scope protection (Wave 1.1)**: 14 `DirectOnly` commands blocked fail-closed in group/public chats (`/status` and `/reasoning` stay allowed), Telegram scoped menus, and group-menu filtering on Feishu/QQ/DingTalk/WeCom.
-- **Safer approvals & IM native buttons (Wave 1.2)**: redacted parameter summaries, per-chat FIFO queues, context/placeholder/WeCom/Discord leak fixes, and native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web deferred to Wave 3.4).
+- **Safer approvals & IM native buttons (Wave 1.2)**: redacted parameter summaries, per-chat FIFO queues, context/placeholder/WeCom/Discord leak fixes, and native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web native approval cards shipped in 1.3.5).
 - **Group history, WeCom isolation & concurrency fixes (Wave 1.3)**: pre-trigger archiving across 6 channels + `whatsapp_native`, DingTalk/multi-bot support, `weixin` claim removed, `wecom`/`wecom_app` isolation, and audit fixes `C-2`, `C-4`, `G-4`, `G-5`, `G-10`.
 - **Media decoding & prompt preview (Wave 1.4)**: `golang.org/x/image v0.49.0` static WebP/BMP decoding (BMP to JPEG; animated WebP falls back) and refined image-prompt previews sent back before generation.
 - Schema v4 and config schema v3 unchanged; no migration.
@@ -110,35 +137,34 @@ the parity target, not a runtime dependency.
 - **Dashboard, tools & channels (0.8.0–0.9.32)**: `agents.defaults.max_parallel_turns` (1–8), global `agents.defaults.temperature`, GoQQBot v0.3.0 QQ transport, Voice Studio (Aliyun LingQue) alongside MiMo and Qwen-Audio-TTS, Zhihu web/on-site search and knowledge-base/PDF-PPT tools, per-tool Private/Group switches, Tavily/SerpAPI shared search, `search_files`, `download_file`, `question`, in-memory `todo`, bounded Logs page, `/cron` dashboard, and private-chat-only `exec` with strict `bwrap` isolation.
 - **Runtime & platform**: Go 1.27 toolchain, API-key-only authentication, 40 model provider IDs, 20+ channel types, MCP, skills, cron, heartbeat, hooks, subagents, desktop launcher, Docker, Android/Termux, and the bilingual Docusaurus site at [wenyinos.github.io/picoclaw](https://wenyinos.github.io/picoclaw/).
 
-## Upcoming enhancement waves
+## Remaining Wave 4.3 optional pool
 
-The active post-Wave-1 plan lives in [`docs/design/enhancement-roadmap-followup.zh.md`](./docs/design/enhancement-roadmap-followup.zh.md) (Wave 1 shipped in 1.3.0):
+Wave 1 and Phases 1–6 shipped in 1.3.0–1.3.5, and three Wave 4.3 items are already delivered (multi-agent visual editor and contextual group auto-reply in 1.3.6, OpenAI-compatible image provider / single-reference editing in 1.3.8). Remaining optional items are scoped individually as needed (tracked in [`docs/design/enhancement-roadmap-followup.zh.md`](./docs/design/enhancement-roadmap-followup.zh.md)):
 
-- **Wave 2 — Efficiency, privacy & tooling**: Anthropic native streaming / cross-provider prompt cache / streaming failure circuit-breaker with persisted billing cooldown; `/incognito` sessions, Evolution forget cleanup, Seahorse multi-agent isolation & summary model, zero-migration multi-domain `relationship_state`; Cron/Todo persistence, outbox retry & `IdentityLinks` wiring; zero-dependency non-UTF-8 `web_fetch`, OOXML text extraction, and unified Whisper/OpenAI TTS config.
-- **Wave 3 — Self-hosted ops, observability & Pico Web**: CLI `config validate`/`show`/`doctor` and subcommands; Dashboard `/api/update` rollback, backup upload/download, dynamic `/ready`, `/api/memory/ops` & export UI, MCP dynamic refresh & artifact TTL cleanup; standalone SQLite token-usage ledger with budget circuit-breaker and Gateway-proxied SSE logs/events; Pico Web session search/export/fork, inbound non-image uploads and native approval cards.
-- **Wave 4 — Opt-in product pool**: quiet hours + commitments/anniversary outreach, communication-preference proposals via `memstore` + `memory_change_plans` (never Evolution), sentiment/intent-aware model routing, and standalone optional modules (independent RAG, RSS, video frame/audio transcription, S3/WebDAV backup, contextual group auto-reply, multi-agent UI, Matrix E2EE UX).
+- **Standalone local document RAG**: isolated SQLite knowledge base separate from companion long-term memory.
+- **RSS feed digests**: XML feed subscriptions with existing SSRF protections.
+- **Video frame extraction + audio transcription**: local `ffmpeg` pipeline bounded inside the workspace.
+- **Local PDF parsing / headless browser**: evaluate image footprint and security boundaries before scoping.
+- **CalDAV calendar / S3 or WebDAV off-site backups**: external credentials stored only in `.security.yml`.
+- **Matrix E2EE verification UX**: interactive device verification, key backup/SSSS and cross-signing UI.
 
 ## IM channel parity follow-ups
 
-1.3.1 retains the IM capabilities above; the remaining follow-ups are:
+1.3.8 retains the IM capabilities above; the remaining follow-ups are:
 
-- **Matrix encryption UX**: interactive device verification, key backup/SSSS, and cross-signing management. Encrypted text, notice and media events shipped in 1.0.1 and remain active in 1.3.1.
+- **Matrix encryption UX**: interactive device verification, key backup/SSSS, and cross-signing management. Encrypted text, notice and media events shipped in 1.0.1 and remain active in 1.3.8.
 - **Real-account acceptance**: automated tests use `httptest`/mock transports; real-tenant acceptance for each platform remains a deployment step.
-- **Native approval buttons beyond Discord/Telegram/Feishu/QQ**: Pico Web native buttons are planned for Wave 3.4; other channels use the text fallback.
+- **Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web**: other IM channels use the text fallback.
 - **Quoted-message context gaps**: Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported (see [`docs/design/im-reply-reference-followup.zh.md`](./docs/design/im-reply-reference-followup.zh.md)).
 - **Office Connector** is explicitly out of the IM parity scope: it is an AI Office cloud connector, not an instant-messaging channel.
 
 ## Reserved but not wired
 
-The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.3.1**:
+The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.3.8**:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio splitting.
-- Full persistent `MemoryUseManifest`.
-- Temporary no-memory sessions (`/incognito` planned in Wave 2.2).
-- Event-time extraction beyond the deterministic relative-time parser.
-- `summary_enabled` (external summarisation) and `allow_tool_forwarding` remain non-enforcing fields; `sensitivity_capture` defaults to `explicit_only`.
-- **Contextual group auto-reply**: group replies are still driven by `mention_only`, `prefixes`, or the permissive "reply to every full group message" default. A context buffer plus rule/model reply gate, per-group rate limits, quiet hours and text-only defaults are not implemented.
+- Reserved memory schema/config surfaces: `memory_actor_bindings`, `memory_processing_grants` tables and `sensitivity_capture` (defaults to `explicit_only`). (As of 1.3.8, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding` and contextual group auto-reply are implemented.)
 
 ## Explicit boundaries
 
@@ -155,7 +181,7 @@ The following exist as configuration fields, tables or APIs, but are not active 
 - **Docker chain**: Compose builds local `picoclaw-local:agent/gateway/launcher` images from this repository; there is no upstream image pull.
 - **Image input**: unknown/unsupported formats, corrupt images and images exceeding 16384 px per edge, 40 MP per image or 80 MP per turn are rejected before full decode. Animated WebP is not decoded and falls back to other candidates.
 - **Channel hardening boundaries**: Email requires a trusted `authserv_id` plus aligned DMARC/DKIM/SPF; MQTT always validates TLS chains and hostnames; WeCom App accepts only encrypted callbacks; MaixCam requires HMAC device authentication with targeted replies; LINE is outbound text-only and explicitly rejects image/voice calls.
-- **Tool boundaries**: `question` pending answers expire after 15 minutes; `todo` is in-memory and cleared on restart; Sogou is not used; Bing Image Search is not included; WeCom native voice needs MP3 → AMR transcoding and is not converted; Telegram rich messages fall back to standard messages; Bot API 10.2–10.5 features (ephemeral messages, widgets, TON, `setMySettings`) are not enabled.
+- **Tool boundaries**: `question` pending answers expire after 15 minutes; `todo` is persisted across restarts in 1.3.5 (`<workspace>/state/todos.json`, separate from governed long-term memory); Sogou is not used; Bing Image Search is not included; WeCom native voice needs MP3 → AMR transcoding and is not converted; Telegram rich messages fall back to standard messages; Bot API 10.2–10.5 features: `ephemeral_approvals` and `setMySettings` (`bot_settings`) are wired; interactive widgets, TON wallet/gift/payment flows and `sendPaidMedia` remain not enabled.
 - **Toolchain / docs**: the Docusaurus site requires Node.js >=22; the dashboard frontend uses pnpm per `web/frontend/package.json`.
 
 ## How to track changes
@@ -163,9 +189,9 @@ The following exist as configuration fields, tables or APIs, but are not active 
 - [Changelog](./CHANGELOG.md) — release-level changes.
 - [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) — binaries and notes.
 - [Long-term memory](./docs/guides/memory.md) — the memory contract.
-- [Enhancement roadmap (Wave 2–4)](./docs/design/enhancement-roadmap-followup.zh.md) — planned follow-up waves.
+- [Enhancement roadmap (Wave 1–4 & remaining pool)](./docs/design/enhancement-roadmap-followup.zh.md) — completed waves and optional follow-up pool.
 - [IM reply-reference follow-ups](./docs/design/im-reply-reference-followup.zh.md) — remaining 7 channels.
-- [Code audit follow-ups](./docs/design/code-audit-remediation-followup.zh.md) — 13 remaining minor items.
+- [Code audit follow-ups](./docs/design/code-audit-remediation-followup.zh.md) — remaining intentional boundaries (S-4/S-7/S-8) and deferred I-5.
 - [Documentation site](https://wenyinos.github.io/picoclaw/) — full guides and reference.
 
 PicoClaw is maintained in the [`wenyinos/picoclaw`](https://github.com/wenyinos/picoclaw)

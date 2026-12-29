@@ -26,7 +26,7 @@ v3, before this build accepts them.
 ## 0.9.30 companion state (main schema stays v4)
 
 - No new table, column or `schema_version`. Derived state uses four internal `relationship_state` keys: `ai_mood`, `relationship_evidence`, `relationship_stage`, `relationship_stage_candidate` (JSON text).
-- The `relationship_state` and history primary keys are unchanged (`key` / `(key, valid_from)`), so relationship state currently supports only the single `legacy_unassigned` domain. With `domain_routes` enabled these keys still write to legacy and are not visible in other domains. True multi-domain support requires rebuilding the primary key and is a separate project.
+- The `relationship_state` and history primary keys remain unchanged (`key` / `(key, valid_from)`). In 0.9.30 companion state initially supported only the single `legacy_unassigned` domain; since 1.3.5, non-legacy domains use the `d:<domain_id>:<raw_key>` key prefix for zero-migration multi-domain isolation without changing `schema_version` or the primary key (see `1.3.5 additions` below).
 - Relationship milestones reuse `entries`: `layer=episodic`, `facet=关系里程碑`, `attributes.milestone_kind`. Model/rule candidates are always pending until owner review; only active rows are injected.
 - The four settings are off by default (`companion_mood_enabled`, `companion_mood_half_life_hours`, `relationship_stage_enabled`, `narrative_enabled`). When disabled, there is no derived write and no fixed-block injection.
 - Derived keys are removed through the `DELETE /api/memory/relationship` whitelist; user fact keys such as `user_name`/`birthday` are rejected.

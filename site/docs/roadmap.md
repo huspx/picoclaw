@@ -52,7 +52,7 @@ the parity target, not a runtime dependency.
 
 - **Per-channel DM pairing**: optional `dm_policy` (default `pairing`, also `allowlist`/`open`; exempts `pico`, `pico_client`, `maixcam`, `mqtt`, `slack_webhook`, `teams_webhook`) with `PICOCLAW_HOME/state/pairing.json` (`0600`), 5-language prompt and Dashboard approval.
 - **Command scope protection**: 14 `DirectOnly` commands blocked fail-closed in group/public chats (`/status` and `/reasoning` stay allowed), Telegram scoped menus, and group-menu filtering on Feishu/QQ/DingTalk/WeCom.
-- **Safer approvals & IM native buttons**: redacted parameter summaries, per-chat FIFO queues, context/placeholder/WeCom/Discord leak fixes, and native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web deferred to Wave 3.4).
+- **Safer approvals & IM native buttons**: redacted parameter summaries, per-chat FIFO queues, context/placeholder/WeCom/Discord leak fixes, and native Approve/Reject buttons on Telegram, Feishu and QQ alongside Discord (Pico Web native approval cards shipped in 1.3.5).
 - **Group history, WeCom isolation & concurrency fixes**: pre-trigger archiving across 6 channels + `whatsapp_native`, DingTalk/multi-bot support, `weixin` claim removed, `wecom`/`wecom_app` isolation, and audit fixes `C-2`, `C-4`, `G-4`, `G-5`, `G-10`.
 - **Media decoding & prompt preview**: `golang.org/x/image v0.49.0` static WebP/BMP decoding (BMP to JPEG; animated WebP falls back) and refined image-prompt previews sent back before generation.
 - Schema v4 and config schema v3 unchanged; no migration.
@@ -371,8 +371,7 @@ production capabilities in 1.3.8:
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio
   splitting.
-- Contextual group auto-reply (`group_trigger.auto_reply` with context buffer, rule/model gate, per-group rate limits, quiet hours and text-only defaults) shipped in 1.3.6 and its reliability fixes in 1.3.7; it is opt-in and off by default.
-- `sensitivity_capture` defaults to `explicit_only`. (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled` and `allow_tool_forwarding` are implemented as of 1.3.8.)
+- Reserved memory schema/config surfaces: `memory_actor_bindings`, `memory_processing_grants` tables and `sensitivity_capture` (defaults to `explicit_only`). (`todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding` and contextual group auto-reply are implemented as of 1.3.8.)
 
 ## Explicit boundaries
 

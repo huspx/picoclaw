@@ -8,7 +8,7 @@ PicoClaw 保留全局语音合成配置页和渠道级语音授权，并修正 T
 
 ## 配置服务渠道
 
-在后台打开“语音”。MiMo、Qwen-Audio-TTS 与 Voice Studio 保存独立配置档案，但同时只有一个活动渠道。
+在后台打开“语音”。MiMo、Qwen-Audio-TTS、Voice Studio 与 OpenAI TTS 保存独立配置档案，但同时只有一个活动渠道。
 
 “检测配置”会使用当前表单值发起一次最小非流式合成，不保存配置，也不返回音频；它用于确认
 Provider、凭据和 MP3 响应是否有效。保存后如果界面提示需要重启，可点击右上角
@@ -77,11 +77,22 @@ PicoClaw 不执行音色克隆，也不内置音色列表，因为可用的 Voic
 
 Voice Studio 支持 `preset` 和 `style`。请求固定使用 `format=mp3`、`sample_rate=24000`，`volume=50`、`rate=1.0`、`pitch=1.0` 为固定默认值。API 返回音频 URL；PicoClaw 会通过受守卫的下载路径立即下载、校验真实 MP3 结构、写入 MediaStore，然后再交给渠道发送。
 
-三个 Provider 都输出 MP3。
+### OpenAI TTS（`openai`）
+
+`openai` 接入 OpenAI 兼容的 `/audio/speech` 接口，支持 `preset` 模式，默认输出 MP3（`response_format=mp3`）。
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| Base URL | 是 | 完整 OpenAI 兼容 API Base，例如 `https://api.openai.com/v1` |
+| 模型 | 是 | 可编辑，默认 `tts-1` |
+| 默认音色 | 是 | 可编辑，例如 `alloy` |
+| API Key | 是 | 只写，保存在 `.security.yml` |
+
+四个 Provider 都输出 MP3。
 
 ## MP3 校验、下载安全与错误处理
 
-- **真实 MP3 结构校验**：三个 Provider 在缓存或投递前都会解析完整音频：ID3v2 synchsafe 头/尾边界与 ID3v1、合法的 MPEG Layer III 帧头（版本、码率、采样率、声道模式、padding）、连续完整帧且流参数一致、至少两个连续帧，以及 Xing/Info/VBRI VBR 头边界。只有前缀、截断或损坏的音频会被拒绝，不会进入 MediaStore 或渠道；不进行隐式转码或 SILK 转换。
+- **真实 MP3 结构校验**：四个 Provider 在缓存或投递前都会解析完整音频：ID3v2 synchsafe 头/尾边界与 ID3v1、合法的 MPEG Layer III 帧头（版本、码率、采样率、声道模式、padding）、连续完整帧且流参数一致、至少两个连续帧，以及 Xing/Info/VBRI VBR 头边界。只有前缀、截断或损坏的音频会被拒绝，不会进入 MediaStore 或渠道；不进行隐式转码或 SILK 转换。
 - **TTS 音频 URL 下载守卫**：Qwen-Audio-TTS 与 Voice Studio 的音频 URL 使用共享网络目的地守卫下载（大小上限、60 秒超时、最多 5 次重定向、禁止 userinfo、不携带 Provider 认证头）。初始 URL、每次重定向以及实际拨号的 IP 都会校验；默认拒绝私有、回环、链路本地和元数据地址。自托管音频端点可在对应 Provider 配置 `private_host_whitelist`（IP/CIDR）或 `allow_private_hosts: true`；默认分别为空和 false。
 - **错误脱敏**：Provider HTTP 错误以类型化错误返回，仅包含 Provider、状态码、分类（`auth`、`rate_limit`、`transient`、`request`）和可选的上游 request ID；上游响应正文不会出现在错误、Dashboard 响应或日志中（日志只记录状态、分类、request ID、正文长度与 SHA-256 摘要前缀）。语音检测接口把鉴权失败映射为 401/403，限流为 429，暂时性/5xx 故障为 502，请求错误为 400。
 
@@ -196,7 +207,7 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 
 ## 输出与缓存
 
-- 三个 Provider 均使用非流式 MP3。
+- 四个 Provider 均使用非流式 MP3。
 - Telegram 直接上传 MP3 并调用 `SendVoice`，不经过音频转码。
 - 企业微信只把 AMR 识别为语音；MP3 和其他格式降级为文件。
 - QQ 适配器解析 MP3 CBR/VBR 时长。
@@ -211,7 +222,7 @@ API Key 不进入 `config.json`。后台通过现有安全机制写入权限受�
 除旧版 `voice.model_name` ASR 路径外，可启用 `transcribe_audio` 工具卡片（默认关闭、默认仅私聊），并在「语音 → 语音识别」卡片配置 TeleAI 短语音识别（2202011）。启用的 Provider 优先于 `voice.model_name`。
 
 - `auto_transcribe_inbound`（默认 true）仅在工具启用且工具聊天范围允许当前会话类型时生效。
-- 「语音 → 语音识别」卡片提供两个 Provider：TeleAI 短语音（2202011，Base64 PCM 按 60 秒切片）与 MiMo ASR（`mimo-v2.5-asr`，wav/mp3 data URL）。网关主机需安装 `ffmpeg` 以解码或转换本地音频。
+- 「语音 → 语音识别」卡片提供三个 Provider：TeleAI 短语音（2202011，Base64 PCM 按 60 秒切片）、MiMo ASR（`mimo-v2.5-asr`，wav/mp3 data URL）与 Whisper（OpenAI 兼容 `/audio/transcriptions`，默认模型 `whisper-1`）。网关主机需安装 `ffmpeg` 以解码或转换本地音频。
 - 凭据保存在 `.security.yml`；流式 ASR 暂未接线。
 
 ## 边界

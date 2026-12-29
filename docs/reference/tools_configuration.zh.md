@@ -292,10 +292,11 @@ generate_image:
 
 `transcribe_audio` 使用已配置的语音 Provider 转写公网音频 URL 或 workspace 内音频文件，并将文本返回给模型；默认不发送聊天消息。工具**默认关闭**且默认仅私聊可用（`chat_scope.private=true`、`chat_scope.group=false`）。
 
-默认预置两个可选 Provider，通过 `active_provider` 切换：
+默认预置三个可选 Provider，通过 `active_provider` 切换：
 
 - **teleai** — TeleAI 短语音识别（2202011）：直接接受 Base64 PCM，不需要公网文件 URL。PicoClaw 用 `ffmpeg` 将本地音频解码为 16 kHz/16 bit/单声道 PCM，按 60 秒切片提交并合并文本。
 - **mimo** — MiMo ASR（`mimo-v2.5-asr`）：OpenAI 兼容 `/chat/completions`，以 `input_audio` data URL 提交（wav/mp3，Base64 上限 10 MB）。非 wav/mp3 音频用 `ffmpeg` 转为 wav；`asr_options.language` 支持 `auto`/`zh`/`en`。
+- **whisper** — OpenAI 兼容 Whisper（`/audio/transcriptions`）：可编辑 `base_url`（默认 `https://api.openai.com/v1`）、`model`（默认 `whisper-1`）与可选 `language`（默认 `auto`），支持 OpenAI 或自建兼容 Whisper 接口。
 
 本地文件与入站自动转写要求网关主机安装 `ffmpeg`。
 
@@ -361,6 +362,12 @@ transcribe_audio:
           "model": "mimo-v2.5-asr",
           "language": "auto",
           "timeout_seconds": 600
+        },
+        "whisper": {
+          "base_url": "https://api.openai.com/v1",
+          "model": "whisper-1",
+          "language": "auto",
+          "timeout_seconds": 120
         }
       }
     }
@@ -479,7 +486,7 @@ transcribe_audio:
 
 ### `todo`
 
-`todo` 创建或替换会话级任务清单，状态为 `pending`、`in_progress`、`completed`、`cancelled`。最多一个 `in_progress`。任务清单对模型可见，但不是长期记忆，重启后清空。
+`todo` 创建或替换会话级任务清单，状态为 `pending`、`in_progress`、`completed`、`cancelled`。最多一个 `in_progress`。任务清单对模型可见，并自 1.3.5 起持久化保存在 `<workspace>/state/todos.json`（`0600` 原子写，重启保留），但仍独立于受治理的长期记忆。
 
 | 配置项 | 类型 | 默认值 | 描述 |
 |--------|------|--------|------|

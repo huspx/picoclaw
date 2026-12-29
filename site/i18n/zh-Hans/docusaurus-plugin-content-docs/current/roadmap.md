@@ -48,7 +48,7 @@ title: 路线图与边界
 
 - **按渠道 DM 配对码**：新增可选 `dm_policy`（默认 `pairing`，可选 `allowlist`/`open`；豁免 `pico`、`pico_client`、`maixcam`、`mqtt`、`slack_webhook`、`teams_webhook`），状态存 `PICOCLAW_HOME/state/pairing.json`（`0600`），5 语言引导文案与 Dashboard 审批。
 - **命令作用域保护**：14 个 `DirectOnly` 命令群聊/公开会话 fail-closed 拦截（保留 `/status`、`/reasoning`），Telegram 分作用域注册，飞书/QQ/钉钉/企微群菜单自动隐藏。
-- **审批去盲批与原生按钮**：白名单脱敏参数摘要、per-chat FIFO 队列、上下文/placeholder/企微/Discord 泄漏修复，以及 Telegram、飞书、QQ 原生批准/拒绝按钮（与 Discord 并列，Pico Web 拆至 Wave 3.4）。
+- **审批去盲批与原生按钮**：白名单脱敏参数摘要、per-chat FIFO 队列、上下文/placeholder/企微/Discord 泄漏修复，以及 Telegram、飞书、QQ 原生批准/拒绝按钮（与 Discord 并列；Pico Web 原生审批卡片已于 1.3.5 落地）。
 - **群历史、企微隔离与并发收口**：6 渠道 + `whatsapp_native` 早退前旁路归档群历史、支持钉钉与多 Bot、撤掉 `weixin` 误声明、`wecom`/`wecom_app` 实例隔离，并收口审计遗留 `C-2`、`C-4`、`G-4`、`G-5`、`G-10`。
 - **图片解码与提示词回发**：`golang.org/x/image v0.49.0` 静态 WebP/BMP 解码（BMP 发模型转 JPEG，动画 WebP 回退），`generate_image` 生成前先回发润色后的提示词。
 - 主库 Schema v4、配置 Schema v3 不变，无需迁移。
@@ -249,8 +249,7 @@ title: 路线图与边界
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-- 群聊上下文自动回复（`group_trigger.auto_reply`：最近上下文缓冲、规则/模型判定、每群限频、免打扰时段与默认纯文本）已于 1.3.6 交付，并在 1.3.7 完成可靠性修复；该能力为 opt-in、默认关闭。
-- `sensitivity_capture` 默认 `explicit_only`。（截至 1.3.8，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled` 与 `allow_tool_forwarding` 均已落地。）
+- 预留的记忆表与配置字段：`memory_actor_bindings`、`memory_processing_grants` 表及 `sensitivity_capture`（默认 `explicit_only`）。（截至 1.3.8，`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled`、`allow_tool_forwarding` 与群聊上下文自动回复均已落地。）
 
 ## 明确边界
 

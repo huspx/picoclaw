@@ -4,7 +4,7 @@ PicoClaw keeps the global voice-synthesis page and per-channel voice authorizati
 
 ## 1.3.5 Providers
 
-1.3.5 adds **Whisper** and **OpenAI TTS** provider support alongside the existing MiMo and Voice Studio profiles. No SILK outbound encoding is included; QQ continues sending MP3 (`file_type=3`) and Weixin sends MP3 as a file attachment.
+1.3.5 adds **Whisper** and **OpenAI TTS** provider support alongside the existing MiMo, Qwen-Audio-TTS and Voice Studio profiles. No SILK outbound encoding is included; QQ continues sending MP3 (`file_type=3`) and Weixin sends MP3 as a file attachment.
 
 ## Configure a provider
 
@@ -78,11 +78,22 @@ PicoClaw does not perform voice cloning and ships no built-in voice list, becaus
 
 Voice Studio supports `preset` and `style`. Requests always use `format=mp3` and `sample_rate=24000`; `volume=50`, `rate=1.0` and `pitch=1.0` are fixed defaults. The API returns an audio URL; PicoClaw downloads it immediately through the guarded download path, validates the actual MP3 structure, stores it through the media store, and only then sends it to channels.
 
-All three providers output MP3.
+### OpenAI TTS (`openai`)
+
+`openai` connects to an OpenAI-compatible `/audio/speech` endpoint. It supports `preset` mode and defaults to MP3 output (`response_format=mp3`).
+
+| Field | Required | Notes |
+|---|---|---|
+| Base URL | yes | Full OpenAI-compatible API base, for example `https://api.openai.com/v1` |
+| Model | yes | Editable, default `tts-1` |
+| Default voice | yes | Editable, for example `alloy` |
+| API Key | yes | Write-only; stored in `.security.yml` |
+
+All four providers output MP3.
 
 ## MP3 validation, download safety and errors
 
-- **Real MP3 structure validation**: before caching or delivery, all three providers parse the full payload: ID3v2 synchsafe header/footer bounds and ID3v1, valid MPEG Layer III frame headers (version, bitrate, sample rate, channel mode, padding), contiguous complete frames with consistent stream parameters and at least two consecutive frames, plus Xing/Info/VBRI VBR header bounds. Prefix-only, truncated or corrupt payloads are rejected and never enter the media store or channels; no implicit transcoding or SILK conversion is performed.
+- **Real MP3 structure validation**: before caching or delivery, all four providers parse the full payload: ID3v2 synchsafe header/footer bounds and ID3v1, valid MPEG Layer III frame headers (version, bitrate, sample rate, channel mode, padding), contiguous complete frames with consistent stream parameters and at least two consecutive frames, plus Xing/Info/VBRI VBR header bounds. Prefix-only, truncated or corrupt payloads are rejected and never enter the media store or channels; no implicit transcoding or SILK conversion is performed.
 - **TTS audio URL download guard**: Qwen-Audio-TTS and Voice Studio audio URLs are fetched with the shared network destination guard (size limit, 60-second timeout, at most 5 redirects, no userinfo, no provider Authorization header). The initial URL, every redirect and the actual dialed IP are checked. Private, loopback, link-local and metadata addresses are rejected by default. For a self-hosted audio endpoint, configure the provider's `private_host_whitelist` (IP/CIDR entries) or `allow_private_hosts: true`; both are empty/false by default.
 - **Sanitized provider errors**: provider HTTP failures are reported as a typed error with provider, status code, category (`auth`, `rate_limit`, `transient`, `request`) and an optional upstream request ID. The upstream response body is never echoed into errors, dashboard responses or logs (logs keep status, category, request ID, body length and a SHA-256 digest prefix). The Voice test endpoint maps auth failures to 401/403, rate limits to 429, transient/5xx failures to 502 and request errors to 400.
 
@@ -198,7 +209,7 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 
 ## Output and cleanup
 
-- All three providers use non-streaming MP3.
+- All four providers use non-streaming MP3.
 - Telegram uploads the MP3 directly through `SendVoice`; no audio transcoding is performed.
 - WeCom treats only AMR as voice; MP3 and other formats fall back to a file.
 - The QQ adapter parses MP3 duration for CBR and VBR files.
@@ -213,7 +224,7 @@ The legacy `voice.tts_model_name` and `model_list` path remains supported when n
 Besides the legacy `voice.model_name` ASR path, enable the `transcribe_audio` tool card (default off, private-only) and configure TeleAI short speech recognition (2202011) on the **Voice → Speech recognition** card. The configured provider takes precedence over `voice.model_name`.
 
 - `auto_transcribe_inbound` (default true) only applies when the tool is enabled and the tool's chat scope allows the conversation kind.
-- Two providers are available on the **Voice → Speech recognition** card: TeleAI short speech (2202011, Base64 PCM in 60-second chunks) and MiMo ASR (`mimo-v2.5-asr`, wav/mp3 data URL). `ffmpeg` must be installed on the gateway host to decode or convert local audio.
+- Three providers are available on the **Voice → Speech recognition** card: TeleAI short speech (2202011, Base64 PCM in 60-second chunks), MiMo ASR (`mimo-v2.5-asr`, wav/mp3 data URL), and Whisper (OpenAI-compatible `/audio/transcriptions`, default model `whisper-1`). `ffmpeg` must be installed on the gateway host to decode or convert local audio.
 - Credentials stay in `.security.yml`; streaming ASR is not wired.
 
 ## Boundaries

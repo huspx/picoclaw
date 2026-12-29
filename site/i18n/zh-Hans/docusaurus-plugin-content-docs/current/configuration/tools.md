@@ -36,7 +36,7 @@ title: 工具配置
 }
 ```
 
-- 除硬件工具（`i2c`、`spi`、`serial`）和可选 CLI 集成（`bilibili`、`xiaohongshu`）默认关闭外，其余工具默认开启。
+- 除硬件工具（`i2c`、`spi`、`serial`）、可选 CLI 集成（`bilibili`、`xiaohongshu`）以及可选的图片生成与语音识别工具（`generate_image`、`transcribe_audio`）默认关闭外，其余工具默认开启。
 - 强制仅私聊（群聊开关锁定）：`exec`、`run_program`、`find_skills`、`install_skill`、`mcp` 及 discovery 工具、`zhihu_knowledge`、`zhihu_tools`。
 - 其余文件/媒体/搜索/消息/定时任务工具默认私聊 + 群聊可用；渠道能力、密钥和工具自身门禁仍然生效。
 - `memory` 没有工具卡片，继续按受众规则过滤群聊/公开内容。
@@ -705,11 +705,11 @@ MCP 工具以 `mcp_<服务器名>_<工具名>` 的命名格式注册，与内置
 
 ### 任务清单（todo）
 
-`todo` 维护会话级任务清单，状态为 `pending`、`in_progress`、`completed`、`cancelled`，最多一个 `in_progress`。清单对模型可见，不是长期记忆，重启后清空。默认通过 `tools.todo.enabled` 启用。
+`todo` 维护会话级任务清单，状态为 `pending`、`in_progress`、`completed`、`cancelled`，最多一个 `in_progress`。清单对模型可见，并自 1.3.5 起持久化至 `<workspace>/state/todos.json`（重启保留，仍独立于受治理的长期记忆）。默认通过 `tools.todo.enabled` 启用。
 
 ### 发送语音（send_tts）
 
-`send_tts` 工具将文本转换为 MP3 语音并发送到当前聊天。先在后台上“语音”页配置 MiMo、Qwen-Audio-TTS 或 Voice Studio，再在每个渠道开启“允许语音回复”。全局工具默认开启；渠道语音开关仍默认关闭。
+`send_tts` 工具将文本转换为 MP3 语音并发送到当前聊天。先在后台“语音”页配置 MiMo、Qwen-Audio-TTS、Voice Studio 或 OpenAI TTS，再在每个渠道开启“允许语音回复”。全局工具默认开启；渠道语音开关仍默认关闭。
 
 该工具是显式调用：开启语音不会把每条助手回复自动转成音频。Telegram 把生成的 MP3 通过 `SendVoice` 发送为原生语音气泡；企业微信语音消息只接受 AMR，因此 MP3 作为文件附件发送。Base URL 规则、支持模式和缓存清理见[语音合成](./voice.md)。
 

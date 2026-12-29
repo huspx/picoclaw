@@ -339,10 +339,11 @@ generate_image:
 
 `transcribe_audio` transcribes a public audio URL or a workspace audio file with a configured speech provider and returns the transcript to the model; by default it does not send a chat message. It is **disabled by default** and defaults to private-only (`chat_scope.private=true`, `chat_scope.group=false`).
 
-Two providers are pre-configured and selectable via `active_provider`:
+Three providers are pre-configured and selectable via `active_provider`:
 
 - **teleai** — TeleAI short speech recognition (2202011): accepts Base64 PCM directly, so no public file URL is required. PicoClaw decodes local audio to 16 kHz/16-bit/mono PCM with `ffmpeg` and submits it in 60-second chunks.
 - **mimo** — MiMo ASR (`mimo-v2.5-asr`): OpenAI-compatible `/chat/completions` with an `input_audio` data URL (wav/mp3, max 10 MB Base64). Non-wav/mp3 audio is converted to wav with `ffmpeg`; `asr_options.language` accepts `auto`/`zh`/`en`.
+- **whisper** — OpenAI-compatible Whisper (`/audio/transcriptions`): editable `base_url` (default `https://api.openai.com/v1`), `model` (default `whisper-1`), and optional `language` (`auto` by default), supporting OpenAI or self-hosted Whisper-compatible endpoints.
 
 `ffmpeg` must be available on the gateway host for local-file or inbound transcription with either provider.
 
@@ -408,6 +409,12 @@ transcribe_audio:
           "model": "mimo-v2.5-asr",
           "language": "auto",
           "timeout_seconds": 600
+        },
+        "whisper": {
+          "base_url": "https://api.openai.com/v1",
+          "model": "whisper-1",
+          "language": "auto",
+          "timeout_seconds": 120
         }
       }
     }
@@ -526,7 +533,7 @@ Two opt-in tools wrap locally installed command-line programs (no Python code is
 
 ### `todo`
 
-`todo` creates or replaces a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` states. At most one item may be `in_progress`. The list is visible to the model but is not long-term memory and is cleared on restart.
+`todo` creates or replaces a session-scoped task list with `pending`, `in_progress`, `completed`, and `cancelled` states. At most one item may be `in_progress`. The list is visible to the model and persisted to `<workspace>/state/todos.json` (`0600`, atomic writes) across restarts since 1.3.5, though it remains separate from governed long-term memory.
 
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|

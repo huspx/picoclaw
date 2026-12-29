@@ -29,7 +29,7 @@ PicoClaw 主库 Schema 为 **v4**。0.7.0 引入唯一的 `v3 → v4` 迁移段�
 ## 0.9.30 伴侣状态（Schema 仍为 v4）
 
 - 不新增表、列或 `schema_version`。派生状态使用 `relationship_state` 的四个内部键：`ai_mood`、`relationship_evidence`、`relationship_stage`、`relationship_stage_candidate`。
-- 主键仍为 `key` / `(key, valid_from)`，因此伴侣状态只支持单 `legacy_unassigned` 域；真正多域需重建主键，单独立项。
+- 主键保持为 `key` / `(key, valid_from)`。0.9.30 初期仅支持单 `legacy_unassigned` 域；自 1.3.5 起，非 legacy 域通过 `d:<domain_id>:<raw_key>` 键前缀实现零迁移多域隔离，不改变 `schema_version` 或主键。
 - 关系里程碑复用 `entries`（`layer=episodic`、`facet=关系里程碑`、`attributes.milestone_kind`）；模型/规则候选保持 pending，owner 复核后才 active。
 - 四个伴侣配置默认关闭；关闭时无派生写入与固定块注入。
 
