@@ -124,6 +124,7 @@ func NewAgentLoop(
 		}
 	}
 	if bridge != nil {
+		bridge.isIncognito = al.isIncognitoSession
 		bridge.setCurrentCheck(al.isCurrentEvolutionBridge)
 		bridge.setUsageRecorder(func(providerName, model string, usageInfo *providers.UsageInfo) {
 			al.recordUsageInfo(providerName, model, "", "", "", "evolution", usageInfo)

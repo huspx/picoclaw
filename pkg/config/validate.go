@@ -250,6 +250,37 @@ func ValidateAll(cfg *Config) []string {
 		))
 	}
 
+	switch strings.ToLower(strings.TrimSpace(cfg.Evolution.Mode)) {
+	case "", "observe", "draft", "apply":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"evolution.mode %q is not supported (want observe, draft or apply)",
+			cfg.Evolution.Mode,
+		))
+	}
+
+	switch strings.ToLower(strings.TrimSpace(cfg.Evolution.ColdPathTrigger)) {
+	case "", "after_turn", "scheduled", "manual", "none", "off":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"evolution.cold_path_trigger %q is not supported (want after_turn, scheduled, manual, none or off)",
+			cfg.Evolution.ColdPathTrigger,
+		))
+	}
+
+	for i, rawTime := range cfg.Evolution.ColdPathTimes {
+		trimmed := strings.TrimSpace(rawTime)
+		if trimmed == "" {
+			continue
+		}
+		if !isStrictHHMM(trimmed) {
+			errs = append(errs, fmt.Sprintf(
+				"evolution.cold_path_times[%d] %q must use HH:MM format (00:00-23:59)",
+				i, rawTime,
+			))
+		}
+	}
+
 	// Max parallel turns: 0 and 1 both mean sequential processing.
 	if cfg.Agents.Defaults.MaxParallelTurns < 0 || cfg.Agents.Defaults.MaxParallelTurns > 8 {
 		errs = append(errs, fmt.Sprintf(
@@ -390,11 +421,16 @@ func extractChannelStreamingConfig(bc *Channel) (StreamingConfig, bool) {
 }
 
 var (
+	strictHHMMRe          = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	agentIDValidRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	agentIDInvalidCharsRe = regexp.MustCompile(`[^a-z0-9_-]+`)
 	agentIDLeadingDashRe  = regexp.MustCompile(`^-+`)
 	agentIDTrailingDashRe = regexp.MustCompile(`-+$`)
 )
+
+func isStrictHHMM(value string) bool {
+	return strictHHMMRe.MatchString(value)
+}
 
 // normalizeAgentID mirrors pkg/routing.NormalizeAgentID without introducing a
 // package import cycle.

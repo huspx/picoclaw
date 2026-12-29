@@ -2,17 +2,22 @@ package evolution
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 	"github.com/sipeed/picoclaw/pkg/skills"
 )
+
+var backupIDSeq atomic.Uint64
 
 type Applier struct {
 	paths Paths
@@ -33,7 +38,7 @@ func (a *Applier) ApplyDraft(ctx context.Context, workspace string, draft SkillD
 	// applyDraftWithRollback returns a rollback closure for callers that need to
 	// undo the write later (runtime_drafts). A successful ApplyDraft keeps the
 	// applied skill, so the closure is intentionally not invoked here.
-	if _, err := a.applyDraftWithRollback(ctx, workspace, draft); err != nil {
+	if _, _, err := a.applyDraftWithRollback(ctx, workspace, draft); err != nil {
 		return err
 	}
 	return nil
@@ -43,24 +48,45 @@ func (a *Applier) applyDraftWithRollback(
 	ctx context.Context,
 	workspace string,
 	draft SkillDraft,
-) (func() error, error) {
+) (string, func() error, error) {
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return "", nil, ctx.Err()
 	default:
 	}
 	if validateErr := skills.ValidateSkillName(draft.TargetSkillName); validateErr != nil {
-		return nil, validateErr
+		return "", nil, validateErr
 	}
 
-	existingBody, backupPath, hadOriginal, err := a.backupCurrentSkill(workspace, draft.TargetSkillName)
+	skillsRoot := filepath.Join(workspace, "skills")
+	skillDir := filepath.Join(skillsRoot, draft.TargetSkillName)
+	skillPath := filepath.Join(skillDir, "SKILL.md")
+
+	unlock, err := lockStoreFileWithContext(ctx, skillPath, resourcelock.Exclusive)
 	if err != nil {
-		return nil, err
+		return "", nil, err
+	}
+	defer unlock()
+
+	if pathErr := ensurePathWithinRootNoSymlink(workspace, skillPath); pathErr != nil {
+		return "", nil, pathErr
 	}
 
-	renderedBody, err := renderAppliedBody(draft, existingBody, hadOriginal)
+	var (
+		existingBytes []byte
+		hadOriginal   bool
+	)
+	raw, err := os.ReadFile(skillPath)
+	if err == nil {
+		existingBytes = raw
+		hadOriginal = true
+	} else if !os.IsNotExist(err) {
+		return "", nil, err
+	}
+
+	renderedBody, err := renderAppliedBody(draft, string(existingBytes), hadOriginal)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 
 	if err := validateAppliedSkillBody(
@@ -68,55 +94,91 @@ func (a *Applier) applyDraftWithRollback(
 		draft.TargetSkillName,
 		allowsExistingFrontmatterFields(draft.ChangeKind, hadOriginal),
 	); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 
-	skillDir := filepath.Join(workspace, "skills", draft.TargetSkillName)
+	renderedBytes := []byte(renderedBody)
+	now := a.now().UTC()
+	meta := SkillBackupMeta{
+		BackupID:    generateBackupID(now),
+		Workspace:   workspace,
+		SkillName:   draft.TargetSkillName,
+		DraftID:     strings.TrimSpace(draft.ID),
+		ChangeKind:  draft.ChangeKind,
+		HadOriginal: hadOriginal,
+		CreatedAt:   now,
+		Source:      "apply",
+	}
+	if hadOriginal {
+		meta.PreSHA256 = sha256Hex(existingBytes)
+	}
+	backupDir, backupSkillPath, err := a.writeBackupSnapshot(workspace, meta, existingBytes)
+	if err != nil {
+		return "", nil, err
+	}
+
 	if mkdirErr := os.MkdirAll(skillDir, 0o700); mkdirErr != nil {
-		return nil, mkdirErr
+		return "", nil, mkdirErr
+	}
+	if pathErr := ensurePathWithinRootNoSymlink(workspace, skillPath); pathErr != nil {
+		return "", nil, pathErr
+	}
+	if err := fileutil.WriteFileAtomic(skillPath, renderedBytes, 0o600); err != nil {
+		return "", nil, err
 	}
 
-	skillPath := filepath.Join(skillDir, "SKILL.md")
-	if err := fileutil.WriteFileAtomic(skillPath, []byte(renderedBody), 0o600); err != nil {
-		return nil, err
+	meta.PostSHA256 = sha256Hex(renderedBytes)
+	if err := writeBackupMeta(backupDir, meta); err != nil {
+		return meta.BackupID, func() error {
+			return a.rollbackSkill(skillPath, backupSkillPath, hadOriginal)
+		}, err
 	}
 
-	return func() error {
-		return a.rollbackSkill(skillPath, backupPath, hadOriginal)
+	return meta.BackupID, func() error {
+		return a.rollbackSkill(skillPath, backupSkillPath, hadOriginal)
 	}, nil
 }
 
-func (a *Applier) backupCurrentSkill(
-	workspace, skillName string,
-) (currentBody, backupPath string, hadOriginal bool, err error) {
-	if validateErr := skills.ValidateSkillName(skillName); validateErr != nil {
-		return "", "", false, validateErr
-	}
-
-	skillPath := filepath.Join(workspace, "skills", skillName, "SKILL.md")
-	data, err := os.ReadFile(skillPath)
-	if os.IsNotExist(err) {
-		return "", "", false, nil
-	}
-	if err != nil {
-		return "", "", false, err
-	}
-
-	backupDir := filepath.Join(
+func (a *Applier) writeBackupSnapshot(
+	workspace string,
+	meta SkillBackupMeta,
+	existingBytes []byte,
+) (backupDir, backupSkillPath string, err error) {
+	backupDir = filepath.Join(
 		a.paths.BackupsDir,
 		workspaceScopeDir(workspace),
-		skillName,
-		a.now().Format("20060102-150405.000000000"),
+		meta.SkillName,
+		meta.BackupID,
 	)
+	if pathErr := ensurePathWithinRootNoSymlink(a.paths.BackupsDir, backupDir); pathErr != nil {
+		return "", "", pathErr
+	}
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		return "", "", false, err
+		return "", "", err
 	}
+	if meta.HadOriginal {
+		backupSkillPath = filepath.Join(backupDir, "SKILL.md")
+		if err := fileutil.WriteFileAtomic(backupSkillPath, existingBytes, 0o600); err != nil {
+			return "", "", err
+		}
+	}
+	if err := writeBackupMeta(backupDir, meta); err != nil {
+		return "", "", err
+	}
+	return backupDir, backupSkillPath, nil
+}
 
-	backupPath = filepath.Join(backupDir, "SKILL.md")
-	if err := fileutil.WriteFileAtomic(backupPath, data, 0o600); err != nil {
-		return "", "", false, err
+func writeBackupMeta(backupDir string, meta SkillBackupMeta) error {
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return err
 	}
-	return string(data), backupPath, true, nil
+	return fileutil.WriteFileAtomic(filepath.Join(backupDir, "meta.json"), data, 0o600)
+}
+
+func generateBackupID(now time.Time) string {
+	seq := backupIDSeq.Add(1)
+	return fmt.Sprintf("%s-%04d", now.UTC().Format("20060102-150405.000000000"), seq%10000)
 }
 
 func (a *Applier) rollbackSkill(skillPath, backupPath string, hadOriginal bool) error {

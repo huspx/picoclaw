@@ -249,3 +249,46 @@ func TestValidate_MemorySensitivityCapture(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestValidate_EvolutionFields(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Evolution = EvolutionConfig{
+		Enabled:         true,
+		Mode:            "draft",
+		ColdPathTrigger: "scheduled",
+		ColdPathTimes:   []string{"00:00", "09:30", "23:59"},
+	}
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("expected valid evolution config, got: %v", err)
+	}
+
+	for _, trigger := range []string{"", "after_turn", "scheduled", "manual", "none", "off"} {
+		c := DefaultConfig()
+		c.Evolution.ColdPathTrigger = trigger
+		if err := Validate(c); err != nil {
+			t.Errorf("expected cold_path_trigger=%q to be valid, got: %v", trigger, err)
+		}
+	}
+
+	bad := DefaultConfig()
+	bad.Evolution = EvolutionConfig{
+		Enabled:         true,
+		Mode:            "yolo",
+		ColdPathTrigger: "every_minute",
+		ColdPathTimes:   []string{"9:30", "24:00", "12:60", "invalid"},
+	}
+	errs := ValidateAll(bad)
+	joined := strings.Join(errs, "\n")
+	for _, want := range []string{
+		"evolution.mode",
+		"evolution.cold_path_trigger",
+		"evolution.cold_path_times[0]",
+		"evolution.cold_path_times[1]",
+		"evolution.cold_path_times[2]",
+		"evolution.cold_path_times[3]",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected error containing %q, got:\n%s", want, joined)
+		}
+	}
+}

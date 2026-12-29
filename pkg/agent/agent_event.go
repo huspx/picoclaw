@@ -3,9 +3,12 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/evolution"
 )
 
 func (al *AgentLoop) newTurnEventScope(agentID, sessionKey string, turnCtx *TurnContext) turnEventScope {
@@ -79,6 +82,39 @@ func (al *AgentLoop) isCurrentEvolutionBridge(bridge *evolutionBridge) bool {
 	al.mu.RLock()
 	defer al.mu.RUnlock()
 	return al.evolution == bridge
+}
+
+// EvolutionStatus returns the current evolution configuration and persisted
+// artifact counts for workspace (defaulting to the configured workspace).
+func (al *AgentLoop) EvolutionStatus(workspace string) evolution.Status {
+	if al == nil {
+		return evolution.Status{Workspace: strings.TrimSpace(workspace)}
+	}
+	cfg := al.GetConfig()
+	status := BuildEvolutionStatus(cfg, workspace)
+	if ws := registryWorkspaces(al.GetRegistry()); len(ws) > 0 {
+		status.Workspaces = ws
+	}
+	return status
+}
+
+// RunEvolutionColdPath executes one cold-path evolution run through the active
+// evolution bridge, preserving its AuthorizedProvider and privacy constraints.
+func (al *AgentLoop) RunEvolutionColdPath(ctx context.Context, workspace string) (evolution.ColdPathReport, error) {
+	if al == nil {
+		return evolution.ColdPathReport{}, fmt.Errorf("agent loop is not initialized")
+	}
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		if cfg := al.GetConfig(); cfg != nil {
+			workspace = strings.TrimSpace(cfg.WorkspacePath())
+		}
+	}
+	bridge := al.currentEvolutionBridge()
+	if bridge == nil {
+		return evolution.ColdPathReport{}, fmt.Errorf("evolution bridge is not initialized")
+	}
+	return bridge.runColdPathOnceWithReport(ctx, workspace)
 }
 
 // MountHook registers an in-process hook on the agent loop.

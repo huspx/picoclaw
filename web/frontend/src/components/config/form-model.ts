@@ -67,6 +67,8 @@ export interface CoreConfigForm {
   evolutionMinSuccessRatio: string
   evolutionColdPathTrigger: string
   evolutionColdPathTimesText: string
+  evolutionLLMEnabled: boolean
+  evolutionLLMAllowedReceiversText: string
 }
 
 export type MCPServerType = "http" | "sse" | "stdio"
@@ -218,6 +220,8 @@ export const EMPTY_FORM: CoreConfigForm = {
   evolutionMinSuccessRatio: "0.7",
   evolutionColdPathTrigger: "after_turn",
   evolutionColdPathTimesText: "",
+  evolutionLLMEnabled: false,
+  evolutionLLMAllowedReceiversText: "",
 }
 
 export const EMPTY_LAUNCHER_FORM: LauncherForm = {
@@ -598,6 +602,19 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
           .filter((value): value is string => typeof value === "string")
           .join("\n")
       : EMPTY_FORM.evolutionColdPathTimesText,
+    evolutionLLMEnabled:
+      evolution.llm_enabled === undefined
+        ? EMPTY_FORM.evolutionLLMEnabled
+        : asBool(evolution.llm_enabled),
+    evolutionLLMAllowedReceiversText: Array.isArray(
+      evolution.llm_allowed_receivers,
+    )
+      ? evolution.llm_allowed_receivers
+          .filter((value): value is string => typeof value === "string")
+          .join("\n")
+      : typeof evolution.llm_allowed_receivers === "string"
+        ? evolution.llm_allowed_receivers
+        : EMPTY_FORM.evolutionLLMAllowedReceiversText,
   }
 }
 

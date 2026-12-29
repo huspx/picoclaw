@@ -23,6 +23,7 @@ import (
 	configcmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/config"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/cron"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/doctor"
+	evolutioncmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/evolution"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/gateway"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/mcp"
 	memorycmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/memory"
@@ -133,6 +134,7 @@ picoclaw --no-color status`,
 	cmd.AddCommand(
 		configcmd.NewConfigCommand(),
 		doctor.NewDoctorCommand(),
+		evolutioncmd.NewEvolutionCommand(),
 		channel.NewChannelCommand(),
 		onboard.NewOnboardCommand(),
 		agent.NewAgentCommand(),

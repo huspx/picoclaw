@@ -463,10 +463,10 @@ func existingDraftSourceSet(drafts []SkillDraft, workspace string) map[string]st
 	return out
 }
 
-func (rt *Runtime) saveAppliedProfile(store *Store, workspace string, draft SkillDraft) error {
+func (rt *Runtime) saveAppliedProfile(store *Store, workspace string, draft SkillDraft, backupID string) error {
 	now := rt.now()
 
-	return SaveAppliedProfile(store, workspace, draft, now)
+	return SaveAppliedProfileWithBackup(store, workspace, draft, backupID, now)
 }
 
 func (rt *Runtime) applyCandidateDraft(
@@ -484,7 +484,7 @@ func (rt *Runtime) applyCandidateDraft(
 		"change_kind":  string(draft.ChangeKind),
 		"run_id":       runID,
 	})
-	rollbackApply, err := applier.applyDraftWithRollback(ctx, workspace, draft)
+	backupID, rollbackApply, err := applier.applyDraftWithRollback(ctx, workspace, draft)
 	if err != nil {
 		logger.WarnCF("evolution", "Skill draft apply failed", map[string]any{
 			"workspace":    workspace,
@@ -495,7 +495,7 @@ func (rt *Runtime) applyCandidateDraft(
 		})
 		draft.Status = DraftStatusQuarantined
 		draft.ScanFindings = appendUniqueStrings(draft.ScanFindings, fmt.Sprintf("apply failed: %v", err))
-		if auditErr := rt.recordRollbackAudit(store, draft, err); auditErr != nil {
+		if auditErr := rt.recordRollbackAudit(store, draft, backupID, err); auditErr != nil {
 			draft.ScanFindings = appendUniqueStrings(
 				draft.ScanFindings,
 				fmt.Sprintf("rollback audit failed: %v", auditErr),
@@ -526,7 +526,7 @@ func (rt *Runtime) applyCandidateDraft(
 		return draft, fmt.Errorf("%w: %v", ErrApplyDraftFailed, saveErr)
 	}
 
-	if err := rt.saveAppliedProfile(store, workspace, draft); err != nil {
+	if err := rt.saveAppliedProfile(store, workspace, draft, backupID); err != nil {
 		logger.WarnCF("evolution", "Skill profile save failed after apply", map[string]any{
 			"workspace":    workspace,
 			"draft_id":     draft.ID,
@@ -560,7 +560,7 @@ func (rt *Runtime) applyCandidateDraft(
 	return draft, nil
 }
 
-func (rt *Runtime) recordRollbackAudit(store *Store, draft SkillDraft, applyErr error) error {
+func (rt *Runtime) recordRollbackAudit(store *Store, draft SkillDraft, backupID string, applyErr error) error {
 	now := rt.now()
 	return store.UpdateProfile(
 		draft.WorkspaceID,
@@ -574,6 +574,7 @@ func (rt *Runtime) recordRollbackAudit(store *Store, draft SkillDraft, applyErr 
 				Action:         "rollback",
 				Timestamp:      now,
 				DraftID:        draft.ID,
+				BackupID:       strings.TrimSpace(backupID),
 				Summary:        fmt.Sprintf("Rolled back failed draft apply: %s", draft.HumanSummary),
 				Rollback:       true,
 				RollbackReason: applyErr.Error(),

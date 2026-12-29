@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/evolution"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -74,5 +76,57 @@ func TestEvolutionColdPathRequiresExplicitReceiverAuthorization(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestAgentLoop_EvolutionBridgeIncognitoWiredAndPrivateRecordsStayLocal(t *testing.T) {
+	root := t.TempDir()
+	provider := &evolutionAuthCountingProvider{
+		resp: `{"target_skill_name":"secret-skill","draft_type":"shortcut","change_kind":"create","human_summary":"should not run","body_or_patch":"---\nname: secret-skill\ndescription: x\n---\n# Secret\n"}`,
+	}
+	al := newEvolutionTestLoop(t, root, config.EvolutionConfig{
+		Enabled:             true,
+		Mode:                "draft",
+		ColdPathTrigger:     "manual",
+		LLMEnabled:          true,
+		LLMAllowedReceivers: config.FlexibleStringSlice{"*"},
+	}, provider)
+	defer al.Close()
+
+	bridge := al.currentEvolutionBridge()
+	if bridge == nil || bridge.isIncognito == nil {
+		t.Fatal("expected initial evolution bridge to wire isIncognito callback")
+	}
+
+	store := evolution.NewStore(evolution.NewPaths(root, ""))
+	success := true
+	privateRule := evolution.LearningRecord{
+		ID:             "rule-private",
+		Kind:           evolution.RecordKindPattern,
+		WorkspaceID:    root,
+		CreatedAt:      time.Unix(1700000000, 0).UTC(),
+		Label:          "private-label",
+		Summary:        "private summary",
+		Status:         evolution.RecordStatus("ready"),
+		Success:        &success,
+		AgentID:        "main",
+		Audience:       "private",
+		Private:        true,
+		SourceProvider: "openai",
+		SourceModel:    "test-model",
+	}
+	if err := store.AppendLearningRecords([]evolution.LearningRecord{privateRule}); err != nil {
+		t.Fatalf("AppendLearningRecords: %v", err)
+	}
+
+	report, err := al.RunEvolutionColdPath(context.Background(), root)
+	if err != nil {
+		t.Fatalf("RunEvolutionColdPath: %v", err)
+	}
+	if report.RunID == "" || report.Mode != "draft" {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+	if provider.calls != 0 {
+		t.Fatalf("expected zero external LLM calls for private record, got %d", provider.calls)
 	}
 }

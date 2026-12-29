@@ -6,6 +6,16 @@ import (
 )
 
 func SaveAppliedProfile(store *Store, workspace string, draft SkillDraft, now time.Time) error {
+	return SaveAppliedProfileWithBackup(store, workspace, draft, "", now)
+}
+
+func SaveAppliedProfileWithBackup(
+	store *Store,
+	workspace string,
+	draft SkillDraft,
+	backupID string,
+	now time.Time,
+) error {
 	return store.UpdateProfile(workspace, draft.TargetSkillName, func(profile *SkillProfile, exists bool) error {
 		if !exists {
 			*profile = SkillProfile{
@@ -34,6 +44,7 @@ func SaveAppliedProfile(store *Store, workspace string, draft SkillDraft, now ti
 			Action:    string(draft.ChangeKind),
 			Timestamp: now,
 			DraftID:   draft.ID,
+			BackupID:  strings.TrimSpace(backupID),
 			Summary:   draft.HumanSummary,
 		})
 		return nil

@@ -408,10 +408,13 @@ func learningRecordMergeKey(record LearningRecord) string {
 }
 
 func (s *Store) SaveDrafts(drafts []SkillDraft) error {
-	unlock := lockStoreFile(s.paths.SkillDrafts)
+	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.SkillDrafts, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
-	existing, err := s.LoadDrafts()
+	existing, err := s.loadDraftsLocked()
 	if err != nil {
 		return err
 	}
@@ -431,6 +434,9 @@ func (s *Store) SaveDrafts(drafts []SkillDraft) error {
 		existing = append(existing, draft)
 	}
 
+	if mkdirErr := os.MkdirAll(filepath.Dir(s.paths.SkillDrafts), 0o700); mkdirErr != nil {
+		return mkdirErr
+	}
 	data, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
 		return err
@@ -439,6 +445,16 @@ func (s *Store) SaveDrafts(drafts []SkillDraft) error {
 }
 
 func (s *Store) LoadDrafts() ([]SkillDraft, error) {
+	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.SkillDrafts, resourcelock.Shared)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	return s.loadDraftsLocked()
+}
+
+func (s *Store) loadDraftsLocked() ([]SkillDraft, error) {
 	data, err := os.ReadFile(s.paths.SkillDrafts)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -462,7 +478,10 @@ func (s *Store) SaveProfile(profile SkillProfile) error {
 	if err != nil {
 		return err
 	}
-	unlock := lockStoreFile(path)
+	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
 	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o700); mkdirErr != nil {
@@ -489,10 +508,13 @@ func (s *Store) UpdateProfile(
 		return err
 	}
 
-	unlock := lockStoreFile(targetPath)
+	unlock, err := lockStoreFileWithContext(context.Background(), targetPath, resourcelock.Exclusive)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 
-	profile, err := s.loadProfileForWorkspace(workspaceID, skillName)
+	profile, err := s.loadProfileForWorkspaceLocked(workspaceID, skillName, targetPath)
 	exists := err == nil
 	if errors.Is(err, os.ErrNotExist) {
 		profile = SkillProfile{}
@@ -523,7 +545,33 @@ func (s *Store) loadProfileForWorkspace(workspaceID, skillName string) (SkillPro
 		return SkillProfile{}, err
 	}
 	for _, path := range paths {
-		profile, loadErr := s.loadProfileFromPath(path)
+		profile, loadErr := s.loadProfileFromPathWithLock(path)
+		if errors.Is(loadErr, os.ErrNotExist) {
+			continue
+		}
+		if loadErr != nil {
+			return SkillProfile{}, loadErr
+		}
+		return profile, nil
+	}
+	return SkillProfile{}, os.ErrNotExist
+}
+
+func (s *Store) loadProfileForWorkspaceLocked(workspaceID, skillName, lockedPath string) (SkillProfile, error) {
+	paths, err := s.profileLookupPaths(workspaceID, skillName)
+	if err != nil {
+		return SkillProfile{}, err
+	}
+	for _, path := range paths {
+		var (
+			profile SkillProfile
+			loadErr error
+		)
+		if path == lockedPath {
+			profile, loadErr = s.loadProfileFromPath(path)
+		} else {
+			profile, loadErr = s.loadProfileFromPathWithLock(path)
+		}
 		if errors.Is(loadErr, os.ErrNotExist) {
 			continue
 		}
@@ -575,7 +623,10 @@ func (s *Store) LoadProfiles() ([]SkillProfile, error) {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		profile, err := s.loadProfileFromPath(entryPath)
+		profile, err := s.loadProfileFromPathWithLock(entryPath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -698,13 +749,25 @@ func (s *Store) loadProfilesFromDir(dir string) ([]SkillProfile, error) {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
-		profile, err := s.loadProfileFromPath(filepath.Join(dir, entry.Name()))
+		profile, err := s.loadProfileFromPathWithLock(filepath.Join(dir, entry.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		profiles = append(profiles, profile)
 	}
 	return profiles, nil
+}
+
+func (s *Store) loadProfileFromPathWithLock(path string) (SkillProfile, error) {
+	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Shared)
+	if err != nil {
+		return SkillProfile{}, err
+	}
+	defer unlock()
+	return s.loadProfileFromPath(path)
 }
 
 func (s *Store) loadProfileFromPath(path string) (SkillProfile, error) {

@@ -34,6 +34,7 @@ import {
   MCPSection,
   RuntimeSection,
 } from "@/components/config/config-sections"
+import { buildEvolutionReceiversPatch } from "@/components/config/evolution-model"
 import {
   type CoreConfigForm,
   EMPTY_FORM,
@@ -935,6 +936,10 @@ export function ConfigPage() {
             cold_path_trigger: form.evolutionColdPathTrigger,
             cold_path_times: parseMultilineList(
               form.evolutionColdPathTimesText,
+            ),
+            llm_enabled: form.evolutionLLMEnabled,
+            llm_allowed_receivers: buildEvolutionReceiversPatch(
+              form.evolutionLLMAllowedReceiversText,
             ),
           },
           tools: {

@@ -6,7 +6,9 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -53,6 +55,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/cron"
 	"github.com/sipeed/picoclaw/pkg/devices"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/evolution"
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/health"
 	"github.com/sipeed/picoclaw/pkg/heartbeat"
@@ -696,6 +699,60 @@ func newInternalCronRunHandler(runningServices *services, authToken string) http
 	})
 }
 
+func newInternalEvolutionRunHandler(agentLoop *agent.AgentLoop, authToken string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !authorizeInternalBearer(r, authToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if agentLoop == nil {
+			http.Error(w, "agent loop unavailable", http.StatusServiceUnavailable)
+			return
+		}
+
+		var req struct {
+			Workspace string `json:"workspace"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if r.Body != nil {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, "invalid request body", http.StatusBadRequest)
+				return
+			}
+			if len(strings.TrimSpace(string(raw))) > 0 {
+				if err := json.Unmarshal(raw, &req); err != nil {
+					http.Error(w, "invalid request body", http.StatusBadRequest)
+					return
+				}
+			}
+		}
+
+		report, err := agentLoop.RunEvolutionColdPath(r.Context(), strings.TrimSpace(req.Workspace))
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, evolution.ErrColdPathAlreadyRunning) {
+				status = http.StatusConflict
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"source": "gateway",
+			"report": report,
+		})
+	})
+}
+
 func openGroupHistory(cfg *config.Config) (*grouphistory.Store, error) {
 	workspace := cfg.WorkspacePath()
 	root := filepath.Join(workspace, "group-history")
@@ -842,6 +899,10 @@ func setupAndStartServices(
 	runningServices.ChannelManager.RegisterHTTPHandler(
 		"/api/internal/cron/run",
 		newInternalCronRunHandler(runningServices, authToken),
+	)
+	runningServices.ChannelManager.RegisterHTTPHandler(
+		"/api/internal/evolution/run",
+		newInternalEvolutionRunHandler(agentLoop, authToken),
 	)
 	runningServices.ChannelManager.RegisterHTTPHandler(
 		"/api/internal/events/stream",

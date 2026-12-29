@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -148,6 +149,111 @@ func resolvedEvolutionModelID(cfg *config.Config, provider providers.LLMProvider
 		return provider.GetDefaultModel()
 	}
 	return ""
+}
+
+func (b *evolutionBridge) runColdPathOnceWithReport(
+	ctx context.Context,
+	workspace string,
+) (evolution.ColdPathReport, error) {
+	if b == nil || b.runtime == nil {
+		return evolution.ColdPathReport{
+			Workspace:     workspace,
+			SkippedReason: "runtime_unavailable",
+		}, fmt.Errorf("evolution runtime is not initialized")
+	}
+	return b.runtime.RunColdPathOnceWithReport(ctx, workspace)
+}
+
+// BuildEvolutionStatus summarizes evolution configuration and persisted artifact
+// counts for workspace without invoking any LLM provider.
+func BuildEvolutionStatus(cfg *config.Config, workspace string) evolution.Status {
+	status := evolution.Status{
+		Workspace: strings.TrimSpace(workspace),
+	}
+	if cfg == nil {
+		return status
+	}
+	if status.Workspace == "" {
+		status.Workspace = strings.TrimSpace(cfg.WorkspacePath())
+	}
+	evoCfg := cfg.Evolution
+	status.Enabled = evoCfg.Enabled
+	status.Mode = evoCfg.EffectiveMode()
+	status.StateDir = strings.TrimSpace(evoCfg.StateDir)
+	status.ColdPathTrigger = evoCfg.ColdPathTriggerMode()
+	status.ColdPathTimes = evoCfg.EffectiveColdPathTimes()
+	status.LLMEnabled = evoCfg.LLMEnabled
+	status.LLMAllowedReceivers = append([]string(nil), []string(evoCfg.LLMAllowedReceivers)...)
+	if status.Workspace != "" {
+		status.Workspaces = []string{status.Workspace}
+		paths := evolution.NewPaths(status.Workspace, evoCfg.StateDir)
+		store := evolution.NewStore(paths)
+		if tasks, err := store.LoadTaskRecords(); err == nil {
+			status.TaskCount = len(tasks)
+		}
+		if patterns, err := store.LoadPatternRecords(); err == nil {
+			status.PatternCount = len(patterns)
+		}
+		if drafts, err := store.LoadDrafts(); err == nil {
+			status.DraftCount = len(drafts)
+		}
+		if backups, err := evolution.NewApplier(paths, nil).ListBackups(status.Workspace, ""); err == nil {
+			status.BackupCount = len(backups)
+		}
+		status.Running = evolution.IsColdPathRunning(status.Workspace, evoCfg.StateDir)
+	}
+	return status
+}
+
+// RunEvolutionColdPathOffline executes a single cold-path run outside a running
+// gateway while enforcing the same AuthorizedProvider allow-list and private
+// record isolation rules as the live evolutionBridge.
+func RunEvolutionColdPathOffline(
+	ctx context.Context,
+	cfg *config.Config,
+	workspace string,
+) (evolution.ColdPathReport, error) {
+	if cfg == nil {
+		return evolution.ColdPathReport{}, fmt.Errorf("config is nil")
+	}
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		workspace = strings.TrimSpace(cfg.WorkspacePath())
+	}
+
+	var provider providers.LLMProvider
+	if cfg.Evolution.LLMEnabled && len(cfg.Evolution.LLMAllowedReceivers) > 0 {
+		modelID := cfg.Agents.Defaults.GetModelName()
+		if modelID != "" {
+			if mc, err := cfg.GetModelConfig(modelID); err == nil && mc != nil {
+				if p, _, createErr := providers.CreateProviderFromConfig(mc); createErr == nil {
+					provider = p
+				} else {
+					logger.WarnCF(
+						"agent",
+						"Failed to create evolution offline LLM provider; falling back to local heuristics",
+						map[string]any{
+							"error": createErr.Error(),
+							"model": modelID,
+						},
+					)
+				}
+			}
+		}
+	}
+
+	bridge, err := newEvolutionBridge(nil, cfg, provider)
+	if err != nil {
+		return evolution.ColdPathReport{}, err
+	}
+	if bridge == nil {
+		return evolution.ColdPathReport{
+			Workspace:     workspace,
+			SkippedReason: "bridge_unavailable",
+		}, fmt.Errorf("evolution bridge is unavailable")
+	}
+	defer func() { _ = bridge.Close() }()
+	return bridge.runColdPathOnceWithReport(ctx, workspace)
 }
 
 func (b *evolutionBridge) Close() error {

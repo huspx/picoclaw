@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,9 +15,92 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
-var ErrApplyDraftFailed = errors.New("apply draft failed")
+var (
+	ErrApplyDraftFailed       = errors.New("apply draft failed")
+	ErrColdPathAlreadyRunning = errors.New("evolution: cold path already running")
+)
+
+var (
+	coldPathActiveMu sync.Mutex
+	coldPathActive   = make(map[string]struct{})
+)
+
+const coldPathCrossProcessLockTimeout = 200 * time.Millisecond
+
+func tryAcquireColdPathLock(ctx context.Context, rootDir string) (func(), error) {
+	key, err := resolveLongestExisting(rootDir)
+	if err != nil {
+		key = filepath.Clean(rootDir)
+	}
+	if abs, absErr := filepath.Abs(key); absErr == nil {
+		key = filepath.Clean(abs)
+	}
+
+	coldPathActiveMu.Lock()
+	if _, busy := coldPathActive[key]; busy {
+		coldPathActiveMu.Unlock()
+		return nil, fmt.Errorf("%w: %s", ErrColdPathAlreadyRunning, rootDir)
+	}
+	coldPathActive[key] = struct{}{}
+	coldPathActiveMu.Unlock()
+
+	releaseMem := func() {
+		coldPathActiveMu.Lock()
+		delete(coldPathActive, key)
+		coldPathActiveMu.Unlock()
+	}
+
+	if err := os.MkdirAll(rootDir, 0o700); err != nil {
+		releaseMem()
+		return nil, fmt.Errorf("evolution: create state dir %s: %w", rootDir, err)
+	}
+	lockDir := filepath.Join(rootDir, ".locks")
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	handle, err := resourcelock.Acquire(
+		ctx,
+		lockDir,
+		coldPathCrossProcessLockTimeout,
+		resourcelock.ScopedPathSpec("evolution-cold-path", rootDir, resourcelock.Exclusive),
+	)
+	if err != nil {
+		releaseMem()
+		if strings.Contains(err.Error(), "resource busy") {
+			return nil, fmt.Errorf("%w: %s", ErrColdPathAlreadyRunning, rootDir)
+		}
+		return nil, fmt.Errorf("evolution: acquire cold path lock for %s: %w", rootDir, err)
+	}
+	return func() {
+		if relErr := handle.ReleaseErr(); relErr != nil {
+			logger.WarnCF("evolution", "failed to release cold path lock", map[string]any{
+				"root_dir": rootDir,
+				"error":    relErr.Error(),
+			})
+		}
+		releaseMem()
+	}, nil
+}
+
+// IsColdPathRunning reports whether a cold-path run is currently active in this
+// process for the given workspace and state directory override.
+func IsColdPathRunning(workspace, stateDir string) bool {
+	paths := NewPaths(workspace, stateDir)
+	key, err := resolveLongestExisting(paths.RootDir)
+	if err != nil {
+		key = filepath.Clean(paths.RootDir)
+	}
+	if abs, absErr := filepath.Abs(key); absErr == nil {
+		key = filepath.Clean(abs)
+	}
+	coldPathActiveMu.Lock()
+	defer coldPathActiveMu.Unlock()
+	_, busy := coldPathActive[key]
+	return busy
+}
 
 type RuntimeOptions struct {
 	Config              config.EvolutionConfig
@@ -258,20 +343,57 @@ func uniqueTrimmedNames(values []string) []string {
 }
 
 func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error {
-	if rt == nil || !rt.cfg.Enabled || workspace == "" {
-		return nil
+	_, err := rt.RunColdPathOnceWithReport(ctx, workspace)
+	return err
+}
+
+func (rt *Runtime) RunColdPathOnceWithReport(ctx context.Context, workspace string) (ColdPathReport, error) {
+	startedAt := time.Now().UTC()
+	if rt != nil && rt.now != nil {
+		startedAt = rt.now().UTC()
+	}
+	report := ColdPathReport{
+		RunID:     fmt.Sprintf("%d", startedAt.UnixNano()),
+		Workspace: workspace,
+		StartedAt: startedAt,
+	}
+	if rt == nil {
+		report.SkippedReason = "runtime_unavailable"
+		report.FinishedAt = startedAt
+		return report, nil
+	}
+	report.Mode = rt.cfg.EffectiveMode()
+	if !rt.cfg.Enabled {
+		report.SkippedReason = "disabled"
+		report.FinishedAt = rt.now().UTC()
+		return report, nil
+	}
+	if workspace == "" {
+		report.SkippedReason = "empty_workspace"
+		report.FinishedAt = rt.now().UTC()
+		return report, nil
 	}
 
-	mode := rt.cfg.EffectiveMode()
-	runID := fmt.Sprintf("%d", rt.now().UnixNano())
+	mode := report.Mode
+	runID := report.RunID
 	if mode == "" || mode == "observe" {
+		report.SkippedReason = "observe_mode"
+		report.FinishedAt = rt.now().UTC()
 		logger.DebugCF("evolution", "Skipped cold path run", map[string]any{
 			"workspace": workspace,
 			"mode":      mode,
 			"run_id":    runID,
 		})
-		return nil
+		return report, nil
 	}
+
+	paths := NewPaths(workspace, rt.cfg.StateDir)
+	unlockColdPath, err := tryAcquireColdPathLock(ctx, paths.RootDir)
+	if err != nil {
+		report.FinishedAt = rt.now().UTC()
+		return report, err
+	}
+	defer unlockColdPath()
 
 	logger.InfoCF("evolution", "Started cold path run", map[string]any{
 		"workspace": workspace,
@@ -282,11 +404,13 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 	store := rt.storeForWorkspace(workspace)
 	taskRecords, err := store.LoadTaskRecords()
 	if err != nil {
-		return err
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 	patternRecords, err := store.LoadPatternRecords()
 	if err != nil {
-		return err
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 	logger.DebugCF("evolution", "Loaded evolution records", map[string]any{
 		"workspace":     workspace,
@@ -304,11 +428,13 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			taskRecords,
 		)
 		if inputErr != nil {
-			return inputErr
+			report.FinishedAt = rt.now().UTC()
+			return report, inputErr
 		}
 		if len(judgedUpdates) > 0 {
 			if saveErr := store.SaveTaskJudgeResults(judgedUpdates); saveErr != nil {
-				return saveErr
+				report.FinishedAt = rt.now().UTC()
+				return report, saveErr
 			}
 			taskRecords = applyJudgeUpdates(taskRecords, judgedUpdates)
 		}
@@ -318,6 +444,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			recordsForOrganizer,
 		)
 		admittedCount = countTaskLearningRecords(recordsForOrganizer)
+		report.RecordsConsidered = admittedCount
 		logger.DebugCF("evolution", "Admitted task records for cold path", map[string]any{
 			"workspace":       workspace,
 			"admitted_tasks":  admittedCount,
@@ -345,9 +472,11 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			)
 		}
 		if err != nil {
-			return err
+			report.FinishedAt = rt.now().UTC()
+			return report, err
 		}
 		newRuleCount = countNewPatterns(patternRecords, rules, workspace)
+		report.ClustersUpdated = len(rules)
 		logger.DebugCF("evolution", "Built learning patterns", map[string]any{
 			"workspace":      workspace,
 			"pattern_count":  len(rules),
@@ -359,24 +488,29 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		if len(rules) > 0 {
 			merged := mergePatternRecords(patternRecords, rules, workspace)
 			if mergeErr := store.MergePatternRecords(rules); mergeErr != nil {
-				return mergeErr
+				report.FinishedAt = rt.now().UTC()
+				return report, mergeErr
 			}
 			patternRecords = merged
 		}
 		if len(clusteredTaskIDs) > 0 {
 			if markErr := markTaskRecordsClustered(store, clusteredTaskIDs); markErr != nil {
-				return markErr
+				report.FinishedAt = rt.now().UTC()
+				return report, markErr
 			}
 		}
 	}
 
 	generator := rt.draftGeneratorForWorkspace(workspace)
 	if generator == nil {
+		report.SkippedReason = "no_draft_generator"
 		logger.DebugCF("evolution", "Skipped drafting because no draft generator is available", map[string]any{
 			"workspace": workspace,
 			"run_id":    runID,
 		})
-		return rt.runLifecycleMaintenance(workspace, store, runID)
+		err = rt.runLifecycleMaintenance(workspace, store, runID)
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 
 	recaller := rt.skillsRecallerForWorkspace(workspace)
@@ -384,6 +518,7 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 	readyRules := filterReadyRules(patternRecords, workspace)
 	readyRules = enrichReadyRulesForDrafts(readyRules, taskRecords)
 	if len(readyRules) == 0 {
+		report.SkippedReason = "no_ready_patterns"
 		logger.DebugCF("evolution", "Finished cold path run without ready patterns", map[string]any{
 			"workspace":      workspace,
 			"record_count":   len(taskRecords),
@@ -391,12 +526,15 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			"admitted_tasks": admittedCount,
 			"run_id":         runID,
 		})
-		return rt.runLifecycleMaintenance(workspace, store, runID)
+		err = rt.runLifecycleMaintenance(workspace, store, runID)
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 
 	existingDrafts, err := store.LoadDrafts()
 	if err != nil {
-		return err
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 	readyRuleByID := make(map[string]LearningRecord, len(readyRules))
 	for _, rule := range readyRules {
@@ -425,7 +563,8 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		}
 		matches, recallErr := recaller.RecallSimilarSkills(rule)
 		if recallErr != nil {
-			return recallErr
+			report.FinishedAt = rt.now().UTC()
+			return report, recallErr
 		}
 		draft.MatchedSkillRefs = collectSkillRefs(matches)
 		var normalizationNotes []string
@@ -436,28 +575,40 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		draft.ReviewNotes = appendUniqueStrings(draft.ReviewNotes, append(review.ReviewNotes, normalizationNotes...)...)
 		draft.ScanFindings = appendUniqueStrings(draft.ScanFindings, review.Findings...)
 		changedExistingDrafts = true
+		if draft.Status == DraftStatusQuarantined {
+			report.DraftsQuarantined++
+		}
 		if draft.Status != DraftStatusCandidate || mode != "apply" || applier == nil {
 			dirtyExistingDrafts = append(dirtyExistingDrafts, draft)
 			continue
 		}
 		updatedDraft, applyErr := rt.applyCandidateDraft(ctx, workspace, store, applier, draft, runID)
 		if applyErr != nil {
-			return applyErr
+			if updatedDraft.Status == DraftStatusQuarantined {
+				report.DraftsQuarantined++
+			}
+			report.FinishedAt = rt.now().UTC()
+			return report, applyErr
 		}
 		if updatedDraft.Status == DraftStatusAccepted {
 			appliedExistingDrafts++
+			report.DraftsApplied++
 			changedExistingDrafts = true
+		} else if updatedDraft.Status == DraftStatusQuarantined {
+			report.DraftsQuarantined++
 		}
 	}
 	if len(dirtyExistingDrafts) > 0 {
 		if saveErr := store.SaveDrafts(dirtyExistingDrafts); saveErr != nil {
-			return saveErr
+			report.FinishedAt = rt.now().UTC()
+			return report, saveErr
 		}
 	}
 	if changedExistingDrafts {
 		existingDrafts, err = store.LoadDrafts()
 		if err != nil {
-			return err
+			report.FinishedAt = rt.now().UTC()
+			return report, err
 		}
 	}
 	existingBySource := existingDraftSourceSet(existingDrafts, workspace)
@@ -497,7 +648,8 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		select {
 		case <-ctx.Done():
 			flushDirtyNewDraftsBestEffort()
-			return ctx.Err()
+			report.FinishedAt = rt.now().UTC()
+			return report, ctx.Err()
 		default:
 		}
 
@@ -520,7 +672,8 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		matches, err := recaller.RecallSimilarSkills(rule)
 		if err != nil {
 			flushDirtyNewDraftsBestEffort()
-			return err
+			report.FinishedAt = rt.now().UTC()
+			return report, err
 		}
 		logger.DebugCF("evolution", "Generating skill draft", map[string]any{
 			"workspace":           workspace,
@@ -533,10 +686,15 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		draft, err := generateDraftWithEvidence(ctx, generator, rule, matches, evidence)
 		if err != nil {
 			flushDirtyNewDraftsBestEffort()
-			return err
+			report.FinishedAt = rt.now().UTC()
+			return report, err
 		}
 
 		draft = rt.finalizeDraft(workspace, rule, matches, evidence, draft)
+		report.DraftsCreated++
+		if draft.Status == DraftStatusQuarantined {
+			report.DraftsQuarantined++
+		}
 		draftSaved := false
 		logger.DebugCF("evolution", "Finalized skill draft", map[string]any{
 			"workspace":    workspace,
@@ -551,10 +709,17 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 			var err error
 			draft, err = rt.applyCandidateDraft(ctx, workspace, store, applier, draft, runID)
 			if err != nil {
+				if draft.Status == DraftStatusQuarantined {
+					report.DraftsQuarantined++
+				}
 				flushDirtyNewDraftsBestEffort()
-				return err
+				report.FinishedAt = rt.now().UTC()
+				return report, err
 			}
 			draftSaved = true
+			if draft.Status == DraftStatusAccepted {
+				report.DraftsApplied++
+			}
 		}
 
 		if !draftSaved {
@@ -571,7 +736,8 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		processedRules++
 	}
 	if err := flushDirtyNewDrafts(); err != nil {
-		return err
+		report.FinishedAt = rt.now().UTC()
+		return report, err
 	}
 
 	logger.InfoCF("evolution", "Finished cold path run", map[string]any{
@@ -581,7 +747,9 @@ func (rt *Runtime) RunColdPathOnce(ctx context.Context, workspace string) error 
 		"new_patterns":       newRuleCount,
 		"run_id":             runID,
 	})
-	return rt.runLifecycleMaintenance(workspace, store, runID)
+	err = rt.runLifecycleMaintenance(workspace, store, runID)
+	report.FinishedAt = rt.now().UTC()
+	return report, err
 }
 
 func (rt *Runtime) recordsForColdPathInputs(
