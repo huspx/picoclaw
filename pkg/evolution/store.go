@@ -154,6 +154,9 @@ func (s *Store) LoadPatternRecords() ([]LearningRecord, error) {
 }
 
 func (s *Store) loadRecordsFromPath(path string) ([]LearningRecord, error) {
+	if missingFileWithoutLockDir(path) {
+		return nil, nil
+	}
 	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Shared)
 	if err != nil {
 		return nil, err
@@ -445,6 +448,9 @@ func (s *Store) SaveDrafts(drafts []SkillDraft) error {
 }
 
 func (s *Store) LoadDrafts() ([]SkillDraft, error) {
+	if missingFileWithoutLockDir(s.paths.SkillDrafts) {
+		return nil, nil
+	}
 	unlock, err := lockStoreFileWithContext(context.Background(), s.paths.SkillDrafts, resourcelock.Shared)
 	if err != nil {
 		return nil, err
@@ -761,7 +767,19 @@ func (s *Store) loadProfilesFromDir(dir string) ([]SkillProfile, error) {
 	return profiles, nil
 }
 
+func missingFileWithoutLockDir(path string) bool {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	lockDir := filepath.Join(filepath.Dir(path), ".locks")
+	_, lockErr := os.Stat(lockDir)
+	return errors.Is(lockErr, os.ErrNotExist)
+}
+
 func (s *Store) loadProfileFromPathWithLock(path string) (SkillProfile, error) {
+	if missingFileWithoutLockDir(path) {
+		return SkillProfile{}, os.ErrNotExist
+	}
 	unlock, err := lockStoreFileWithContext(context.Background(), path, resourcelock.Shared)
 	if err != nil {
 		return SkillProfile{}, err
