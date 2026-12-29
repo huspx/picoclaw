@@ -594,14 +594,8 @@ func TestHandleMessageEvent_ReplyImageBlocksNonSlackHostAndRedirect(t *testing.T
 
 	t.Run("redirect to third-party host is blocked without sending request", func(t *testing.T) {
 		var thirdPartyHits atomic.Int32
-		thirdParty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			thirdPartyHits.Add(1)
-			_, _ = w.Write([]byte("stolen"))
-		}))
-		t.Cleanup(thirdParty.Close)
-
 		redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, thirdParty.URL+"/steal.png", http.StatusFound)
+			http.Redirect(w, r, "http://third-party.invalid/steal.png", http.StatusFound)
 		}))
 		t.Cleanup(redirectSrv.Close)
 		allowedURL, err := url.Parse(redirectSrv.URL)
@@ -631,7 +625,24 @@ func TestHandleMessageEvent_ReplyImageBlocksNonSlackHostAndRedirect(t *testing.T
 		})
 
 		ch, msgBus, _ := newSlackReplyTestChannel(api)
-		ch.replyHTTPClient = redirectSrv.Client()
+		baseTransport := redirectSrv.Client().Transport
+		if baseTransport == nil {
+			baseTransport = http.DefaultTransport
+		}
+		ch.replyHTTPClient = &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.EqualFold(req.URL.Hostname(), "third-party.invalid") {
+					thirdPartyHits.Add(1)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       http.NoBody,
+						Header:     make(http.Header),
+						Request:    req,
+					}, nil
+				}
+				return baseTransport.RoundTrip(req)
+			}),
+		}
 		ch.replyHostAllow = func(host string) bool {
 			return strings.EqualFold(host, allowedURL.Hostname())
 		}
@@ -651,6 +662,12 @@ func TestHandleMessageEvent_ReplyImageBlocksNonSlackHostAndRedirect(t *testing.T
 			t.Fatalf("expected no downloaded image, got %+v", msg.Context.ReplyReference)
 		}
 	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
 }
 
 func TestHandleMessageEvent_ReplyReferenceErrorAndTombstoneAndMismatch(t *testing.T) {
