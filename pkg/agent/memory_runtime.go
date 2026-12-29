@@ -34,6 +34,7 @@ func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
 		BackupRetention:            cfg.EffectiveBackupRetention(),
 		SummaryEnabled:             cfg.SummaryEnabled,
 		AllowToolForwarding:        cfg.AllowToolForwarding,
+		SensitivityCapture:         cfg.SensitivityCapture,
 	}
 }
 

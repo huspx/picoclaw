@@ -196,6 +196,10 @@ func (s *Store) CorrectAtRevision(
 	}
 	if strings.TrimSpace(in.Sensitivity) == "" {
 		in.Sensitivity = old.Sensitivity
+	} else if strings.EqualFold(strings.TrimSpace(in.Sensitivity), SensitivityNormal) &&
+		strings.EqualFold(strings.TrimSpace(old.Sensitivity), SensitivitySensitive) {
+		// Sensitivity only escalates; callers cannot downgrade an existing entry.
+		in.Sensitivity = SensitivitySensitive
 	}
 	// A correction must not silently un-pin a core memory or change its
 	// permission domain/sensitivity.

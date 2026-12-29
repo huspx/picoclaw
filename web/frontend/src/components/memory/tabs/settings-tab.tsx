@@ -585,6 +585,33 @@ export function SettingsTab({
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">
+          {mt("settings.sensitivityCaptureTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.sensitivityCaptureHint")}
+        </p>
+        <label className="block">
+          {mt("settings.sensitivityCaptureLabel")}
+          <select
+            className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+            value={settings.sensitivity_capture || "explicit_only"}
+            onChange={(e) =>
+              update(
+                "sensitivity_capture",
+                e.target.value as "off" | "explicit_only" | "on",
+              )
+            }
+          >
+            <option value="off">{mt("settings.sensitivityCaptureOff")}</option>
+            <option value="explicit_only">
+              {mt("settings.sensitivityCaptureExplicitOnly")}
+            </option>
+            <option value="on">{mt("settings.sensitivityCaptureOn")}</option>
+          </select>
+        </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
           {mt("settings.domainRoutesTitle")}
         </div>
         <p className="text-muted-foreground mb-2 text-xs">

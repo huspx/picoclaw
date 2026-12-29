@@ -166,6 +166,7 @@ func NewAgentInstance(
 			WithBackupRetention(cfg.Memory.EffectiveBackupRetention()).
 			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional).
 			WithBoundaryProposalChannels(cfg.EffectiveBoundaryProposalChannels()).
+			WithSensitivityCapture(cfg.Memory.SensitivityCapture).
 			WithRetrievalGuardrails(
 				cfg.Memory.EffectiveSemanticMinSimilarity(),
 				cfg.Memory.EffectiveRetrievalMinScore()).
@@ -222,6 +223,7 @@ func NewAgentInstance(
 			RelationshipStageEnabled:   cfg.Memory.RelationshipStageEnabled,
 			NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 			BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
+			SensitivityCapture:         cfg.Memory.SensitivityCapture,
 		}
 		if memStore, err := memstore.OpenForWorkspace(workspace, memCfg); err != nil {
 			logger.WarnCF("agent", "Long-term memory unavailable; continuing without it",

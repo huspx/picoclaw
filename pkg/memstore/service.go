@@ -15,6 +15,12 @@ import (
 // to perform owner-only governance work.
 var ErrOwnerApprovalRequired = errors.New("memstore: owner approval is required for this action")
 
+// ErrSensitiveCaptureDisabled is returned when memory.sensitivity_capture="off"
+// blocks writing sensitive content from model-originated tool calls.
+var ErrSensitiveCaptureDisabled = errors.New(
+	"memstore: sensitive memory capture is disabled by policy",
+)
+
 // ErrBoundaryProposalChannel is returned when a model tries to change a
 // boundary rule from a channel that is not in the owner's web-chat allow-list.
 var ErrBoundaryProposalChannel = errors.New(
@@ -85,6 +91,10 @@ func (svc *MemoryService) authorizeWrite(
 		if mc.ChatKind != ChatKindPrivate && mc.ChatKind != ChatKindAdmin {
 			return mc, fmt.Errorf("memstore: sensitive memory needs a private chat or explicit approval")
 		}
+		if mc.ChatKind != ChatKindAdmin &&
+			NormalizeSensitivityCapture(svc.cfg.SensitivityCapture) == SensitivityCaptureOff {
+			return mc, ErrSensitiveCaptureDisabled
+		}
 	}
 	return mc, nil
 }
@@ -115,12 +125,26 @@ func (svc *MemoryService) Add(ctx context.Context, mc MemoryContext, in AddInput
 		return &AddResult{Action: "blocked_policy"}, ErrOwnerApprovalRequired
 	}
 	in.DomainID = mc.DomainID
-	if strings.TrimSpace(in.Sensitivity) == "" {
-		in.Sensitivity = SensitivityForText(in.Text)
+	detected := SensitivityForText(in.Text)
+	explicit := strings.ToLower(strings.TrimSpace(in.Sensitivity))
+	if explicit == SensitivitySecret || detected == SensitivitySecret {
+		return &AddResult{Action: "blocked_policy"},
+			fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	if explicit == "" {
+		in.Sensitivity = detected
+	} else if explicit == SensitivityNormal && detected == SensitivitySensitive {
+		in.Sensitivity = SensitivitySensitive
+	} else {
+		in.Sensitivity = explicit
 	}
 	mc, err := svc.authorizeWrite(ctx, mc, in.Sensitivity)
 	if err != nil {
 		return &AddResult{Action: "blocked_policy"}, err
+	}
+	// Non-admin sensitive writes always wait for owner review.
+	if in.Sensitivity == SensitivitySensitive && mc.ChatKind != ChatKindAdmin {
+		in.ForceStatus = StatusPending
 	}
 	// A model can otherwise remove a boundary rule indirectly by superseding
 	// it with an ordinary memory. Boundary replacements must go through the
@@ -251,6 +275,31 @@ func (svc *MemoryService) Correct(ctx context.Context, mc MemoryContext, id stri
 		}
 	}
 	in.DomainID = mc.DomainID
+	detected := SensitivityForText(in.Text)
+	explicit := strings.ToLower(strings.TrimSpace(in.Sensitivity))
+	if explicit == SensitivitySecret || detected == SensitivitySecret {
+		return nil, fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	effectiveSensitivity := explicit
+	if effectiveSensitivity == "" {
+		effectiveSensitivity = strings.ToLower(strings.TrimSpace(old.Sensitivity))
+	} else if effectiveSensitivity == SensitivityNormal &&
+		strings.EqualFold(strings.TrimSpace(old.Sensitivity), SensitivitySensitive) {
+		effectiveSensitivity = SensitivitySensitive
+	}
+	if effectiveSensitivity == SensitivityNormal && detected == SensitivitySensitive {
+		effectiveSensitivity = SensitivitySensitive
+	}
+	if effectiveSensitivity == "" {
+		effectiveSensitivity = detected
+	}
+	in.Sensitivity = effectiveSensitivity
+	if mc, err = svc.authorizeWrite(ctx, mc, in.Sensitivity); err != nil {
+		return nil, err
+	}
+	if in.Sensitivity == SensitivitySensitive && mc.ChatKind != ChatKindAdmin {
+		in.ForceStatus = StatusPending
+	}
 	return svc.store.Correct(svc.auditContext(ctx, mc), id, in)
 }
 
@@ -669,6 +718,11 @@ func (svc *MemoryService) ProposePreferenceChange(
 		}
 		if target.DomainID != "" && target.DomainID != mc.DomainID {
 			return nil, fmt.Errorf("memstore: target not found")
+		}
+		if strings.EqualFold(strings.TrimSpace(target.Sensitivity), SensitivitySensitive) {
+			if _, err := svc.authorizeWrite(ctx, mc, SensitivitySensitive); err != nil {
+				return nil, err
+			}
 		}
 		targetText = target.Text
 		expectedRevision = target.RowRevision

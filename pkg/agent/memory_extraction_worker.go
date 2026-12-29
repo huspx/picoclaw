@@ -80,6 +80,40 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		if eventAt <= 0 {
 			eventAt = time.Now().UnixMilli()
 		}
+		sourceSensitivity := memstore.SensitivityForText(sourceText)
+		captureMode := memstore.NormalizeSensitivityCapture(al.cfg.Memory.SensitivityCapture)
+		if sourceSensitivity == memstore.SensitivitySecret {
+			// Credentials and secrets must never reach an external extraction
+			// model or long-term memory, regardless of sensitivity_capture mode.
+			if err := store.RecordExtractionReceipt(ctx, job.JobID, "skipped", 0, "skipped_secret"); err != nil {
+				_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction receipt failed", 30*time.Second, 5)
+				continue
+			}
+			if err := store.CompleteJob(ctx, job.JobID, job.LeaseToken); err != nil {
+				logger.WarnCF("memory", "extraction job completion failed", map[string]any{
+					"job_id": job.JobID, "error": err.Error(),
+				})
+				return
+			}
+			continue
+		}
+		if sourceSensitivity == memstore.SensitivitySensitive && captureMode == memstore.SensitivityCaptureOff {
+			// Under sensitivity_capture=off, sensitive text must neither be sent
+			// to an external extraction model nor stored by rules.
+			if err := store.RecordExtractionReceipt(
+				ctx, job.JobID, "skipped", 0, "skipped_sensitive_off",
+			); err != nil {
+				_ = store.FailJob(ctx, job.JobID, job.LeaseToken, "extraction receipt failed", 30*time.Second, 5)
+				continue
+			}
+			if err := store.CompleteJob(ctx, job.JobID, job.LeaseToken); err != nil {
+				logger.WarnCF("memory", "extraction job completion failed", map[string]any{
+					"job_id": job.JobID, "error": err.Error(),
+				})
+				return
+			}
+			continue
+		}
 		source := memstore.ExtractSource{
 			EventID: payload.OriginEventID, OriginRevision: payload.OriginRevision,
 			Backend: "jsonl", Locator: payload.SessionKey, SessionKey: payload.SessionKey,
@@ -89,9 +123,13 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		var results []memstore.AddResult
 		llmAttempted := false
 		usedLLM := false
+		// Do not send sensitive text to an external LLM under explicit_only:
+		// rule extraction still handles explicit "remember this" statements.
+		allowLLMForSource := sourceSensitivity == memstore.SensitivityNormal ||
+			captureMode == memstore.SensitivityCaptureOn
 		// The rule guards run before the model: bare mood lines keep updating the
 		// relationship TTL, and role-play/setting text never reaches the LLM.
-		if al.cfg.Memory.LLMExtractionEnabled &&
+		if al.cfg.Memory.LLMExtractionEnabled && allowLLMForSource &&
 			!memstore.IsMoodOnlyText(sourceText) && !memstore.IsRoleplayLikeText(sourceText) {
 			llmAttempted = true
 			llmResult, modelID, llmErr := al.extractWithLLM(ctx, agent, sourceText)

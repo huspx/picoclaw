@@ -61,6 +61,7 @@ type Store struct {
 	relationshipStageEnabled atomic.Bool
 	narrativeEnabled         atomic.Bool
 	backupRetention          atomic.Int64
+	sensitivityCapture       atomic.Value // string
 }
 
 // ErrMigrationRequired is returned by memory reads and writes while the
@@ -81,6 +82,26 @@ func (s *Store) checkReady() error {
 		return ErrMigrationRequired
 	}
 	return nil
+}
+
+// SetSensitivityCapture updates the store's runtime sensitivity capture
+// policy. Called by OpenForWorkspace on config refresh and by tests.
+func (s *Store) SetSensitivityCapture(mode string) {
+	if s == nil {
+		return
+	}
+	s.sensitivityCapture.Store(NormalizeSensitivityCapture(mode))
+}
+
+// SensitivityCaptureMode returns the normalized sensitivity capture mode.
+func (s *Store) SensitivityCaptureMode() string {
+	if s == nil {
+		return SensitivityCaptureExplicitOnly
+	}
+	if v, ok := s.sensitivityCapture.Load().(string); ok && v != "" {
+		return NormalizeSensitivityCapture(v)
+	}
+	return SensitivityCaptureExplicitOnly
 }
 
 // SetClock installs a deterministic clock for tests. Call it before concurrent

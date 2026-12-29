@@ -232,12 +232,21 @@ func ValidateAll(cfg *Config) []string {
 		}
 	}
 
-	switch cfg.Session.DmScope {
+	switch strings.ToLower(strings.TrimSpace(cfg.Session.DmScope)) {
 	case "", "per-channel-peer", "per-channel", "per-peer", "global":
 	default:
 		errs = append(errs, fmt.Sprintf(
 			"session.dm_scope %q is not supported (want per-channel-peer, per-channel, per-peer or global)",
 			cfg.Session.DmScope,
+		))
+	}
+
+	switch strings.ToLower(strings.TrimSpace(cfg.Memory.SensitivityCapture)) {
+	case "", "off", "explicit_only", "on":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"memory.sensitivity_capture %q is not supported (want off, explicit_only or on)",
+			cfg.Memory.SensitivityCapture,
 		))
 	}
 

@@ -918,3 +918,40 @@ func TestHandleMemoryLedgerHealthAndRotateKey(t *testing.T) {
 		t.Fatalf("expected rotated key_ids to keep old and new keys, got %v", rotated.KeyIDs)
 	}
 }
+
+func TestMemoryAPI_SensitivityCaptureSettingsValidation(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	rec := doJSON(t, mux, http.MethodPut, "/api/memory/settings", map[string]any{
+		"sensitivity_capture": "invalid_mode",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid sensitivity_capture status = %d, want 400, body=%s", rec.Code, rec.Body.String())
+	}
+
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"", memstore.SensitivityCaptureExplicitOnly},
+		{"off", memstore.SensitivityCaptureOff},
+		{"explicit_only", memstore.SensitivityCaptureExplicitOnly},
+		{" ON ", memstore.SensitivityCaptureOn},
+	} {
+		rec = doJSON(t, mux, http.MethodPut, "/api/memory/settings", map[string]any{
+			"sensitivity_capture": tc.input,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update sensitivity_capture=%q status = %d, body=%s", tc.input, rec.Code, rec.Body.String())
+		}
+		var body config.MemoryConfig
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode settings: %v", err)
+		}
+		if body.SensitivityCapture != tc.want {
+			t.Fatalf("sensitivity_capture=%q saved as %q, want %q", tc.input, body.SensitivityCapture, tc.want)
+		}
+	}
+}

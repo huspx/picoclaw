@@ -93,7 +93,38 @@ const (
 	SensitivityNormal    = "normal"
 	SensitivitySensitive = "sensitive"
 	SensitivitySecret    = "secret"
+
+	// SensitivityCaptureOff and related constants control whether sensitive
+	// (non-secret) facts may be captured by extraction and model tool calls.
+	SensitivityCaptureOff          = "off"
+	SensitivityCaptureExplicitOnly = "explicit_only"
+	SensitivityCaptureOn           = "on"
 )
+
+// NormalizeSensitivityCapture normalizes the sensitivity capture policy,
+// falling back to "explicit_only" for empty or unrecognized values.
+func NormalizeSensitivityCapture(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case SensitivityCaptureOff:
+		return SensitivityCaptureOff
+	case SensitivityCaptureOn:
+		return SensitivityCaptureOn
+	default:
+		return SensitivityCaptureExplicitOnly
+	}
+}
+
+// IsValidSensitivityCapture reports whether v is a supported
+// memory.sensitivity_capture configuration value. Empty means default
+// ("explicit_only").
+func IsValidSensitivityCapture(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", SensitivityCaptureOff, SensitivityCaptureExplicitOnly, SensitivityCaptureOn:
+		return true
+	default:
+		return false
+	}
+}
 
 // Config controls the memory subsystem. It is copied from config.MemoryConfig.
 type Config struct {
@@ -126,6 +157,9 @@ type Config struct {
 	// AllowToolForwarding permits forwarding private memory content to
 	// external tools when true. Default false blocks matching arguments.
 	AllowToolForwarding bool
+	// SensitivityCapture controls sensitive (non-secret) capture policy:
+	// "off", "explicit_only" (default), or "on".
+	SensitivityCapture string
 }
 
 const (
@@ -593,6 +627,7 @@ func applyCompanionConfig(st *Store, cfg Config) {
 	st.relationshipStageEnabled.Store(cfg.RelationshipStageEnabled)
 	st.narrativeEnabled.Store(cfg.NarrativeEnabled)
 	st.backupRetention.Store(int64(normalizeBackupRetention(cfg.BackupRetention)))
+	st.SetSensitivityCapture(cfg.SensitivityCapture)
 }
 
 func normalizeHalfLifeHours(hours int) int {

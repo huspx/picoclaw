@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -398,6 +399,7 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		BoundaryProposalChannels:   cfg.EffectiveBoundaryProposalChannels(),
 		SummaryEnabled:             cfg.Memory.SummaryEnabled,
 		AllowToolForwarding:        cfg.Memory.AllowToolForwarding,
+		SensitivityCapture:         cfg.Memory.SensitivityCapture,
 	}
 }
 
@@ -733,6 +735,14 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 		if body.BudgetTokens <= 0 {
 			body.BudgetTokens = 1200
 		}
+		if !memstore.IsValidSensitivityCapture(body.SensitivityCapture) {
+			badRequestErr = fmt.Errorf(
+				"memory.sensitivity_capture %q is not supported (want off, explicit_only or on)",
+				body.SensitivityCapture,
+			)
+			return errConfigValidationFailed
+		}
+		body.SensitivityCapture = memstore.NormalizeSensitivityCapture(body.SensitivityCapture)
 		cfg.Memory = body
 		return nil
 	})

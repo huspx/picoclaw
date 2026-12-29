@@ -62,3 +62,82 @@ func TestRunExtractionJobsProcessesDurableReference(t *testing.T) {
 		t.Fatalf("no extracted memory in %s", filepath.Join(workspace, "memory", "memory.db"))
 	}
 }
+
+func TestRunExtractionJobs_ShortCircuitsSecretAndOffSensitive(t *testing.T) {
+	cases := []struct {
+		name    string
+		session string
+		mode    string
+		text    string
+		query   string
+	}{
+		{
+			name:    "secret_never_calls_llm",
+			session: "secret-worker-session",
+			mode:    memstore.SensitivityCaptureOn,
+			text:    "记住我的密码是 super-secret-123",
+			query:   "super-secret",
+		},
+		{
+			name:    "off_sensitive_never_calls_llm",
+			session: "sens-off-worker-session",
+			mode:    memstore.SensitivityCaptureOff,
+			text:    "记住我确诊了糖尿病",
+			query:   "糖尿病",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			al, cfg, _, _, cleanup := newTestAgentLoop(t)
+			defer cleanup()
+			cfg.Memory = config.MemoryConfig{
+				Enabled:              true,
+				AutoExtract:          true,
+				LLMExtractionEnabled: true,
+				SensitivityCapture:   tc.mode,
+			}
+			agent := al.agentForSession(tc.session)
+			if agent == nil {
+				t.Fatal("no agent for session")
+			}
+			counting := &egressCountingProvider{}
+			agent.Provider = counting
+			agent.Sessions.AddMessage(tc.session, "user", tc.text)
+
+			store, err := memstore.OpenForWorkspace(cfg.Agents.Defaults.Workspace, memstoreConfigFrom(cfg.Memory))
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			source := memstore.ExtractSource{
+				EventID:    memstore.BuildOriginEventID("pico", tc.session, "m1", "user"),
+				SessionKey: tc.session, MessageID: "m1", Role: "user",
+				DomainID: memstore.DomainLegacyUnassigned,
+			}
+			if _, err := store.EnqueueExtractionJob(context.Background(), source, tc.text); err != nil {
+				t.Fatalf("enqueue: %v", err)
+			}
+			al.runExtractionJobs(context.Background())
+
+			if counting.calls != 0 {
+				t.Fatalf("%s reached LLM %d times, want 0", tc.name, counting.calls)
+			}
+			jobs, err := store.ListJobs(context.Background(), memstore.JobDone, 10)
+			if err != nil {
+				t.Fatalf("list jobs: %v", err)
+			}
+			if len(jobs) != 1 {
+				t.Fatalf("done jobs = %d, want 1", len(jobs))
+			}
+			entries, err := store.List(context.Background(), memstore.SearchOptions{
+				Query: tc.query, Limit: 10, DomainID: memstore.DomainLegacyUnassigned,
+			})
+			if err != nil {
+				t.Fatalf("list entries: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("%s stored entry: %+v", tc.name, entries)
+			}
+		})
+	}
+}

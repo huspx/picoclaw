@@ -21,6 +21,7 @@ type MemoryTool struct {
 	retrievalMin             float64
 	backupRetention          int
 	boundaryProposalChannels []string
+	sensitivityCapture       string
 	// queryVector is the optional semantic query resolver. nil keeps the tool
 	// on the lexical/temporal channels.
 	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
@@ -65,6 +66,13 @@ func (t *MemoryTool) WithBackupRetention(retention int) *MemoryTool {
 // model-originated boundary change proposals.
 func (t *MemoryTool) WithBoundaryProposalChannels(channels []string) *MemoryTool {
 	t.boundaryProposalChannels = append([]string(nil), channels...)
+	return t
+}
+
+// WithSensitivityCapture sets the sensitivity capture policy for
+// model-originated memory writes ("off", "explicit_only", or "on").
+func (t *MemoryTool) WithSensitivityCapture(mode string) *MemoryTool {
+	t.sensitivityCapture = memstore.NormalizeSensitivityCapture(mode)
 	return t
 }
 
@@ -261,6 +269,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		RetrievalMinScore:          t.retrievalMin,
 		CompanionMoodHalfLifeHours: 12,
 		BoundaryProposalChannels:   append([]string(nil), t.boundaryProposalChannels...),
+		SensitivityCapture:         t.sensitivityCapture,
 	})
 	recordOrigin := func(action, text string) (string, error) {
 		nativeID := toolshared.ToolMessageID(ctx)

@@ -229,3 +229,23 @@ func TestNormalizeGroupAutoReply_EnablesMentionOnly(t *testing.T) {
 		t.Fatal("disabling auto_reply must not rewrite an existing mention_only setting")
 	}
 }
+
+func TestValidate_MemorySensitivityCapture(t *testing.T) {
+	for _, valid := range []string{"", "off", "explicit_only", "on", " ON "} {
+		cfg := DefaultConfig()
+		cfg.Memory.SensitivityCapture = valid
+		if err := Validate(cfg); err != nil {
+			t.Errorf("expected sensitivity_capture=%q to be valid, got: %v", valid, err)
+		}
+	}
+
+	cfg := DefaultConfig()
+	cfg.Memory.SensitivityCapture = "always"
+	err := Validate(cfg)
+	if err == nil {
+		t.Fatal("expected error for invalid memory.sensitivity_capture")
+	}
+	if !strings.Contains(err.Error(), "memory.sensitivity_capture") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

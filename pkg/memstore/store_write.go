@@ -18,9 +18,17 @@ func prepareAddInput(in *AddInput) error {
 	}
 	// Secrets are a storage-level invariant, not a policy applied by one
 	// caller: tools, API handlers, extraction and imports all pass through Add.
-	if strings.TrimSpace(in.Sensitivity) == SensitivitySecret ||
-		SensitivityForText(in.Text) == SensitivitySecret {
+	detectedSensitivity := SensitivityForText(in.Text)
+	explicitSensitivity := strings.ToLower(strings.TrimSpace(in.Sensitivity))
+	if explicitSensitivity == SensitivitySecret || detectedSensitivity == SensitivitySecret {
 		return fmt.Errorf("memstore: credentials and secrets are never stored in long-term memory")
+	}
+	if explicitSensitivity == "" {
+		in.Sensitivity = detectedSensitivity
+	} else if explicitSensitivity == SensitivityNormal && detectedSensitivity == SensitivitySensitive {
+		in.Sensitivity = SensitivitySensitive
+	} else {
+		in.Sensitivity = explicitSensitivity
 	}
 	in.Realm = normalizeRealm(in.Realm)
 	in.Layer = normalizeLayer(in.Layer)
@@ -34,9 +42,6 @@ func prepareAddInput(in *AddInput) error {
 	}
 	if strings.TrimSpace(in.DomainID) == "" {
 		in.DomainID = DomainLegacyUnassigned
-	}
-	if strings.TrimSpace(in.Sensitivity) == "" {
-		in.Sensitivity = "normal"
 	}
 	if strings.TrimSpace(in.EvidenceStatus) == "" {
 		in.EvidenceStatus = EvidenceSupported

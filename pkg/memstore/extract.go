@@ -409,6 +409,55 @@ func (s *Store) normalizeExtractSource(ctx context.Context, source *ExtractSourc
 	return nil
 }
 
+// applyExtractionSensitivity applies the store's sensitivity_capture policy to
+// one extracted candidate. It returns false when the candidate must be skipped
+// (secrets or sensitive content disallowed by policy). Allowed sensitive
+// candidates are always queued as pending_review.
+func (s *Store) applyExtractionSensitivity(
+	in *AddInput,
+	sourceText string,
+	sourceType string,
+	explicitRemember bool,
+) bool {
+	textLevel := SensitivityForText(in.Text)
+	sourceLevel := SensitivityForText(sourceText)
+	explicitLevel := strings.ToLower(strings.TrimSpace(in.Sensitivity))
+	if textLevel == SensitivitySecret || sourceLevel == SensitivitySecret || explicitLevel == SensitivitySecret {
+		return false
+	}
+	level := explicitLevel
+	if level == "" {
+		level = textLevel
+	} else if level == SensitivityNormal && textLevel == SensitivitySensitive {
+		level = SensitivitySensitive
+	}
+	if level == SensitivityNormal && sourceLevel == SensitivitySensitive {
+		level = SensitivitySensitive
+	}
+	if level != SensitivitySensitive {
+		in.Sensitivity = level
+		return true
+	}
+	switch s.SensitivityCaptureMode() {
+	case SensitivityCaptureOff:
+		return false
+	case SensitivityCaptureExplicitOnly:
+		// Under explicit_only, only rule-based imperative "remember this"
+		// statements may capture sensitive facts; passive rules and LLM
+		// extraction skip them.
+		if sourceType == SourceLLMInferred || !explicitRemember {
+			return false
+		}
+	case SensitivityCaptureOn:
+		// Allowed, forced to pending_review below.
+	default:
+		return false
+	}
+	in.Sensitivity = SensitivitySensitive
+	in.ForceStatus = StatusPending
+	return true
+}
+
 // newExtractionAdder returns the governance-preserving add closure shared by
 // rule extraction and LLM candidate writes: private audience, evidenced text,
 // origin event, defaults and review status are applied identically.
@@ -423,6 +472,12 @@ func (s *Store) newExtractionAdder(
 	return func(in AddInput) *AddResult {
 		if in.SourceType == "" {
 			in.SourceType = defaultSourceType
+		}
+		explicitRemember := defaultSourceType != SourceLLMInferred &&
+			in.Facet == "明确要求记住" &&
+			imperativeRemember.MatchString(strings.TrimSpace(evidenceText))
+		if !s.applyExtractionSensitivity(&in, evidenceText, defaultSourceType, explicitRemember) {
+			return nil
 		}
 		// The host-routed domain rides on the source; rule and LLM candidates
 		// both inherit it instead of silently falling back to legacy.
