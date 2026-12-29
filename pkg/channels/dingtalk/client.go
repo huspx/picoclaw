@@ -341,6 +341,62 @@ func (a *apiClient) sendRobotMessage(
 	return apiErrorFromBody("robot message", status, respBody)
 }
 
+// downloadRobotMessageFile exchanges a robot downloadCode for a temporary
+// download URL via POST /v1.0/robot/messageFiles/download.
+func (a *apiClient) downloadRobotMessageFile(
+	ctx context.Context,
+	downloadCode, robotCode string,
+) (string, error) {
+	downloadCode = strings.TrimSpace(downloadCode)
+	if downloadCode == "" {
+		return "", fmt.Errorf("dingtalk message file download: downloadCode is required")
+	}
+	robotCode = strings.TrimSpace(robotCode)
+	if robotCode == "" {
+		return "", fmt.Errorf("dingtalk message file download: robotCode is required")
+	}
+
+	token, err := a.accessToken(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	payload, err := json.Marshal(map[string]string{
+		"downloadCode": downloadCode,
+		"robotCode":    robotCode,
+	})
+	if err != nil {
+		return "", fmt.Errorf("dingtalk message file download: encode request: %w", err)
+	}
+
+	respBody, status, err := a.doRequest(
+		ctx,
+		http.MethodPost,
+		a.baseURL+"/v1.0/robot/messageFiles/download",
+		token,
+		bytes.NewReader(payload),
+		"application/json",
+	)
+	if err != nil {
+		return "", fmt.Errorf("dingtalk message file download: %w", err)
+	}
+	if err := apiErrorFromBody("message file download", status, respBody); err != nil {
+		return "", err
+	}
+
+	var resp struct {
+		DownloadURL string `json:"downloadUrl"`
+	}
+	if err := json.Unmarshal(respBody, &resp); err != nil {
+		return "", fmt.Errorf("dingtalk message file download: decode response: %w", err)
+	}
+	downloadURL := strings.TrimSpace(resp.DownloadURL)
+	if downloadURL == "" {
+		return "", fmt.Errorf("dingtalk message file download: empty downloadUrl")
+	}
+	return downloadURL, nil
+}
+
 func (a *apiClient) doRequest(
 	ctx context.Context,
 	method, endpoint, token string,

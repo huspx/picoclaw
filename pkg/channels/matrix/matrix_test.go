@@ -487,7 +487,8 @@ func TestStreamingEditsSingleMessage(t *testing.T) {
 
 func TestGroupTriggerOnReplyAny(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/joined_members") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/joined_members"):
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"joined": map[string]any{
 					"@bot:test":   map[string]any{},
@@ -495,9 +496,21 @@ func TestGroupTriggerOnReplyAny(t *testing.T) {
 					"@carol:test": map[string]any{},
 				},
 			})
-			return
+		case strings.HasSuffix(r.URL.Path, "/event/$orig"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!group:test",
+				"event_id": "$orig",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content": map[string]any{
+					"msgtype": "m.text",
+					"body":    "original text",
+				},
+			})
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
 		}
-		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 	}))
 	defer server.Close()
 
@@ -613,9 +626,13 @@ func TestJoinOnInvite(t *testing.T) {
 
 type fakeMatrixE2EE struct {
 	encrypted bool
+	decrypt   func(context.Context, string, matrixEvent) (matrixEvent, bool)
 }
 
-func (f fakeMatrixE2EE) Decrypt(context.Context, string, matrixEvent) (matrixEvent, bool) {
+func (f fakeMatrixE2EE) Decrypt(ctx context.Context, roomID string, evt matrixEvent) (matrixEvent, bool) {
+	if f.decrypt != nil {
+		return f.decrypt(ctx, roomID, evt)
+	}
 	return matrixEvent{}, false
 }
 
@@ -865,5 +882,336 @@ func TestSentEventsCacheConcurrentAccess(t *testing.T) {
 	ch.recordSentEvent("$final")
 	if !ch.wasSentByBot("$final") {
 		t.Fatal("final event missing after concurrent access")
+	}
+}
+
+func TestReplyReferencePlaintextAndFallbackStrip(t *testing.T) {
+	var downloadedMedia bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/media/download/"):
+			downloadedMedia = true
+			w.WriteHeader(http.StatusInternalServerError)
+		case strings.HasSuffix(r.URL.Path, "/event/$quoted-text"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$quoted-text",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content": map[string]any{
+					"msgtype": "m.text",
+					"body":    "> <@bob:test> earlier line\n> second line\n\nactual quoted text",
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/event/$quoted-file"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$quoted-file",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content": map[string]any{
+					"msgtype":  "m.file",
+					"body":     "report.pdf",
+					"filename": "report.pdf",
+					"url":      "mxc://media.test/doc",
+				},
+			})
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ch, b := newTestChannel(t, server.URL, nil)
+	resp := &syncResponse{NextBatch: "s-ref-1"}
+	resp.AccountData.Events = []matrixEvent{directAccountData("!dm:test")}
+	resp.Rooms.Join = map[string]syncJoinedRoom{
+		"!dm:test": {
+			Timeline: struct {
+				Events []matrixEvent `json:"events"`
+			}{Events: []matrixEvent{
+				msgEvent("$m1", "@alice:test", "m.text", "follow up", map[string]any{
+					"m.relates_to": map[string]any{"m.in_reply_to": map[string]any{"event_id": "$quoted-text"}},
+				}),
+				msgEvent("$m2", "@alice:test", "m.text", "check file", map[string]any{
+					"m.relates_to": map[string]any{"m.in_reply_to": map[string]any{"event_id": "$quoted-file"}},
+				}),
+			}},
+		},
+	}
+
+	if err := ch.handleSyncResponse(context.Background(), resp); err != nil {
+		t.Fatalf("handleSyncResponse: %v", err)
+	}
+	got := recvInbound(t, b, 2)
+	ref1 := got[0].Context.ReplyReference
+	if ref1 == nil || ref1.Content != "actual quoted text" || ref1.AuthorName != "alice" ||
+		ref1.AuthorID != "@alice:test" {
+		t.Fatalf("ref1 = %+v", ref1)
+	}
+	ref2 := got[1].Context.ReplyReference
+	if ref2 == nil || len(ref2.Attachments) != 1 || ref2.Attachments[0].Kind != "file" ||
+		ref2.Attachments[0].Name != "report.pdf" {
+		t.Fatalf("ref2 = %+v", ref2)
+	}
+	if downloadedMedia {
+		t.Fatal("non-image attachment must not be downloaded for reply reference")
+	}
+}
+
+func TestReplyReferenceImageDownloaded(t *testing.T) {
+	payload := []byte("quoted-png-bytes")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/event/$quoted-img"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$quoted-img",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content": map[string]any{
+					"msgtype": "m.image",
+					"body":    "pic.png",
+					"url":     "mxc://media.test/pic",
+					"info":    map[string]any{"mimetype": "image/png", "size": len(payload)},
+				},
+			})
+		case strings.Contains(r.URL.Path, "/media/download/media.test/pic"):
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(payload)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ch, b := newTestChannel(t, server.URL, nil)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+
+	resp := &syncResponse{NextBatch: "s-ref-img"}
+	resp.AccountData.Events = []matrixEvent{directAccountData("!dm:test")}
+	resp.Rooms.Join = map[string]syncJoinedRoom{
+		"!dm:test": {
+			Timeline: struct {
+				Events []matrixEvent `json:"events"`
+			}{Events: []matrixEvent{
+				msgEvent("$m-img", "@alice:test", "m.text", "", map[string]any{
+					"m.relates_to": map[string]any{"m.in_reply_to": map[string]any{"event_id": "$quoted-img"}},
+				}),
+			}},
+		},
+	}
+
+	if err := ch.handleSyncResponse(context.Background(), resp); err != nil {
+		t.Fatalf("handleSyncResponse: %v", err)
+	}
+	got := recvInbound(t, b, 1)
+	ref := got[0].Context.ReplyReference
+	if ref == nil || len(ref.Images) != 1 || !strings.HasPrefix(ref.Images[0], "media://") {
+		t.Fatalf("ref = %+v", ref)
+	}
+	localPath, err := store.Resolve(ref.Images[0])
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(data) != string(payload) {
+		t.Fatalf("image bytes = %q, want %q", data, payload)
+	}
+}
+
+func TestReplyReferenceEncryptedEventAndImage(t *testing.T) {
+	plaintext := []byte("secret-quoted-image")
+	encFile := attachment.NewEncryptedFile()
+	ciphertext := encFile.Encrypt(plaintext)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/event/$enc-evt"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$enc-evt",
+				"type":     "m.room.encrypted",
+				"sender":   "@alice:test",
+				"content":  map[string]any{"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "opaque"},
+			})
+		case strings.Contains(r.URL.Path, "/media/download/media.test/enc-reply"):
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(ciphertext)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	decContent, err := json.Marshal(map[string]any{
+		"msgtype": "m.image",
+		"body":    "secret.png",
+		"file": &event.EncryptedFileInfo{
+			EncryptedFile: *encFile,
+			URL:           id.ContentURIString("mxc://media.test/enc-reply"),
+		},
+		"info": map[string]any{"mimetype": "image/png", "size": len(plaintext)},
+	})
+	if err != nil {
+		t.Fatalf("marshal decrypted content: %v", err)
+	}
+
+	ch, b := newTestChannel(t, server.URL, nil)
+	store := media.NewFileMediaStore()
+	ch.SetMediaStore(store)
+	ch.e2ee = fakeMatrixE2EE{
+		encrypted: true,
+		decrypt: func(_ context.Context, roomID string, evt matrixEvent) (matrixEvent, bool) {
+			if roomID != "!dm:test" || evt.EventID != "$enc-evt" {
+				return matrixEvent{}, false
+			}
+			return matrixEvent{
+				Type:    "m.room.message",
+				RoomID:  roomID,
+				EventID: evt.EventID,
+				Sender:  evt.Sender,
+				Content: decContent,
+			}, true
+		},
+	}
+
+	resp := &syncResponse{NextBatch: "s-ref-enc"}
+	resp.AccountData.Events = []matrixEvent{directAccountData("!dm:test")}
+	resp.Rooms.Join = map[string]syncJoinedRoom{
+		"!dm:test": {
+			Timeline: struct {
+				Events []matrixEvent `json:"events"`
+			}{Events: []matrixEvent{
+				msgEvent("$m-enc", "@alice:test", "m.text", "see encrypted quote", map[string]any{
+					"m.relates_to": map[string]any{"m.in_reply_to": map[string]any{"event_id": "$enc-evt"}},
+				}),
+			}},
+		},
+	}
+
+	if err := ch.handleSyncResponse(context.Background(), resp); err != nil {
+		t.Fatalf("handleSyncResponse: %v", err)
+	}
+	got := recvInbound(t, b, 1)
+	ref := got[0].Context.ReplyReference
+	if ref == nil || len(ref.Images) != 1 || !strings.HasPrefix(ref.Images[0], "media://") {
+		t.Fatalf("ref = %+v", ref)
+	}
+	localPath, err := store.Resolve(ref.Images[0])
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(data) != string(plaintext) {
+		t.Fatalf("decrypted image = %q, want %q", data, plaintext)
+	}
+
+	// Without E2EE backend, encrypted quoted event degrades to unsupported.
+	ch.e2ee = nil
+	refNoE2EE := ch.buildReplyReference(context.Background(), "!dm:test", "!dm:test", "$enc-evt")
+	if refNoE2EE == nil || refNoE2EE.UnavailableReason != "unsupported" {
+		t.Fatalf("refNoE2EE = %+v, want unsupported", refNoE2EE)
+	}
+
+	// When decryption fails, encrypted quoted event degrades to not-delivered.
+	ch.e2ee = fakeMatrixE2EE{encrypted: true}
+	refFail := ch.buildReplyReference(context.Background(), "!dm:test", "!dm:test", "$enc-evt")
+	if refFail == nil || refFail.UnavailableReason != "not-delivered" {
+		t.Fatalf("refFail = %+v, want not-delivered", refFail)
+	}
+}
+
+func TestReplyReferenceErrorAndRedactedDegrade(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/event/$forbidden"):
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"errcode": "M_FORBIDDEN", "error": "no access"})
+		case strings.HasSuffix(r.URL.Path, "/event/$missing"):
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"errcode": "M_NOT_FOUND", "error": "not found"})
+		case strings.HasSuffix(r.URL.Path, "/event/$redacted"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$redacted",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content":  map[string]any{"msgtype": "m.text", "body": "old"},
+				"unsigned": map[string]any{"redacted_because": map[string]any{"event_id": "$r1"}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/event/$empty"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$empty",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content":  map[string]any{},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ch, _ := newTestChannel(t, server.URL, nil)
+	cases := []struct {
+		eventID string
+		want    string
+	}{
+		{"$forbidden", "permission-denied"},
+		{"$missing", "not-found"},
+		{"$redacted", "deleted"},
+		{"$empty", "deleted"},
+	}
+	for _, tc := range cases {
+		ref := ch.buildReplyReference(context.Background(), "!dm:test", "!dm:test", tc.eventID)
+		if ref == nil || ref.UnavailableReason != tc.want {
+			t.Fatalf("%s: ref = %+v, want unavailable_reason=%q", tc.eventID, ref, tc.want)
+		}
+	}
+}
+
+func TestReplyReferenceCrossRoomAndEventDropped(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/event/$wrong-room"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!other:test",
+				"event_id": "$wrong-room",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content":  map[string]any{"msgtype": "m.text", "body": "secret"},
+			})
+		case strings.HasSuffix(r.URL.Path, "/event/$wrong-evt"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room_id":  "!dm:test",
+				"event_id": "$another-evt",
+				"type":     "m.room.message",
+				"sender":   "@alice:test",
+				"content":  map[string]any{"msgtype": "m.text", "body": "secret"},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ch, _ := newTestChannel(t, server.URL, nil)
+	for _, evtID := range []string{"$wrong-room", "$wrong-evt"} {
+		ref := ch.buildReplyReference(context.Background(), "!dm:test", "!dm:test", evtID)
+		if ref == nil || ref.UnavailableReason != "not-found" || ref.Content != "" {
+			t.Fatalf("%s: ref = %+v, want dropped not-found", evtID, ref)
+		}
 	}
 }

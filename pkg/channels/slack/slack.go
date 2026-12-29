@@ -2,9 +2,16 @@ package slack
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/slack-go/slack"
 	"github.com/slack-go/slack/slackevents"
@@ -19,18 +26,36 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+const (
+	slackReplyLookupTimeout = 5 * time.Second
+	slackReplyCacheTTL      = 30 * time.Second
+	slackReplyCacheMaxSize  = 1024
+	slackReplyMaxImageBytes = 20 << 20
+	slackReplyMaxRedirects  = 5
+)
+
+var errSlackReplyNotFound = errors.New("slack replied message not found")
+
+type slackCachedReplyMessage struct {
+	msg    *slack.Msg
+	expiry time.Time
+}
+
 type SlackChannel struct {
 	*channels.BaseChannel
-	config       *config.SlackSettings
-	api          *slack.Client
-	socketClient *socketmode.Client
-	botUserID    string
-	teamID       string
-	ctx          context.Context
-	cancel       context.CancelFunc
-	pendingAcks  sync.Map
-	uploadFileFn func(context.Context, slack.UploadFileParameters) error
-	postTextFn   func(context.Context, string, string, string) error
+	config          *config.SlackSettings
+	api             *slack.Client
+	socketClient    *socketmode.Client
+	botUserID       string
+	teamID          string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	pendingAcks     sync.Map
+	replyCache      sync.Map
+	uploadFileFn    func(context.Context, slack.UploadFileParameters) error
+	postTextFn      func(context.Context, string, string, string) error
+	replyHTTPClient *http.Client
+	replyHostAllow  func(host string) bool
 }
 
 type slackMessageRef struct {
@@ -417,9 +442,24 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		content = cleaned
 	}
 
-	var mediaPaths []string
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	peerKind := "channel"
+	if strings.HasPrefix(channelID, "D") {
+		peerKind = "direct"
+	}
 
 	scope := channels.BuildMediaScope("slack", chatID, messageTS)
+	inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, peerKind)
+	if threadTS != "" && threadTS != messageTS {
+		inboundCtx.ReplyToMessageID = threadTS
+		inboundCtx.ReplyReference = c.buildReplyReference(ctx, channelID, threadTS, scope)
+	}
+
+	var mediaPaths []string
 
 	// Helper to register a local file with the media store
 	storeMedia := func(localPath, filename string) string {
@@ -447,13 +487,8 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		}
 	}
 
-	if strings.TrimSpace(content) == "" {
+	if strings.TrimSpace(content) == "" && inboundCtx.ReplyReference == nil {
 		return
-	}
-
-	peerKind := "channel"
-	if strings.HasPrefix(channelID, "D") {
-		peerKind = "direct"
 	}
 
 	logger.DebugCF("slack", "Received message", map[string]any{
@@ -463,9 +498,7 @@ func (c *SlackChannel) handleMessageEvent(ev *slackevents.MessageEvent) {
 		"has_thread": threadTS != "",
 	})
 
-	inboundCtx := c.buildInboundContext(channelID, threadTS, messageTS, senderID, peerKind)
-
-	c.HandleInboundContext(c.ctx, chatID, content, mediaPaths, inboundCtx, sender)
+	c.HandleInboundContext(ctx, chatID, content, mediaPaths, inboundCtx, sender)
 }
 
 func (c *SlackChannel) buildInboundContext(
@@ -631,9 +664,24 @@ func (c *SlackChannel) handleAppMention(ev *slackevents.AppMentionEvent) {
 		Timestamp: messageTS,
 	})
 
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	content := c.stripBotMention(ev.Text)
 
-	if strings.TrimSpace(content) == "" {
+	var (
+		replyToMessageID string
+		replyReference   *bus.ReplyReference
+	)
+	if threadTS != "" && threadTS != messageTS {
+		scope := channels.BuildMediaScope("slack", chatID, messageTS)
+		replyToMessageID = threadTS
+		replyReference = c.buildReplyReference(ctx, channelID, threadTS, scope)
+	}
+
+	if strings.TrimSpace(content) == "" && replyReference == nil {
 		return
 	}
 
@@ -651,20 +699,22 @@ func (c *SlackChannel) handleAppMention(ev *slackevents.AppMentionEvent) {
 		"team_id":    c.teamID,
 	}
 	inboundCtx := bus.InboundContext{
-		Channel:   c.Name(),
-		Account:   c.teamID,
-		ChatID:    channelID,
-		ChatType:  mentionPeerKind,
-		TopicID:   threadTS,
-		SenderID:  senderID,
-		MessageID: messageTS,
-		SpaceID:   c.teamID,
-		SpaceType: "workspace",
-		Mentioned: true,
-		Raw:       metadata,
+		Channel:          c.Name(),
+		Account:          c.teamID,
+		ChatID:           channelID,
+		ChatType:         mentionPeerKind,
+		TopicID:          threadTS,
+		SenderID:         senderID,
+		MessageID:        messageTS,
+		SpaceID:          c.teamID,
+		SpaceType:        "workspace",
+		Mentioned:        true,
+		ReplyToMessageID: replyToMessageID,
+		ReplyReference:   replyReference,
+		Raw:              metadata,
 	}
 
-	c.HandleInboundContext(c.ctx, chatID, content, nil, inboundCtx, mentionSender)
+	c.HandleInboundContext(ctx, chatID, content, nil, inboundCtx, mentionSender)
 }
 
 func (c *SlackChannel) handleSlashCommand(event socketmode.Event) {
@@ -812,4 +862,452 @@ func resolveSlackMediaOutboundTarget(chatID string, outboundCtx *bus.InboundCont
 		}
 	}
 	return deliveryChatID, channelID, threadTS
+}
+
+func (c *SlackChannel) buildReplyReference(
+	ctx context.Context,
+	channelID, threadTS, scope string,
+) *bus.ReplyReference {
+	if channelID == "" || threadTS == "" {
+		return nil
+	}
+	if c.api == nil {
+		return &bus.ReplyReference{MessageID: threadTS, UnavailableReason: "not-found"}
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, slackReplyLookupTimeout)
+	defer cancel()
+
+	msg, err := c.fetchThreadRootMessage(lookupCtx, channelID, threadTS)
+	if err != nil {
+		logger.DebugCF("slack", "Failed to fetch replied thread root message", map[string]any{
+			"channel_id": channelID,
+			"thread_ts":  threadTS,
+			"error":      err.Error(),
+		})
+		return &bus.ReplyReference{
+			MessageID:         threadTS,
+			UnavailableReason: classifySlackReplyError(err),
+		}
+	}
+	if msg.SubType == "tombstone" {
+		return &bus.ReplyReference{MessageID: threadTS, UnavailableReason: "deleted"}
+	}
+	if msg.SubType == slack.MsgSubTypeEkmAccessDenied {
+		return &bus.ReplyReference{MessageID: threadTS, UnavailableReason: "permission-denied"}
+	}
+
+	ref := &bus.ReplyReference{
+		MessageID: threadTS,
+		Content:   strings.TrimSpace(msg.Text),
+	}
+	ref.AuthorID, ref.AuthorName = slackReplyAuthor(msg)
+
+	for _, file := range msg.Files {
+		kind := slackFileAttachmentKind(file)
+		if kind == "image" {
+			if mediaRef := c.downloadSlackReplyImage(lookupCtx, file, scope); mediaRef != "" {
+				ref.Images = append(ref.Images, mediaRef)
+			}
+			continue
+		}
+		name := strings.TrimSpace(file.Name)
+		if name == "" {
+			name = strings.TrimSpace(file.Title)
+		}
+		if name == "" {
+			name = kind
+		}
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+			Kind: kind,
+			Name: name,
+		})
+	}
+
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func (c *SlackChannel) fetchThreadRootMessage(
+	ctx context.Context,
+	channelID, threadTS string,
+) (*slack.Msg, error) {
+	cacheKey := channelID + "/" + threadTS
+	now := time.Now()
+	if cached, ok := c.replyCache.Load(cacheKey); ok {
+		entry, ok := cached.(*slackCachedReplyMessage)
+		if ok && entry != nil && entry.msg != nil && now.Before(entry.expiry) {
+			return entry.msg, nil
+		}
+		c.replyCache.Delete(cacheKey)
+	}
+
+	resp, err := c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+		ChannelID: channelID,
+		Latest:    threadTS,
+		Oldest:    threadTS,
+		Inclusive: true,
+		Limit:     1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil || len(resp.Messages) == 0 {
+		return nil, errSlackReplyNotFound
+	}
+	// Strictly require an exact timestamp match; otherwise Slack returned a
+	// nearby message instead of the thread root.
+	if resp.Messages[0].Timestamp != threadTS {
+		return nil, errSlackReplyNotFound
+	}
+
+	msgCopy := resp.Messages[0].Msg
+	c.storeCachedReplyMessage(cacheKey, &msgCopy, now)
+	return &msgCopy, nil
+}
+
+func (c *SlackChannel) storeCachedReplyMessage(cacheKey string, msg *slack.Msg, now time.Time) {
+	if _, exists := c.replyCache.Load(cacheKey); !exists {
+		count := 0
+		c.replyCache.Range(func(k, v any) bool {
+			entry, ok := v.(*slackCachedReplyMessage)
+			if !ok || entry == nil || !now.Before(entry.expiry) {
+				c.replyCache.Delete(k)
+				return true
+			}
+			count++
+			return true
+		})
+		if count >= slackReplyCacheMaxSize {
+			evict := slackReplyCacheMaxSize / 4
+			if evict < 1 {
+				evict = 1
+			}
+			c.replyCache.Range(func(k, _ any) bool {
+				c.replyCache.Delete(k)
+				evict--
+				return evict > 0
+			})
+		}
+	}
+	c.replyCache.Store(cacheKey, &slackCachedReplyMessage{
+		msg:    msg,
+		expiry: now.Add(slackReplyCacheTTL),
+	})
+}
+
+func classifySlackReplyError(err error) string {
+	if err == nil || errors.Is(err, errSlackReplyNotFound) {
+		return "not-found"
+	}
+	var code string
+	var slackErr slack.SlackErrorResponse
+	var slackErrPtr *slack.SlackErrorResponse
+	switch {
+	case errors.As(err, &slackErr):
+		code = slackErr.Err
+	case errors.As(err, &slackErrPtr) && slackErrPtr != nil:
+		code = slackErrPtr.Err
+	default:
+		code = err.Error()
+	}
+	code = strings.ToLower(strings.TrimSpace(code))
+	switch code {
+	case "missing_scope", "not_in_channel", "ekm_access_denied":
+		return "permission-denied"
+	case "message_not_found", "thread_not_found", "channel_not_found":
+		return "not-found"
+	}
+	if strings.Contains(code, "missing_scope") ||
+		strings.Contains(code, "not_in_channel") ||
+		strings.Contains(code, "ekm_access_denied") {
+		return "permission-denied"
+	}
+	return "not-found"
+}
+
+func slackReplyAuthor(msg *slack.Msg) (authorID, authorName string) {
+	if msg == nil {
+		return "", ""
+	}
+	authorID = strings.TrimSpace(msg.User)
+	if authorID == "" {
+		authorID = strings.TrimSpace(msg.BotID)
+	}
+	if authorID == "" && msg.BotProfile != nil {
+		authorID = strings.TrimSpace(msg.BotProfile.AppID)
+	}
+	authorName = strings.TrimSpace(msg.Username)
+	if authorName == "" && msg.BotProfile != nil {
+		authorName = strings.TrimSpace(msg.BotProfile.Name)
+	}
+	return authorID, authorName
+}
+
+func slackFileAttachmentKind(file slack.File) string {
+	mimeType := strings.ToLower(strings.TrimSpace(file.Mimetype))
+	if strings.HasPrefix(mimeType, "image/") {
+		return "image"
+	}
+	if strings.HasPrefix(mimeType, "audio/") {
+		return "audio"
+	}
+	if strings.HasPrefix(mimeType, "video/") {
+		return "video"
+	}
+
+	ft := strings.ToLower(strings.TrimSpace(file.Filetype))
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(strings.TrimSpace(file.Name)), "."))
+	for _, token := range []string{ft, ext} {
+		switch token {
+		case "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "tif", "heic", "heif", "svg", "ico":
+			return "image"
+		case "mp3", "wav", "m4a", "ogg", "flac", "aac", "opus", "wma", "amr", "silk":
+			return "audio"
+		case "mp4", "mov", "avi", "mkv", "webm", "wmv", "flv", "m4v", "3gp":
+			return "video"
+		}
+	}
+	return "file"
+}
+
+func isAllowedSlackFileHost(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" {
+		return false
+	}
+	for _, domain := range []string{"slack.com", "slack-edge.com", "slack-files.com", "slack-imgs.com"} {
+		if h == domain || strings.HasSuffix(h, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateSlackFileURL(rawURL string, hostAllowed func(string) bool, requireHTTPS bool) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("invalid slack file URL: %w", err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if requireHTTPS {
+		if scheme != "https" {
+			return fmt.Errorf("slack file URL must use https")
+		}
+	} else if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("slack file URL must use http or https")
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("slack file URL must not contain userinfo")
+	}
+	host := parsed.Hostname()
+	if hostAllowed == nil {
+		hostAllowed = isAllowedSlackFileHost
+	}
+	if !hostAllowed(host) {
+		return fmt.Errorf("slack file host %q is not allowed", host)
+	}
+	return nil
+}
+
+func (c *SlackChannel) newSlackReplyHTTPClient(hostAllowed func(string) bool, requireHTTPS bool) (*http.Client, error) {
+	var client *http.Client
+	if c.replyHTTPClient != nil {
+		timeout := slackReplyLookupTimeout
+		if c.replyHTTPClient.Timeout > 0 && c.replyHTTPClient.Timeout < timeout {
+			timeout = c.replyHTTPClient.Timeout
+		}
+		client = &http.Client{
+			Transport:     c.replyHTTPClient.Transport,
+			Timeout:       timeout,
+			CheckRedirect: c.replyHTTPClient.CheckRedirect,
+		}
+	} else {
+		var err error
+		client, err = utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+			Timeout:      slackReplyLookupTimeout,
+			MaxRedirects: slackReplyMaxRedirects,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("create safe slack reply client: %w", err)
+		}
+	}
+
+	origCheckRedirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= slackReplyMaxRedirects {
+			return fmt.Errorf("stopped after %d redirects", slackReplyMaxRedirects)
+		}
+		// Validate every hop against the Slack host allowlist before sending
+		// the request so Bearer tokens can never be forwarded to third parties.
+		if err := validateSlackFileURL(req.URL.String(), hostAllowed, requireHTTPS); err != nil {
+			return fmt.Errorf("slack reply redirect rejected: %w", err)
+		}
+		if origCheckRedirect != nil {
+			return origCheckRedirect(req, via)
+		}
+		return nil
+	}
+	return client, nil
+}
+
+func (c *SlackChannel) downloadSlackReplyImage(
+	ctx context.Context,
+	file slack.File,
+	scope string,
+) string {
+	store := c.GetMediaStore()
+	if store == nil {
+		return ""
+	}
+	downloadURL := strings.TrimSpace(file.URLPrivateDownload)
+	if downloadURL == "" {
+		downloadURL = strings.TrimSpace(file.URLPrivate)
+	}
+	if downloadURL == "" {
+		return ""
+	}
+
+	requireHTTPS := c.replyHTTPClient == nil
+	hostAllowed := c.replyHostAllow
+	if hostAllowed == nil {
+		hostAllowed = isAllowedSlackFileHost
+	}
+	if err := validateSlackFileURL(downloadURL, hostAllowed, requireHTTPS); err != nil {
+		logger.WarnCF("slack", "Blocked unsafe quoted image URL", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if c.replyHTTPClient == nil {
+		if err := utils.ValidateSafeHTTPURL(downloadURL, nil, nil); err != nil {
+			logger.WarnCF("slack", "Blocked private quoted image URL", map[string]any{
+				"file_id": file.ID,
+				"error":   err.Error(),
+			})
+			return ""
+		}
+	}
+
+	client, err := c.newSlackReplyHTTPClient(hostAllowed, requireHTTPS)
+	if err != nil {
+		logger.WarnCF("slack", "Failed to create quoted image HTTP client", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		logger.WarnCF("slack", "Failed to create quoted image request", map[string]any{
+			"file_id": file.ID,
+			"error":   utils.SanitizeErrorForLog(err),
+		})
+		return ""
+	}
+	if c.config != nil && c.config.BotToken.String() != "" {
+		req.Header.Set("Authorization", "Bearer "+c.config.BotToken.String())
+	}
+	if c.replyHTTPClient == nil {
+		utils.AllowConfiguredProxyFirstHop(req, client.Transport)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		logger.WarnCF("slack", "Failed to download quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   utils.SanitizeErrorForLog(err),
+			"url":     utils.SanitizeURLForLog(downloadURL),
+		})
+		return ""
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		logger.WarnCF("slack", "Quoted image download returned non-200 status", map[string]any{
+			"file_id": file.ID,
+			"status":  resp.StatusCode,
+		})
+		return ""
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, slackReplyMaxImageBytes+1))
+	if err != nil {
+		logger.WarnCF("slack", "Failed to read quoted image body", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if len(data) == 0 || len(data) > slackReplyMaxImageBytes {
+		logger.WarnCF("slack", "Quoted image size out of bounds", map[string]any{
+			"file_id": file.ID,
+			"size":    len(data),
+		})
+		return ""
+	}
+
+	mediaDir := media.TempDir()
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		logger.WarnCF("slack", "Failed to create media directory for quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	filename := strings.TrimSpace(file.Name)
+	if filename == "" {
+		filename = "image.png"
+	}
+	safeName := utils.SanitizeFilename(filename)
+	tmpFile, err := os.CreateTemp(mediaDir, "slack_reply_*_"+safeName)
+	if err != nil {
+		logger.WarnCF("slack", "Failed to create temp file for quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	localPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(localPath)
+		logger.WarnCF("slack", "Failed to write quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(localPath)
+		logger.WarnCF("slack", "Failed to close quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+
+	contentType := strings.TrimSpace(file.Mimetype)
+	if contentType == "" {
+		contentType = strings.TrimSpace(resp.Header.Get("Content-Type"))
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:      filename,
+		ContentType:   contentType,
+		Source:        "slack",
+		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
+	}, scope)
+	if err != nil {
+		_ = os.Remove(localPath)
+		logger.WarnCF("slack", "Failed to store quoted image", map[string]any{
+			"file_id": file.ID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	return ref
 }

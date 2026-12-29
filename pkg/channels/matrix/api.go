@@ -32,6 +32,22 @@ type matrixError struct {
 	Error   string `json:"error"`
 }
 
+type matrixAPIError struct {
+	Method     string
+	Path       string
+	StatusCode int
+	ErrCode    string
+	Message    string
+}
+
+func (e *matrixAPIError) Error() string {
+	detail := strings.TrimSpace(e.ErrCode + " " + e.Message)
+	if detail == "" {
+		return fmt.Sprintf("matrix: %s %s: HTTP %d", e.Method, e.Path, e.StatusCode)
+	}
+	return fmt.Sprintf("matrix: %s %s: HTTP %d: %s", e.Method, e.Path, e.StatusCode, detail)
+}
+
 type loginRequest struct {
 	Type               string          `json:"type"`
 	Identifier         loginIdentifier `json:"identifier"`
@@ -155,18 +171,24 @@ func (c *MatrixChannel) doJSONWithClient(
 func matrixStatusError(method, path string, status int, data []byte) error {
 	var me matrixError
 	_ = json.Unmarshal(data, &me)
-	detail := strings.TrimSpace(me.ErrCode + " " + me.Error)
-	if detail == "" {
-		detail = strings.TrimSpace(string(data))
+	msg := strings.TrimSpace(me.Error)
+	if strings.TrimSpace(me.ErrCode) == "" && msg == "" {
+		msg = strings.TrimSpace(string(data))
 	}
-	base := fmt.Errorf("matrix: %s %s: HTTP %d: %s", method, path, status, detail)
+	base := &matrixAPIError{
+		Method:     method,
+		Path:       path,
+		StatusCode: status,
+		ErrCode:    strings.TrimSpace(me.ErrCode),
+		Message:    msg,
+	}
 	switch {
 	case status == http.StatusTooManyRequests:
-		return fmt.Errorf("%w: %v", channels.ErrRateLimit, base)
+		return fmt.Errorf("%w: %w", channels.ErrRateLimit, base)
 	case status >= 500:
-		return fmt.Errorf("%w: %v", channels.ErrTemporary, base)
+		return fmt.Errorf("%w: %w", channels.ErrTemporary, base)
 	default:
-		return fmt.Errorf("%w: %v", channels.ErrSendFailed, base)
+		return fmt.Errorf("%w: %w", channels.ErrSendFailed, base)
 	}
 }
 
@@ -328,19 +350,25 @@ func (c *MatrixChannel) joinedMembers(ctx context.Context, roomID string) (int, 
 	return len(resp.Joined), nil
 }
 
-func (c *MatrixChannel) roomEventSender(ctx context.Context, roomID, eventID string) (string, error) {
+func (c *MatrixChannel) fetchRoomEvent(ctx context.Context, roomID, eventID string) (matrixEvent, error) {
 	path := fmt.Sprintf(
 		"/_matrix/client/v3/rooms/%s/event/%s",
 		url.PathEscape(roomID),
 		url.PathEscape(eventID),
 	)
-	var resp struct {
-		Sender string `json:"sender"`
-	}
+	var resp matrixEvent
 	if err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return matrixEvent{}, err
+	}
+	return resp, nil
+}
+
+func (c *MatrixChannel) roomEventSender(ctx context.Context, roomID, eventID string) (string, error) {
+	evt, err := c.fetchRoomEvent(ctx, roomID, eventID)
+	if err != nil {
 		return "", err
 	}
-	return resp.Sender, nil
+	return evt.Sender, nil
 }
 
 func (c *MatrixChannel) uploadMedia(ctx context.Context, localPath, filename, contentType string) (string, error) {

@@ -22,9 +22,19 @@ import (
 )
 
 const (
-	onebotMaxWSReadBytes = 16 << 20 // 16 MiB
-	onebotWriteTimeout   = 10 * time.Second
+	onebotMaxWSReadBytes   = 16 << 20 // 16 MiB
+	onebotWriteTimeout     = 10 * time.Second
+	onebotEventWorkers     = 4
+	onebotEventShardSize   = 32
+	onebotStopDrainTimeout = 5 * time.Second
+	onebotReplyAPITimeout  = 5 * time.Second
 )
+
+type oneBotDispatcher struct {
+	ctx    context.Context
+	shards []chan *oneBotRawEvent
+	wg     sync.WaitGroup
+}
 
 type OneBotChannel struct {
 	*channels.BaseChannel
@@ -38,6 +48,8 @@ type OneBotChannel struct {
 	dedupIdx      int
 	mu            sync.Mutex
 	writeMu       sync.Mutex
+	dispatchMu    sync.Mutex
+	dispatcher    *oneBotDispatcher
 	echoCounter   int64
 	selfID        int64
 	pending       map[string]chan json.RawMessage
@@ -164,21 +176,28 @@ func (c *OneBotChannel) Start(ctx context.Context) error {
 		"ws_url": c.config.WSUrl,
 	})
 
+	c.mu.Lock()
 	c.ctx, c.cancel = context.WithCancel(ctx)
+	runCtx := c.ctx
+	c.mu.Unlock()
 
 	if err := c.connect(); err != nil {
 		logger.WarnCF("onebot", "Initial connection failed, will retry in background", map[string]any{
 			"error": err.Error(),
 		})
 	} else {
+		c.ensureEventDispatch(runCtx)
 		go c.listen()
 		c.fetchSelfID()
 	}
 
 	if c.config.ReconnectInterval > 0 {
-		go c.reconnectLoop()
+		go c.reconnectLoop(runCtx)
 	} else {
-		if c.conn == nil {
+		c.mu.Lock()
+		connected := c.conn != nil
+		c.mu.Unlock()
+		if !connected {
 			return fmt.Errorf("failed to connect to OneBot and reconnect is disabled")
 		}
 	}
@@ -215,21 +234,27 @@ func (c *OneBotChannel) connect() error {
 
 	c.mu.Lock()
 	c.conn = conn
+	runCtx := c.ctx
 	c.mu.Unlock()
 
-	go c.pinger(conn)
+	go c.pinger(runCtx, conn)
 
 	logger.InfoC("onebot", "WebSocket connected")
 	return nil
 }
 
-func (c *OneBotChannel) pinger(conn *websocket.Conn) {
+func (c *OneBotChannel) pinger(ctx context.Context, conn *websocket.Conn) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
+	var ctxDone <-chan struct{}
+	if ctx != nil {
+		ctxDone = ctx.Done()
+	}
+
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-ctxDone:
 			return
 		case <-ticker.C:
 			c.writeMu.Lock()
@@ -296,6 +321,7 @@ func (c *OneBotChannel) fetchSelfID() {
 func (c *OneBotChannel) sendAPIRequest(action string, params any, timeout time.Duration) (json.RawMessage, error) {
 	c.mu.Lock()
 	conn := c.conn
+	ctx := c.ctx
 	c.mu.Unlock()
 
 	if conn == nil {
@@ -336,25 +362,33 @@ func (c *OneBotChannel) sendAPIRequest(action string, params any, timeout time.D
 		return nil, fmt.Errorf("failed to write API request: %w", err)
 	}
 
+	var ctxDone <-chan struct{}
+	if ctx != nil {
+		ctxDone = ctx.Done()
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
 	select {
 	case resp := <-ch:
 		if resp == nil {
 			return nil, fmt.Errorf("API request %s: channel stopped", action)
 		}
 		return resp, nil
-	case <-time.After(timeout):
+	case <-timer.C:
 		return nil, fmt.Errorf("API request %s timed out after %v", action, timeout)
-	case <-c.ctx.Done():
+	case <-ctxDone:
 		return nil, fmt.Errorf("context canceled")
 	}
 }
 
-func (c *OneBotChannel) reconnectLoop() {
+func (c *OneBotChannel) reconnectLoop(ctx context.Context) {
 	interval := max(time.Duration(c.config.ReconnectInterval)*time.Second, 5*time.Second)
 
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-time.After(interval):
 			c.mu.Lock()
@@ -368,6 +402,7 @@ func (c *OneBotChannel) reconnectLoop() {
 						"error": err.Error(),
 					})
 				} else {
+					c.ensureEventDispatch(ctx)
 					go c.listen()
 					c.fetchSelfID()
 				}
@@ -380,8 +415,14 @@ func (c *OneBotChannel) Stop(ctx context.Context) error {
 	logger.InfoC("onebot", "Stopping OneBot channel")
 	c.SetRunning(false)
 
-	if c.cancel != nil {
-		c.cancel()
+	c.mu.Lock()
+	cancel := c.cancel
+	conn := c.conn
+	c.conn = nil
+	c.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
 	}
 
 	c.pendingMu.Lock()
@@ -394,12 +435,37 @@ func (c *OneBotChannel) Stop(ctx context.Context) error {
 	}
 	c.pendingMu.Unlock()
 
-	c.mu.Lock()
-	if c.conn != nil {
-		c.conn.Close()
-		c.conn = nil
+	if conn != nil {
+		_ = conn.Close()
 	}
-	c.mu.Unlock()
+
+	c.dispatchMu.Lock()
+	d := c.dispatcher
+	c.dispatcher = nil
+	c.dispatchMu.Unlock()
+
+	if d != nil {
+		done := make(chan struct{})
+		go func() {
+			d.wg.Wait()
+			close(done)
+		}()
+		waitCtx := ctx
+		if waitCtx == nil {
+			waitCtx = context.Background()
+		}
+		var timeoutCh <-chan time.Time
+		if _, hasDeadline := waitCtx.Deadline(); !hasDeadline {
+			timer := time.NewTimer(onebotStopDrainTimeout)
+			defer timer.Stop()
+			timeoutCh = timer.C
+		}
+		select {
+		case <-done:
+		case <-waitCtx.Done():
+		case <-timeoutCh:
+		}
+	}
 
 	return nil
 }
@@ -610,19 +676,108 @@ func (c *OneBotChannel) buildSendRequest(msg bus.OutboundMessage) (string, any, 
 	return action, map[string]any{idKey: id, "message": segments}, nil
 }
 
+func (c *OneBotChannel) ensureEventDispatch(ctx context.Context) *oneBotDispatcher {
+	if ctx == nil || ctx.Err() != nil {
+		return nil
+	}
+	c.dispatchMu.Lock()
+	defer c.dispatchMu.Unlock()
+	if c.dispatcher != nil && c.dispatcher.ctx == ctx {
+		return c.dispatcher
+	}
+	d := &oneBotDispatcher{
+		ctx:    ctx,
+		shards: make([]chan *oneBotRawEvent, onebotEventWorkers),
+	}
+	for i := range d.shards {
+		ch := make(chan *oneBotRawEvent, onebotEventShardSize)
+		d.shards[i] = ch
+		d.wg.Add(1)
+		go c.runEventWorker(ctx, ch, &d.wg)
+	}
+	c.dispatcher = d
+	return d
+}
+
+func (c *OneBotChannel) runEventWorker(ctx context.Context, ch <-chan *oneBotRawEvent, wg *sync.WaitGroup) {
+	defer wg.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-ch:
+			if ev == nil {
+				continue
+			}
+			c.handleRawEvent(ctx, ev)
+		}
+	}
+}
+
+func (c *OneBotChannel) dispatchEvent(ctx context.Context, raw *oneBotRawEvent) {
+	d := c.ensureEventDispatch(ctx)
+	if d == nil {
+		return
+	}
+	ev := *raw
+	idx := oneBotShardIndex(&ev, len(d.shards))
+	select {
+	case d.shards[idx] <- &ev:
+	case <-d.ctx.Done():
+	default:
+		logger.WarnCF("onebot", "Dropping inbound event: worker queue full", map[string]any{
+			"post_type":    ev.PostType,
+			"message_type": ev.MessageType,
+			"message_id":   parseJSONString(ev.MessageID),
+		})
+	}
+}
+
+func oneBotShardIndex(raw *oneBotRawEvent, shardCount int) int {
+	if shardCount <= 1 {
+		return 0
+	}
+	var key string
+	switch raw.MessageType {
+	case "group":
+		if gid := parseJSONString(raw.GroupID); gid != "" {
+			key = "group:" + gid
+		}
+	case "private":
+		if uid := parseJSONString(raw.UserID); uid != "" {
+			key = "private:" + uid
+		}
+	}
+	if key == "" {
+		key = raw.PostType
+	}
+	// FNV-1a 32-bit hash for deterministic per-chat serialization without extra imports.
+	var h uint32 = 2166136261
+	for i := 0; i < len(key); i++ {
+		h ^= uint32(key[i])
+		h *= 16777619
+	}
+	return int(h % uint32(shardCount))
+}
+
 func (c *OneBotChannel) listen() {
 	c.mu.Lock()
 	conn := c.conn
+	ctx := c.ctx
 	c.mu.Unlock()
 
 	if conn == nil {
 		logger.WarnC("onebot", "WebSocket connection is nil, listener exiting")
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	c.ensureEventDispatch(ctx)
 
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-ctx.Done():
 			return
 		default:
 			_, message, err := conn.ReadMessage()
@@ -682,7 +837,7 @@ func (c *OneBotChannel) listen() {
 				continue
 			}
 
-			c.handleRawEvent(&raw)
+			c.dispatchEvent(ctx, &raw)
 		}
 	}
 }
@@ -735,6 +890,7 @@ func (c *OneBotChannel) parseMessageSegments(
 
 	var s string
 	if err := json.Unmarshal(raw, &s); err == nil {
+		replyTo, s := extractCQReplyID(s)
 		mentioned := false
 		if selfID > 0 {
 			cqAt := fmt.Sprintf("[CQ:at,qq=%d]", selfID)
@@ -744,7 +900,7 @@ func (c *OneBotChannel) parseMessageSegments(
 				s = strings.TrimSpace(s)
 			}
 		}
-		return parseMessageResult{Text: s, IsBotMentioned: mentioned}
+		return parseMessageResult{Text: s, IsBotMentioned: mentioned, ReplyTo: replyTo}
 	}
 
 	var segments []map[string]any
@@ -852,6 +1008,62 @@ func (c *OneBotChannel) parseMessageSegments(
 	}
 }
 
+func extractCQParams(raw string) (cqType string, params map[string]string, ok bool) {
+	if !strings.HasPrefix(raw, "[CQ:") || !strings.HasSuffix(raw, "]") {
+		return "", nil, false
+	}
+	inner := raw[4 : len(raw)-1]
+	parts := strings.Split(inner, ",")
+	if len(parts) == 0 || parts[0] == "" {
+		return "", nil, false
+	}
+	cqType = parts[0]
+	params = make(map[string]string, len(parts)-1)
+	for _, p := range parts[1:] {
+		k, v, found := strings.Cut(p, "=")
+		if found && k != "" {
+			params[k] = v
+		}
+	}
+	return cqType, params, true
+}
+
+func extractCQReplyID(s string) (string, string) {
+	if !strings.Contains(s, "[CQ:reply,") {
+		return "", s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	replyID := ""
+	rest := s
+	for {
+		start := strings.Index(rest, "[CQ:")
+		if start < 0 {
+			b.WriteString(rest)
+			break
+		}
+		b.WriteString(rest[:start])
+		end := strings.IndexByte(rest[start:], ']')
+		if end < 0 {
+			b.WriteString(rest[start:])
+			break
+		}
+		token := rest[start : start+end+1]
+		cqType, params, ok := extractCQParams(token)
+		if ok && cqType == "reply" {
+			if replyID == "" {
+				if id := strings.TrimSpace(params["id"]); id != "" {
+					replyID = id
+				}
+			}
+		} else {
+			b.WriteString(token)
+		}
+		rest = rest[start+end+1:]
+	}
+	return replyID, strings.TrimSpace(b.String())
+}
+
 func (c *OneBotChannel) downloadInboundFile(urlStr, filename string) string {
 	if c.downloadFn != nil {
 		return c.downloadFn(urlStr, filename)
@@ -862,7 +1074,341 @@ func (c *OneBotChannel) downloadInboundFile(urlStr, filename string) string {
 	})
 }
 
-func (c *OneBotChannel) handleRawEvent(raw *oneBotRawEvent) {
+func (c *OneBotChannel) downloadReplyImage(urlStr, filename string) string {
+	if c.downloadFn != nil {
+		return c.downloadFn(urlStr, filename)
+	}
+	return utils.DownloadFile(urlStr, filename, utils.DownloadOptions{
+		Timeout:             onebotReplyAPITimeout,
+		LoggerPrefix:        "onebot",
+		BlockPrivateTargets: true,
+	})
+}
+
+type oneBotGetMsgResponse struct {
+	Status  json.RawMessage `json:"status"`
+	RetCode json.RawMessage `json:"retcode"`
+	Data    json.RawMessage `json:"data"`
+}
+
+type oneBotGetMsgData struct {
+	MessageType string          `json:"message_type"`
+	MessageID   json.RawMessage `json:"message_id"`
+	UserID      json.RawMessage `json:"user_id"`
+	GroupID     json.RawMessage `json:"group_id"`
+	Sender      oneBotSender    `json:"sender"`
+	Message     json.RawMessage `json:"message"`
+	RawMessage  string          `json:"raw_message"`
+}
+
+func (c *OneBotChannel) buildReplyReference(
+	replyTo string,
+	currentMessageType string,
+	currentGroupID int64,
+	currentUserID int64,
+	selfID int64,
+	scope string,
+) *bus.ReplyReference {
+	replyTo = strings.TrimSpace(replyTo)
+	if replyTo == "" {
+		return nil
+	}
+
+	var msgIDParam any = replyTo
+	if n, err := strconv.ParseInt(replyTo, 10, 64); err == nil {
+		msgIDParam = n
+	}
+
+	rawResp, err := c.sendAPIRequest("get_msg", map[string]any{"message_id": msgIDParam}, onebotReplyAPITimeout)
+	if err != nil {
+		logger.DebugCF("onebot", "Failed to fetch replied message", map[string]any{
+			"reply_to": replyTo,
+			"error":    err.Error(),
+		})
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+
+	var resp oneBotGetMsgResponse
+	if err := json.Unmarshal(rawResp, &resp); err != nil {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+	if len(resp.Status) > 0 {
+		var statusStr string
+		if json.Unmarshal(resp.Status, &statusStr) == nil && statusStr != "" && statusStr != "ok" {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+		}
+	}
+	if len(resp.RetCode) > 0 {
+		if rc, err := parseJSONInt64(resp.RetCode); err == nil && rc != 0 {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+		}
+	}
+	if len(resp.Data) == 0 || strings.TrimSpace(string(resp.Data)) == "null" {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+
+	var data oneBotGetMsgData
+	if err := json.Unmarshal(resp.Data, &data); err != nil {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+
+	if !matchesOneBotConversation(data, currentMessageType, currentGroupID, currentUserID, selfID) {
+		logger.WarnCF("onebot", "Dropped cross-session reply reference", map[string]any{
+			"reply_to":          replyTo,
+			"current_type":      currentMessageType,
+			"current_group_id":  currentGroupID,
+			"current_user_id":   currentUserID,
+			"returned_type":     data.MessageType,
+			"returned_group_id": parseJSONString(data.GroupID),
+			"returned_user_id":  parseJSONString(data.UserID),
+		})
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+
+	ref := &bus.ReplyReference{MessageID: replyTo}
+	if authorUID, err := parseJSONInt64(data.Sender.UserID); err == nil && authorUID > 0 {
+		ref.AuthorID = strconv.FormatInt(authorUID, 10)
+	} else if uid, err := parseJSONInt64(data.UserID); err == nil && uid > 0 {
+		ref.AuthorID = strconv.FormatInt(uid, 10)
+	}
+	switch {
+	case strings.TrimSpace(data.Sender.Card) != "":
+		ref.AuthorName = strings.TrimSpace(data.Sender.Card)
+	case strings.TrimSpace(data.Sender.Nickname) != "":
+		ref.AuthorName = strings.TrimSpace(data.Sender.Nickname)
+	case ref.AuthorID != "":
+		ref.AuthorName = ref.AuthorID
+	}
+
+	c.populateReplyReferenceFromMessage(ref, data.Message, data.RawMessage, scope)
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 && ref.UnavailableReason == "" {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func matchesOneBotConversation(
+	data oneBotGetMsgData,
+	currentMessageType string,
+	currentGroupID int64,
+	currentUserID int64,
+	selfID int64,
+) bool {
+	if data.MessageType != currentMessageType {
+		return false
+	}
+	switch currentMessageType {
+	case "group":
+		gotGroupID, err := parseJSONInt64(data.GroupID)
+		return err == nil && gotGroupID > 0 && gotGroupID == currentGroupID
+	case "private":
+		if len(data.GroupID) > 0 {
+			if gotGroupID, err := parseJSONInt64(data.GroupID); err == nil && gotGroupID > 0 {
+				return false
+			}
+		}
+		gotUserID, err := parseJSONInt64(data.UserID)
+		if err != nil || gotUserID <= 0 {
+			gotUserID, err = parseJSONInt64(data.Sender.UserID)
+		}
+		if err != nil || gotUserID <= 0 {
+			return false
+		}
+		return gotUserID == currentUserID || (selfID > 0 && gotUserID == selfID)
+	default:
+		return false
+	}
+}
+
+func (c *OneBotChannel) storeReplyImage(urlStr, filename, scope string) string {
+	urlStr = strings.ReplaceAll(strings.TrimSpace(urlStr), "&amp;", "&")
+	if urlStr == "" {
+		return ""
+	}
+	store := c.GetMediaStore()
+	if store == nil {
+		return ""
+	}
+	if filename == "" {
+		filename = "image.jpg"
+	}
+	localPath := c.downloadReplyImage(urlStr, filename)
+	if localPath == "" {
+		return ""
+	}
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:      filename,
+		Source:        "onebot",
+		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
+	}, scope)
+	if err != nil || !strings.HasPrefix(ref, "media://") {
+		return ""
+	}
+	return ref
+}
+
+func replySegmentName(data map[string]any, fallback string) string {
+	if data != nil {
+		if n, ok := data["name"].(string); ok && strings.TrimSpace(n) != "" {
+			return strings.TrimSpace(n)
+		}
+		if f, ok := data["file"].(string); ok && strings.TrimSpace(f) != "" {
+			return strings.TrimSpace(f)
+		}
+	}
+	return fallback
+}
+
+func (c *OneBotChannel) populateReplyReferenceFromMessage(
+	ref *bus.ReplyReference,
+	rawMsg json.RawMessage,
+	rawText string,
+	scope string,
+) {
+	var segments []map[string]any
+	if len(rawMsg) > 0 && json.Unmarshal(rawMsg, &segments) == nil {
+		var textParts []string
+		for _, seg := range segments {
+			segType, _ := seg["type"].(string)
+			data, _ := seg["data"].(map[string]any)
+			switch segType {
+			case "text":
+				if data != nil {
+					if t, ok := data["text"].(string); ok {
+						textParts = append(textParts, t)
+					}
+				}
+			case "image":
+				if data != nil {
+					imgURL, _ := data["url"].(string)
+					if mediaRef := c.storeReplyImage(
+						imgURL,
+						replySegmentName(data, "image.jpg"),
+						scope,
+					); mediaRef != "" {
+						ref.Images = append(ref.Images, mediaRef)
+					}
+				}
+			case "record":
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+					Kind: "audio",
+					Name: replySegmentName(data, "voice.amr"),
+				})
+			case "video":
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+					Kind: "video",
+					Name: replySegmentName(data, "video.mp4"),
+				})
+			case "file":
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+					Kind: "file",
+					Name: replySegmentName(data, "file"),
+				})
+			case "face":
+				if data != nil {
+					faceID, _ := data["id"]
+					textParts = append(textParts, fmt.Sprintf("[face:%v]", faceID))
+				}
+			case "forward":
+				textParts = append(textParts, "[forward message]")
+			default:
+			}
+		}
+		ref.Content = strings.TrimSpace(strings.Join(textParts, ""))
+		return
+	}
+
+	var textMsg string
+	if len(rawMsg) > 0 && json.Unmarshal(rawMsg, &textMsg) == nil {
+		c.parseCQStringForReply(ref, textMsg, scope)
+		return
+	}
+	if rawText != "" {
+		c.parseCQStringForReply(ref, rawText, scope)
+	}
+}
+
+func (c *OneBotChannel) parseCQStringForReply(ref *bus.ReplyReference, s, scope string) {
+	var textParts []string
+	rest := s
+	for {
+		start := strings.Index(rest, "[CQ:")
+		if start < 0 {
+			if rest != "" {
+				textParts = append(textParts, rest)
+			}
+			break
+		}
+		if start > 0 {
+			textParts = append(textParts, rest[:start])
+		}
+		end := strings.IndexByte(rest[start:], ']')
+		if end < 0 {
+			textParts = append(textParts, rest[start:])
+			break
+		}
+		token := rest[start : start+end+1]
+		cqType, params, ok := extractCQParams(token)
+		if !ok {
+			textParts = append(textParts, token)
+		} else {
+			switch cqType {
+			case "reply":
+				// Skip nested reply marker.
+			case "image":
+				name := params["name"]
+				if name == "" {
+					name = params["file"]
+				}
+				if name == "" {
+					name = "image.jpg"
+				}
+				if mediaRef := c.storeReplyImage(params["url"], name, scope); mediaRef != "" {
+					ref.Images = append(ref.Images, mediaRef)
+				}
+			case "record":
+				name := params["name"]
+				if name == "" {
+					name = params["file"]
+				}
+				if name == "" {
+					name = "voice.amr"
+				}
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: name})
+			case "video":
+				name := params["name"]
+				if name == "" {
+					name = params["file"]
+				}
+				if name == "" {
+					name = "video.mp4"
+				}
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: name})
+			case "file":
+				name := params["name"]
+				if name == "" {
+					name = params["file"]
+				}
+				if name == "" {
+					name = "file"
+				}
+				ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
+			case "face":
+				textParts = append(textParts, fmt.Sprintf("[face:%s]", params["id"]))
+			case "forward":
+				textParts = append(textParts, "[forward message]")
+			default:
+			}
+		}
+		rest = rest[start+end+1:]
+	}
+	ref.Content = strings.TrimSpace(strings.Join(textParts, ""))
+}
+
+func (c *OneBotChannel) handleRawEvent(ctx context.Context, raw *oneBotRawEvent) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch raw.PostType {
 	case "message":
 		if userID, err := parseJSONInt64(raw.UserID); err == nil && userID > 0 {
@@ -873,7 +1419,7 @@ func (c *OneBotChannel) handleRawEvent(raw *oneBotRawEvent) {
 				CanonicalID: identity.BuildCanonicalID("onebot", strconv.FormatInt(userID, 10)),
 			}
 			if raw.MessageType == "private" {
-				if !c.AuthorizeDM(c.ctx, sender, func(_ context.Context, text string) error {
+				if !c.AuthorizeDM(ctx, sender, func(_ context.Context, text string) error {
 					_, sendErr := c.sendAPIRequest("send_private_msg", map[string]any{
 						"user_id": userID,
 						"message": []map[string]any{
@@ -894,7 +1440,7 @@ func (c *OneBotChannel) handleRawEvent(raw *oneBotRawEvent) {
 				return
 			}
 		}
-		c.handleMessage(raw)
+		c.handleMessage(ctx, raw)
 
 	case "message_sent":
 		logger.DebugCF("onebot", "Bot sent message event", map[string]any{
@@ -951,7 +1497,10 @@ func (c *OneBotChannel) handleNoticeEvent(raw *oneBotRawEvent) {
 	}
 }
 
-func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
+func (c *OneBotChannel) handleMessage(ctx context.Context, raw *oneBotRawEvent) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	// Parse fields from raw event
 	userID, err := parseJSONInt64(raw.UserID)
 	if err != nil {
@@ -993,12 +1542,20 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 	content := raw.RawMessage
 	if content == "" {
 		content = parsed.Text
-	} else if selfID > 0 {
-		cqAt := fmt.Sprintf("[CQ:at,qq=%d]", selfID)
-		if strings.Contains(content, cqAt) {
-			isBotMentioned = true
-			content = strings.ReplaceAll(content, cqAt, "")
-			content = strings.TrimSpace(content)
+	} else {
+		if cqReplyID, cleaned := extractCQReplyID(content); cqReplyID != "" {
+			if parsed.ReplyTo == "" {
+				parsed.ReplyTo = cqReplyID
+			}
+			content = cleaned
+		}
+		if selfID > 0 {
+			cqAt := fmt.Sprintf("[CQ:at,qq=%d]", selfID)
+			if strings.Contains(content, cqAt) {
+				isBotMentioned = true
+				content = strings.ReplaceAll(content, cqAt, "")
+				content = strings.TrimSpace(content)
+			}
 		}
 	}
 
@@ -1023,7 +1580,7 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 		return
 	}
 
-	if content == "" {
+	if content == "" && parsed.ReplyTo == "" {
 		logger.DebugCF("onebot", "Received empty message, ignoring", map[string]any{
 			"message_id": messageID,
 		})
@@ -1087,7 +1644,7 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 				Raw:       metadata,
 			}
 			c.CaptureGroupHistory(chatID, content, nil, inboundCtx, senderInfo)
-			c.PublishGroupAutoReplyCandidate(c.ctx, chatID, content, inboundCtx, senderInfo)
+			c.PublishGroupAutoReplyCandidate(ctx, chatID, content, inboundCtx, senderInfo)
 			return
 		}
 		content = strippedContent
@@ -1122,6 +1679,11 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 		return
 	}
 
+	var replyReference *bus.ReplyReference
+	if parsed.ReplyTo != "" {
+		replyReference = c.buildReplyReference(parsed.ReplyTo, raw.MessageType, groupID, userID, selfID, scope)
+	}
+
 	inboundCtx := bus.InboundContext{
 		Channel:          c.Name(),
 		ChatID:           chatID,
@@ -1130,10 +1692,11 @@ func (c *OneBotChannel) handleMessage(raw *oneBotRawEvent) {
 		MessageID:        messageID,
 		Mentioned:        isBotMentioned,
 		ReplyToMessageID: parsed.ReplyTo,
+		ReplyReference:   replyReference,
 		Raw:              metadata,
 	}
 
-	c.HandleInboundContext(c.ctx, chatID, content, parsed.Media, inboundCtx, senderInfo)
+	c.HandleInboundContext(ctx, chatID, content, parsed.Media, inboundCtx, senderInfo)
 }
 
 func (c *OneBotChannel) isDuplicate(messageID string) bool {

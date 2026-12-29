@@ -1,13 +1,17 @@
 package matrix
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"maunium.net/go/mautrix/event"
 
@@ -43,11 +47,17 @@ type syncInvitedRoom struct {
 }
 
 type matrixEvent struct {
-	Type     string          `json:"type"`
-	EventID  string          `json:"event_id"`
-	Sender   string          `json:"sender"`
-	StateKey *string         `json:"state_key,omitempty"`
-	Content  json.RawMessage `json:"content"`
+	Type     string               `json:"type"`
+	RoomID   string               `json:"room_id,omitempty"`
+	EventID  string               `json:"event_id"`
+	Sender   string               `json:"sender"`
+	StateKey *string              `json:"state_key,omitempty"`
+	Content  json.RawMessage      `json:"content"`
+	Unsigned *matrixEventUnsigned `json:"unsigned,omitempty"`
+}
+
+type matrixEventUnsigned struct {
+	RedactedBecause json.RawMessage `json:"redacted_because,omitempty"`
 }
 
 type messageContent struct {
@@ -272,7 +282,16 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 		}
 	}
 
-	if strings.TrimSpace(body) == "" && len(mediaPaths) == 0 {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	var replyReference *bus.ReplyReference
+	if replyTo != "" {
+		replyReference = c.buildReplyReference(ctx, roomID, chatID, replyTo)
+	}
+
+	if strings.TrimSpace(body) == "" && len(mediaPaths) == 0 && replyReference == nil {
 		return
 	}
 
@@ -299,12 +318,10 @@ func (c *MatrixChannel) handleRoomEvent(ctx context.Context, roomID string, even
 		MessageID:        event.EventID,
 		Mentioned:        mentionsBot,
 		ReplyToMessageID: replyTo,
+		ReplyReference:   replyReference,
 		Raw:              raw,
 	}
 
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := c.HandleInboundContext(ctx, chatID, body, mediaPaths, inboundCtx, sender); err != nil {
 		logger.ErrorCF(componentName, "Failed to publish inbound message", map[string]any{
 			"room_id":  roomID,
@@ -369,6 +386,182 @@ func (c *MatrixChannel) groupTriggerAllowed(
 	default:
 		return false
 	}
+}
+
+func (c *MatrixChannel) buildReplyReference(
+	ctx context.Context,
+	roomID, chatID, replyTo string,
+) *bus.ReplyReference {
+	replyTo = strings.TrimSpace(replyTo)
+	if replyTo == "" {
+		return nil
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	fetched, err := c.fetchRoomEvent(lookupCtx, roomID, replyTo)
+	if err != nil {
+		logger.DebugCF(componentName, "Failed to fetch replied room event", map[string]any{
+			"room_id":  roomID,
+			"reply_to": replyTo,
+			"error":    err.Error(),
+		})
+		return &bus.ReplyReference{
+			MessageID:         replyTo,
+			UnavailableReason: replyUnavailableReason(err),
+		}
+	}
+
+	if fetched.RoomID != "" && fetched.RoomID != roomID {
+		logger.WarnCF(componentName, "Dropped cross-room reply reference", map[string]any{
+			"room_id":          roomID,
+			"returned_room_id": fetched.RoomID,
+			"reply_to":         replyTo,
+		})
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+	if fetched.EventID != "" && fetched.EventID != replyTo {
+		logger.WarnCF(componentName, "Dropped mismatched reply event reference", map[string]any{
+			"room_id":           roomID,
+			"reply_to":          replyTo,
+			"returned_event_id": fetched.EventID,
+		})
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+	}
+
+	if isMatrixEventRedacted(fetched) {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "deleted"}
+	}
+
+	if fetched.Type == "m.room.encrypted" {
+		if c.e2ee == nil {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "unsupported"}
+		}
+		outerSender := fetched.Sender
+		decrypted, ok := c.e2ee.Decrypt(lookupCtx, roomID, fetched)
+		if !ok {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-delivered"}
+		}
+		if decrypted.RoomID != "" && decrypted.RoomID != roomID {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+		}
+		if decrypted.EventID != "" && decrypted.EventID != replyTo {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-found"}
+		}
+		if isMatrixEventRedacted(decrypted) {
+			return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "deleted"}
+		}
+		if decrypted.Sender == "" {
+			decrypted.Sender = outerSender
+		}
+		fetched = decrypted
+	}
+
+	if fetched.Type != "m.room.message" {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "unsupported"}
+	}
+
+	var rc messageContent
+	if err := json.Unmarshal(fetched.Content, &rc); err != nil {
+		return &bus.ReplyReference{MessageID: replyTo, UnavailableReason: "not-delivered"}
+	}
+
+	ref := &bus.ReplyReference{
+		MessageID:  replyTo,
+		AuthorID:   fetched.Sender,
+		AuthorName: localpart(fetched.Sender),
+	}
+
+	switch rc.MsgType {
+	case "m.text", "m.notice":
+		ref.Content = stripMatrixReplyFallback(rc.Body)
+	case "m.image":
+		if (rc.URL != "" || rc.File != nil) && c.GetMediaStore() != nil {
+			mediaRef, err := c.downloadMediaToStore(lookupCtx, rc, chatID, replyTo)
+			if err != nil {
+				logger.WarnCF(componentName, "Failed to download replied image", map[string]any{
+					"room_id":  roomID,
+					"reply_to": replyTo,
+					"error":    err.Error(),
+				})
+			} else if strings.HasPrefix(mediaRef, "media://") {
+				ref.Images = append(ref.Images, mediaRef)
+			}
+		}
+		ref.Content = stripMatrixReplyFallback(rc.Body)
+	case "m.file", "m.audio", "m.video":
+		kind := strings.TrimPrefix(rc.MsgType, "m.")
+		name := strings.TrimSpace(rc.Filename)
+		if name == "" {
+			name = strings.TrimSpace(rc.Body)
+		}
+		if name != "" {
+			sanitized := sanitizeFilename(name)
+			if sanitized != "" && sanitized != "attachment" {
+				name = sanitized
+			}
+		}
+		if name == "" {
+			name = kind
+		}
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
+			Kind: kind,
+			Name: name,
+		})
+	default:
+		ref.UnavailableReason = "unsupported"
+	}
+
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 && ref.UnavailableReason == "" {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func replyUnavailableReason(err error) string {
+	var apiErr *matrixAPIError
+	if errors.As(err, &apiErr) {
+		if apiErr.StatusCode == http.StatusForbidden || apiErr.ErrCode == "M_FORBIDDEN" {
+			return "permission-denied"
+		}
+		if apiErr.StatusCode == http.StatusNotFound || apiErr.ErrCode == "M_NOT_FOUND" {
+			return "not-found"
+		}
+	}
+	return "not-found"
+}
+
+func isMatrixEventRedacted(evt matrixEvent) bool {
+	if evt.Unsigned != nil {
+		trimmed := bytes.TrimSpace(evt.Unsigned.RedactedBecause)
+		if len(trimmed) > 0 && string(trimmed) != "null" {
+			return true
+		}
+	}
+	return isEmptyJSONContent(evt.Content)
+}
+
+func isEmptyJSONContent(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || string(trimmed) == "null" || string(trimmed) == "{}"
+}
+
+func stripMatrixReplyFallback(body string) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "\n")
+	if !strings.HasPrefix(body, "> <") {
+		return strings.TrimSpace(body)
+	}
+	lines := strings.Split(body, "\n")
+	i := 0
+	for i < len(lines) && strings.HasPrefix(lines[i], ">") {
+		i++
+	}
+	if i < len(lines) && strings.TrimSpace(lines[i]) == "" {
+		i++
+	}
+	return strings.TrimSpace(strings.Join(lines[i:], "\n"))
 }
 
 func (c *MatrixChannel) isBotAuthoredEvent(ctx context.Context, roomID, eventID string) bool {

@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +20,7 @@ import (
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/chatbot"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/client"
 	dinglog "github.com/open-dingtalk/dingtalk-stream-sdk-go/logger"
+	"github.com/open-dingtalk/dingtalk-stream-sdk-go/payload"
 
 	"github.com/sipeed/picoclaw/pkg/bottext"
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -25,7 +29,13 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/utils"
+)
+
+const (
+	dingTalkReplyLookupTimeout = 5 * time.Second
+	dingTalkReplyMaxRedirects  = 5
 )
 
 // DingTalkChannel implements the Channel interface for DingTalk (钉钉)
@@ -95,8 +105,9 @@ func (c *DingTalkChannel) Start(ctx context.Context) error {
 		client.WithAutoReconnect(true),
 	)
 
-	// Register chatbot callback handler (IChatBotMessageHandler is a function type)
-	c.streamClient.RegisterChatBotCallbackRouter(c.onChatBotMessageReceived)
+	// Register the raw frame router so quoted-message fields outside the SDK
+	// BotCallbackDataModel struct remain intact for defensive parsing.
+	c.streamClient.RegisterCallbackRouter(payload.BotMessageCallbackTopic, c.onRawChatBotFrame)
 
 	// Start the stream client
 	if err := c.streamClient.Start(c.ctx); err != nil {
@@ -244,13 +255,47 @@ func (c *DingTalkChannel) sendRobotText(ctx context.Context, chatID, chatType, c
 	})
 }
 
+// onRawChatBotFrame decodes the Stream SDK DataFrame while preserving the raw
+// JSON payload so fields omitted by BotCallbackDataModel (such as
+// text.isReplyMsg / text.repliedMsg) can still be parsed defensively.
+func (c *DingTalkChannel) onRawChatBotFrame(
+	ctx context.Context,
+	df *payload.DataFrame,
+) (*payload.DataFrameResponse, error) {
+	if df == nil {
+		return payload.NewSuccessDataFrameResponse(), nil
+	}
+	raw := []byte(df.Data)
+	msgData := &chatbot.BotCallbackDataModel{}
+	if err := json.Unmarshal(raw, msgData); err != nil {
+		return nil, err
+	}
+	respData, err := c.onChatBotMessageReceivedRaw(ctx, msgData, raw)
+	if err != nil {
+		return nil, err
+	}
+	frameResp := payload.NewSuccessDataFrameResponse()
+	frameResp.SetData(string(respData))
+	return frameResp, nil
+}
+
 // onChatBotMessageReceived implements the IChatBotMessageHandler function signature
-// This is called by the Stream SDK when a new message arrives
-// IChatBotMessageHandler is: func(c context.Context, data *chatbot.BotCallbackDataModel) ([]byte, error)
+// and delegates to onChatBotMessageReceivedRaw without raw reply metadata.
 func (c *DingTalkChannel) onChatBotMessageReceived(
 	ctx context.Context,
 	data *chatbot.BotCallbackDataModel,
 ) ([]byte, error) {
+	return c.onChatBotMessageReceivedRaw(ctx, data, nil)
+}
+
+func (c *DingTalkChannel) onChatBotMessageReceivedRaw(
+	ctx context.Context,
+	data *chatbot.BotCallbackDataModel,
+	raw []byte,
+) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if data == nil {
 		return nil, nil
 	}
@@ -387,18 +432,28 @@ func (c *DingTalkChannel) onChatBotMessageReceived(
 		}
 	}
 
+	msgID := strings.TrimSpace(data.MsgId)
 	inboundCtx := bus.InboundContext{
 		Channel:   c.Name(),
 		ChatID:    chatID,
 		ChatType:  chatType,
 		SenderID:  resolvedSenderID,
-		MessageID: strings.TrimSpace(data.MsgId),
+		MessageID: msgID,
 		Mentioned: isMentioned,
 		Raw:       metadata,
 	}
 	if data.SessionWebhook != "" {
 		inboundCtx.ReplyHandles = map[string]string{
 			"session_webhook": data.SessionWebhook,
+		}
+	}
+	if replyRef := c.buildDingTalkReplyReference(ctx, chatID, msgID, raw); replyRef != nil {
+		inboundCtx.ReplyReference = replyRef
+		if replyRef.MessageID != "" {
+			inboundCtx.ReplyToMessageID = replyRef.MessageID
+		}
+		if replyRef.AuthorID != "" {
+			inboundCtx.ReplyToSenderID = replyRef.AuthorID
 		}
 	}
 
@@ -563,4 +618,388 @@ func (c *DingTalkChannel) menuText(chatType string) string {
 		b.WriteString(fmt.Sprintf("/%s - %s\n", def.Name, def.DescriptionFor(language)))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+type dingTalkRawCallback struct {
+	RobotCode string `json:"robotCode"`
+	Text      struct {
+		IsReplyMsg *bool           `json:"isReplyMsg"`
+		RepliedMsg json.RawMessage `json:"repliedMsg"`
+	} `json:"text"`
+}
+
+func (c *DingTalkChannel) buildDingTalkReplyReference(
+	ctx context.Context,
+	chatID, currentMsgID string,
+	raw []byte,
+) *bus.ReplyReference {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+
+	var envelope dingTalkRawCallback
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil
+	}
+
+	isReply := envelope.Text.IsReplyMsg != nil && *envelope.Text.IsReplyMsg
+	repliedRaw := bytes.TrimSpace(envelope.Text.RepliedMsg)
+	hasRepliedPayload := len(repliedRaw) > 0 && !bytes.Equal(repliedRaw, []byte("null"))
+	if !isReply && !hasRepliedPayload {
+		return nil
+	}
+	if !hasRepliedPayload {
+		return &bus.ReplyReference{UnavailableReason: "not-delivered"}
+	}
+
+	var replied map[string]any
+	if err := json.Unmarshal(repliedRaw, &replied); err != nil || replied == nil {
+		return &bus.ReplyReference{UnavailableReason: "unsupported"}
+	}
+
+	msgID := dingTalkReplyMapString(replied, "msgId", "messageId", "id")
+	authorID := dingTalkReplyMapString(replied, "senderId", "senderStaffId")
+	authorName := dingTalkReplyMapString(replied, "senderNick", "senderName")
+	msgType := strings.ToLower(dingTalkReplyMapString(replied, "msgType", "msgtype", "type"))
+
+	ref := &bus.ReplyReference{
+		MessageID:  msgID,
+		AuthorID:   authorID,
+		AuthorName: authorName,
+	}
+
+	// Never guess or decrypt interactive/card payloads or encrypted content.
+	if strings.Contains(msgType, "card") || msgType == "interactive" || msgType == "encrypt" || msgType == "encrypted" {
+		ref.UnavailableReason = "unsupported"
+		return ref
+	}
+
+	robotCode := strings.TrimSpace(envelope.RobotCode)
+	if robotCode == "" && c.config != nil {
+		robotCode = strings.TrimSpace(c.config.RobotCode)
+	}
+
+	contentVal := replied["content"]
+	var contentParts []string
+
+	switch msgType {
+	case "text", "":
+		if text := extractDingTalkReplyText(contentVal); text != "" {
+			contentParts = append(contentParts, text)
+		} else if text := extractDingTalkReplyText(replied["text"]); text != "" {
+			contentParts = append(contentParts, text)
+		}
+		if msgType == "" && len(contentParts) == 0 {
+			if code := dingTalkReplyDownloadCode(replied, contentVal); code != "" {
+				if imgRef := c.downloadDingTalkQuotedImage(ctx, chatID, currentMsgID, code, robotCode); imgRef != "" {
+					ref.Images = append(ref.Images, imgRef)
+				}
+			}
+		}
+
+	case "richtext", "rich_text":
+		textParts, downloadCodes := extractDingTalkRichTextReply(contentVal)
+		contentParts = append(contentParts, textParts...)
+		for _, code := range downloadCodes {
+			if imgRef := c.downloadDingTalkQuotedImage(ctx, chatID, currentMsgID, code, robotCode); imgRef != "" {
+				ref.Images = append(ref.Images, imgRef)
+			}
+		}
+
+	case "picture", "image":
+		if code := dingTalkReplyDownloadCode(replied, contentVal); code != "" {
+			if imgRef := c.downloadDingTalkQuotedImage(ctx, chatID, currentMsgID, code, robotCode); imgRef != "" {
+				ref.Images = append(ref.Images, imgRef)
+			}
+		}
+
+	case "file":
+		name := dingTalkReplyAttachmentName(contentVal, replied, "file")
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "file", Name: name})
+
+	case "audio", "voice":
+		if m, ok := contentVal.(map[string]any); ok {
+			if recognition := dingTalkReplyMapString(m, "recognition", "content", "text"); recognition != "" {
+				contentParts = append(contentParts, recognition)
+			}
+		}
+		name := dingTalkReplyAttachmentName(contentVal, replied, "audio")
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: name})
+
+	case "video":
+		name := dingTalkReplyAttachmentName(contentVal, replied, "video")
+		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: name})
+
+	default:
+		ref.UnavailableReason = "unsupported"
+		return ref
+	}
+
+	ref.Content = strings.TrimSpace(strings.Join(contentParts, "\n"))
+	if ref.Content == "" && len(ref.Images) == 0 && len(ref.Attachments) == 0 && ref.UnavailableReason == "" {
+		ref.UnavailableReason = "not-delivered"
+	}
+	return ref
+}
+
+func dingTalkReplyMapString(m map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if raw, ok := m[key]; ok {
+			if s, ok := raw.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func extractDingTalkReplyText(value any) string {
+	switch v := value.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case map[string]any:
+		return dingTalkReplyMapString(v, "content", "text")
+	default:
+		return ""
+	}
+}
+
+func extractDingTalkRichTextReply(value any) (texts []string, downloadCodes []string) {
+	m, ok := value.(map[string]any)
+	if !ok {
+		if s, ok := value.(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				return []string{trimmed}, nil
+			}
+		}
+		return nil, nil
+	}
+	if direct := dingTalkReplyMapString(m, "text", "content"); direct != "" {
+		texts = append(texts, direct)
+	}
+	items, ok := m["richText"].([]any)
+	if !ok {
+		return texts, nil
+	}
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if t := dingTalkReplyMapString(entry, "text"); t != "" {
+			texts = append(texts, t)
+		}
+		if code := dingTalkReplyMapString(entry, "downloadCode"); code != "" {
+			downloadCodes = append(downloadCodes, code)
+		}
+	}
+	return texts, downloadCodes
+}
+
+func dingTalkReplyDownloadCode(replied map[string]any, contentVal any) string {
+	if m, ok := contentVal.(map[string]any); ok {
+		if code := dingTalkReplyMapString(m, "downloadCode"); code != "" {
+			return code
+		}
+	}
+	return dingTalkReplyMapString(replied, "downloadCode")
+}
+
+func dingTalkReplyAttachmentName(contentVal any, replied map[string]any, fallback string) string {
+	if m, ok := contentVal.(map[string]any); ok {
+		if name := dingTalkReplyMapString(m, "fileName", "filename", "name"); name != "" {
+			return name
+		}
+	}
+	if name := dingTalkReplyMapString(replied, "fileName", "filename", "name"); name != "" {
+		return name
+	}
+	return fallback
+}
+
+func (c *DingTalkChannel) downloadDingTalkQuotedImage(
+	ctx context.Context,
+	chatID, currentMsgID, downloadCode, robotCode string,
+) string {
+	store := c.GetMediaStore()
+	if store == nil || c.api == nil {
+		return ""
+	}
+	downloadCode = strings.TrimSpace(downloadCode)
+	robotCode = strings.TrimSpace(robotCode)
+	if downloadCode == "" || robotCode == "" {
+		return ""
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, dingTalkReplyLookupTimeout)
+	defer cancel()
+
+	downloadURL, err := c.api.downloadRobotMessageFile(lookupCtx, downloadCode, robotCode)
+	if err != nil {
+		logger.WarnCF("dingtalk", "Failed to resolve quoted image download URL", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if !isHTTPURL(downloadURL) {
+		return ""
+	}
+
+	httpClient := c.remoteMediaClient
+	if httpClient == nil {
+		if err := utils.ValidateSafeHTTPURL(downloadURL, nil, nil); err != nil {
+			logger.WarnCF("dingtalk", "Blocked unsafe quoted image URL", map[string]any{
+				"chat_id": chatID,
+				"error":   err.Error(),
+			})
+			return ""
+		}
+		var err error
+		httpClient, err = utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+			Timeout:      dingTalkReplyLookupTimeout,
+			MaxRedirects: dingTalkReplyMaxRedirects,
+		})
+		if err != nil {
+			logger.WarnCF("dingtalk", "Failed to create safe quoted image client", map[string]any{
+				"chat_id": chatID,
+				"error":   err.Error(),
+			})
+			return ""
+		}
+	} else {
+		timeout := dingTalkReplyLookupTimeout
+		if httpClient.Timeout > 0 && httpClient.Timeout < timeout {
+			timeout = httpClient.Timeout
+		}
+		cloned := *httpClient
+		cloned.Timeout = timeout
+		httpClient = &cloned
+	}
+
+	req, err := http.NewRequestWithContext(lookupCtx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		logger.WarnCF("dingtalk", "Failed to create quoted image request", map[string]any{
+			"chat_id": chatID,
+			"error":   utils.SanitizeErrorForLog(err),
+		})
+		return ""
+	}
+	if c.remoteMediaClient == nil {
+		utils.AllowConfiguredProxyFirstHop(req, httpClient.Transport)
+	}
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		logger.WarnCF("dingtalk", "Failed to download quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   utils.SanitizeErrorForLog(err),
+		})
+		return ""
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		logger.WarnCF("dingtalk", "Quoted image download returned non-200 status", map[string]any{
+			"chat_id": chatID,
+			"status":  resp.StatusCode,
+		})
+		return ""
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, dingTalkMediaMaxBytes+1))
+	if err != nil {
+		logger.WarnCF("dingtalk", "Failed to read quoted image body", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if len(data) == 0 || len(data) > dingTalkMediaMaxBytes {
+		logger.WarnCF("dingtalk", "Quoted image size out of bounds", map[string]any{
+			"chat_id": chatID,
+			"size":    len(data),
+		})
+		return ""
+	}
+
+	contentType := normalizeDingTalkContentType(resp.Header.Get("Content-Type"))
+	if contentType == "" {
+		contentType = detectDingTalkContentType("", data)
+	}
+	ext := dingTalkReplyImageExt(contentType)
+	filename := "quoted-image" + ext
+
+	mediaDir := media.TempDir()
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		logger.WarnCF("dingtalk", "Failed to create media directory for quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	tmpFile, err := os.CreateTemp(mediaDir, "dingtalk_reply_*"+ext)
+	if err != nil {
+		logger.WarnCF("dingtalk", "Failed to create temp file for quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	localPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(localPath)
+		logger.WarnCF("dingtalk", "Failed to write quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(localPath)
+		logger.WarnCF("dingtalk", "Failed to close quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+
+	scope := channels.BuildMediaScope("dingtalk", chatID, currentMsgID)
+	ref, err := store.Store(localPath, media.MediaMeta{
+		Filename:      filename,
+		ContentType:   contentType,
+		Source:        "dingtalk",
+		CleanupPolicy: media.CleanupPolicyDeleteOnCleanup,
+	}, scope)
+	if err != nil {
+		_ = os.Remove(localPath)
+		logger.WarnCF("dingtalk", "Failed to store quoted image", map[string]any{
+			"chat_id": chatID,
+			"error":   err.Error(),
+		})
+		return ""
+	}
+	return ref
+}
+
+func dingTalkReplyImageExt(contentType string) string {
+	switch contentType {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	case "image/bmp":
+		return ".bmp"
+	}
+	if exts, err := mime.ExtensionsByType(contentType); err == nil && len(exts) > 0 && filepath.Ext(exts[0]) != "" {
+		return exts[0]
+	}
+	return ".jpg"
 }

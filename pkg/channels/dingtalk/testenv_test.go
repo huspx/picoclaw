@@ -36,22 +36,32 @@ type fakeRobotCall struct {
 	MsgParam  string
 }
 
+type fakeDownloadCall struct {
+	DownloadCode string
+	RobotCode    string
+	Token        string
+}
+
 // fakeDingTalkServer emulates the DingTalk oapi/api endpoints used by the
 // channel. No test ever talks to the real platform.
 type fakeDingTalkServer struct {
 	mu sync.Mutex
 
-	tokenCalls   int
-	uploads      []fakeUpload
-	cardCreates  []map[string]any
-	cardUpdates  []fakeCardUpdate
-	robotCalls   []fakeRobotCall
-	webhookCalls []map[string]any
+	tokenCalls    int
+	uploads       []fakeUpload
+	cardCreates   []map[string]any
+	cardUpdates   []fakeCardUpdate
+	robotCalls    []fakeRobotCall
+	downloadCalls []fakeDownloadCall
+	webhookCalls  []map[string]any
 
-	cardID    string
-	mediaID   string
-	token     string
-	tokenFail bool
+	cardID       string
+	mediaID      string
+	token        string
+	tokenFail    bool
+	downloadURL  string
+	downloadFail bool
+	msgBus       *bus.MessageBus
 
 	createFail bool
 	updateFail bool
@@ -91,10 +101,12 @@ func (f *fakeDingTalkServer) newChannel(
 		cfg.ClientSecret.Set("test-client-secret")
 	}
 
+	msgBus := bus.NewMessageBus()
+	f.msgBus = msgBus
 	ch, err := NewDingTalkChannel(
 		&config.Channel{Type: config.ChannelDingTalk, Enabled: true},
 		&cfg,
-		bus.NewMessageBus(),
+		msgBus,
 	)
 	if err != nil {
 		t.Fatalf("new channel: %v", err)
@@ -201,9 +213,34 @@ func (f *fakeDingTalkServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]any{"processQueryKey": "ok"})
 
+	case r.URL.Path == "/v1.0/robot/messageFiles/download" && r.Method == http.MethodPost:
+		var body struct {
+			DownloadCode string `json:"downloadCode"`
+			RobotCode    string `json:"robotCode"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.downloadCalls = append(f.downloadCalls, fakeDownloadCall{
+			DownloadCode: body.DownloadCode,
+			RobotCode:    body.RobotCode,
+			Token:        r.Header.Get("x-acs-dingtalk-access-token"),
+		})
+		fail := f.downloadFail
+		dlURL := f.downloadURL
+		f.mu.Unlock()
+		if fail {
+			http.Error(w, "download url failure", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"downloadUrl": dlURL})
+
 	case r.URL.Path == "/assets/pic.png":
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write([]byte("fake-png-bytes"))
+
+	case r.URL.Path == "/assets/quoted.png":
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("fake-quoted-png-bytes"))
 
 	case r.URL.Path == "/webhook":
 		var body map[string]any
