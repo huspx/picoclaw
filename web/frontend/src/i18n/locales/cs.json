@@ -17,7 +17,8 @@
     "voice": "Hlas",
     "cron": "Naplánované úlohy",
     "instructions": "Systémový prompt",
-    "agents": "Agenti"
+    "agents": "Agenti",
+    "knowledge": "Znalostní báze"
   },
   "launcherLogin": {
     "title": "Přihlášení",
@@ -1011,6 +1012,12 @@
           "edit_path_hint": "Multipart endpoint pro úpravu s jedním referenčním obrázkem, např. /images/edits.",
           "openai_size": "Výchozí velikost obrázku",
           "openai_size_hint": "Ponechte prázdné pro odvození z aspect_ratio, nebo zadejte auto / WIDTHxHEIGHT."
+        },
+        "descriptions": {
+          "knowledge_search": "Vyhledávejte a čtěte dokumenty z lokální RAG znalostní báze. Soukromé kolekce jsou omezeny na soukromé chaty; skupinové chaty mohou přistupovat pouze ke sdíleným kolekcím."
+        },
+        "knowledge": {
+          "open_page": "Otevřít znalostní bázi"
         }
       }
     },
@@ -2174,5 +2181,130 @@
     "title": "Postranní panel",
     "description": "Zobrazuje mobilní postranní panel.",
     "toggle": "Přepnout postranní panel"
+  },
+  "knowledge": {
+    "title": "Znalostní báze",
+    "description": "Spravujte lokální RAG kolekce, nahrávejte dokumenty, doplňujte vektorové embeddingy a laděte hybridní vyhledávání.",
+    "refresh": "Obnovit",
+    "visibility": {
+      "shared": "Sdílená",
+      "private": "Soukromá",
+      "shared_detail": "Sdílená (skupinové i soukromé chaty)",
+      "private_detail": "Soukromá (pouze soukromé chaty)"
+    },
+    "disabled": {
+      "title": "Nástroj knowledge_search je zakázán",
+      "description": "Dokumenty zde můžete stále spravovat, ale agenti je nebudou moci vyhledávat, dokud nepovolíte knowledge_search na stránce Nástroje.",
+      "action": "Otevřít Nástroje"
+    },
+    "rebuild": {
+      "title": "Vyžadováno přegenerování indexu",
+      "description": "{{count}} dokument(ů) v manifestu potřebuje znovu sestavit index SQLite (například po obnovení úplné zálohy).",
+      "action": "Přegenerovat index",
+      "running": "Přegenerovávám...",
+      "success": "Index přegenerován: obnoveno {{restored}}, selhalo {{failed}}.",
+      "error": "Nepodařilo se přegenerovat index znalostní báze.",
+      "report_title": "Zpráva o přegenerování",
+      "report_summary": "Celkem: {{total}} · Obnoveno: {{restored}} · Přeskočeno: {{skipped}} · Selhalo: {{failed}}"
+    },
+    "stats": {
+      "collections": "Kolekce",
+      "documents": "Dokumenty",
+      "chunks": "Bloky",
+      "embeddings": "Embeddingy",
+      "embedding_unset": "Není nastaven model pro embeddingy",
+      "total_bytes": "Spravovaná velikost",
+      "quota_limit": "Limit: {{maxMB}} MB",
+      "fts_mode": "FTS tokenizer",
+      "fts_none": "Nedostupné",
+      "status_enabled": "Nástroj aktivní",
+      "status_disabled": "Nástroj zakázán"
+    },
+    "errors": {
+      "load_all": "Nepodařilo se načíst data znalostní báze.",
+      "load_documents": "Nepodařilo se načíst dokumenty."
+    },
+    "collections": {
+      "title": "Kolekce",
+      "description": "Filtrujte dokumenty a nastavte viditelnost v chatech.",
+      "create": "Nová",
+      "all": "Všechny dokumenty",
+      "empty": "Zatím žádné kolekce. Vytvořte novou nebo nahrajte dokument.",
+      "doc_count": "{{count}} dok.",
+      "delete_aria": "Smazat kolekci {{name}}",
+      "create_title": "Vytvořit kolekci",
+      "create_description": "Zvolte název a rozsah viditelnosti pro tuto kolekci.",
+      "name_label": "Název kolekce",
+      "name_placeholder": "např. Produktový manuál",
+      "visibility_label": "Viditelnost",
+      "visibility_hint": "Sdílené kolekce lze vyhledávat ve skupinových chatech; soukromé jen v soukromých.",
+      "error_name_required": "Název kolekce je povinný.",
+      "error_name_too_long": "Název kolekce je příliš dlouhý (max. 120 znaků).",
+      "creating": "Vytvářím...",
+      "create_confirm": "Vytvořit",
+      "create_success": "Kolekce \"{{name}}\" vytvořena.",
+      "create_error": "Nepodařilo se vytvořit kolekci.",
+      "delete_title": "Smazat kolekci?",
+      "delete_description": "Smazat \"{{name}}\" a jejích {{count}} dokument(ů)? Tuto akci nelze vrátit.",
+      "delete_success": "Kolekce smazána.",
+      "delete_error": "Nepodařilo se smazat kolekci."
+    },
+    "documents": {
+      "title": "Dokumenty",
+      "description": "Nahrávejte text, kód nebo soubory Office (max. {{maxMB}} MB). Podporováno: {{formats}}",
+      "backfill": "Doplnit embeddingy",
+      "backfilling": "Doplňuji...",
+      "backfill_disabled_hint": "Pro doplnění vektorů nastavte model pro embeddingy v nastavení znalostí nebo paměti.",
+      "backfill_success": "Doplnění dokončeno ({{model}}): zpracováno {{processed}}, zbývá {{remaining}}.",
+      "backfill_error": "Nepodařilo se doplnit embeddingy.",
+      "drop_hint": "Přetáhněte soubor sem nebo jej vyberte ze zařízení",
+      "drop_subhint": "Maximální velikost souboru: {{maxMB}} MB",
+      "choose_file": "Vybrat soubor",
+      "title_label": "Název (volitelné)",
+      "title_placeholder": "Výchozí je název souboru",
+      "collection_label": "Cílová kolekce",
+      "default_collection": "Výchozí kolekce",
+      "upload": "Nahrát dokument",
+      "uploading": "Nahrávám...",
+      "upload_success": "Nahráno \"{{title}}\".",
+      "upload_error": "Nepodařilo se nahrát dokument.",
+      "empty": "V tomto zobrazení zatím nejsou žádné dokumenty.",
+      "col_title": "Název / Soubor",
+      "col_type": "Typ",
+      "col_size": "Velikost",
+      "col_chunks": "Bloky",
+      "col_status": "Stav",
+      "col_updated": "Aktualizováno",
+      "col_actions": "Akce",
+      "delete_aria": "Smazat dokument {{title}}",
+      "delete_title": "Smazat dokument?",
+      "delete_description": "Odstranit \"{{title}}\" a jeho indexované bloky? Tuto akci nelze vrátit.",
+      "delete_success": "Dokument smazán.",
+      "delete_error": "Nepodařilo se smazat dokument.",
+      "error_file_required": "Nejprve vyberte soubor.",
+      "error_unsupported_type": "Nepodporovaný typ souboru: {{ext}}",
+      "error_empty_file": "Soubor je prázdný.",
+      "error_file_too_large": "Soubor překračuje limit {{maxMB}} MB."
+    },
+    "search": {
+      "title": "Ladění vyhledávání",
+      "description": "Prohlédněte si lexikální a sémantické výsledky vrácené enginem.",
+      "query_placeholder": "Zadejte dotaz pro otestování vyhledávání...",
+      "submit": "Hledat",
+      "searching": "Hledám...",
+      "collection_label": "Filtr kolekce",
+      "all_collections": "Všechny kolekce",
+      "top_k_label": "Top K",
+      "include_private": "Zahrnout soukromé",
+      "error_query_required": "Zadejte vyhledávací dotaz.",
+      "error_failed": "Vyhledávání selhalo.",
+      "result_count": "{{count}} výsledků",
+      "mode_hybrid": "Hybridní (lexikální + vektorová)",
+      "mode_lexical": "Pouze lexikální (FTS)",
+      "empty": "Nebyly nalezeny žádné odpovídající bloky.",
+      "score_total": "skóre {{score}}",
+      "score_lexical": "lex {{score}}",
+      "score_semantic": "vek {{score}}"
+    }
   }
 }

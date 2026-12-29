@@ -15,6 +15,7 @@ import { Route as ChannelsRouteRouteImport } from './routes/channels/route'
 import { Route as ConfigRouteImport } from './routes/config'
 import { Route as CronRouteImport } from './routes/cron'
 import { Route as InstructionsRouteImport } from './routes/instructions'
+import { Route as KnowledgeRouteImport } from './routes/knowledge'
 import { Route as LauncherLoginRouteImport } from './routes/launcher-login'
 import { Route as LauncherSetupRouteImport } from './routes/launcher-setup'
 import { Route as LogsRouteImport } from './routes/logs'
@@ -56,6 +57,11 @@ const CronRoute = CronRouteImport.update({
 const InstructionsRoute = InstructionsRouteImport.update({
   id: '/instructions',
   path: '/instructions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KnowledgeRoute = KnowledgeRouteImport.update({
+  id: '/knowledge',
+  path: '/knowledge',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LauncherLoginRoute = LauncherLoginRouteImport.update({
@@ -126,6 +132,7 @@ export interface FileRoutesByFullPath {
   '/config': typeof ConfigRouteWithChildren
   '/cron': typeof CronRoute
   '/instructions': typeof InstructionsRoute
+  '/knowledge': typeof KnowledgeRoute
   '/launcher-login': typeof LauncherLoginRoute
   '/launcher-setup': typeof LauncherSetupRoute
   '/logs': typeof LogsRoute
@@ -146,6 +153,7 @@ export interface FileRoutesByTo {
   '/config': typeof ConfigRouteWithChildren
   '/cron': typeof CronRoute
   '/instructions': typeof InstructionsRoute
+  '/knowledge': typeof KnowledgeRoute
   '/launcher-login': typeof LauncherLoginRoute
   '/launcher-setup': typeof LauncherSetupRoute
   '/logs': typeof LogsRoute
@@ -167,6 +175,7 @@ export interface FileRoutesById {
   '/config': typeof ConfigRouteWithChildren
   '/cron': typeof CronRoute
   '/instructions': typeof InstructionsRoute
+  '/knowledge': typeof KnowledgeRoute
   '/launcher-login': typeof LauncherLoginRoute
   '/launcher-setup': typeof LauncherSetupRoute
   '/logs': typeof LogsRoute
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/cron'
     | '/instructions'
+    | '/knowledge'
     | '/launcher-login'
     | '/launcher-setup'
     | '/logs'
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/cron'
     | '/instructions'
+    | '/knowledge'
     | '/launcher-login'
     | '/launcher-setup'
     | '/logs'
@@ -229,6 +240,7 @@ export interface FileRouteTypes {
     | '/config'
     | '/cron'
     | '/instructions'
+    | '/knowledge'
     | '/launcher-login'
     | '/launcher-setup'
     | '/logs'
@@ -250,6 +262,7 @@ export interface RootRouteChildren {
   ConfigRoute: typeof ConfigRouteWithChildren
   CronRoute: typeof CronRoute
   InstructionsRoute: typeof InstructionsRoute
+  KnowledgeRoute: typeof KnowledgeRoute
   LauncherLoginRoute: typeof LauncherLoginRoute
   LauncherSetupRoute: typeof LauncherSetupRoute
   LogsRoute: typeof LogsRoute
@@ -300,6 +313,13 @@ declare module '@tanstack/react-router' {
       path: '/instructions'
       fullPath: '/instructions'
       preLoaderRoute: typeof InstructionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/knowledge': {
+      id: '/knowledge'
+      path: '/knowledge'
+      fullPath: '/knowledge'
+      preLoaderRoute: typeof KnowledgeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/launcher-login': {
@@ -435,6 +455,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfigRoute: ConfigRouteWithChildren,
   CronRoute: CronRoute,
   InstructionsRoute: InstructionsRoute,
+  KnowledgeRoute: KnowledgeRoute,
   LauncherLoginRoute: LauncherLoginRoute,
   LauncherSetupRoute: LauncherSetupRoute,
   LogsRoute: LogsRoute,

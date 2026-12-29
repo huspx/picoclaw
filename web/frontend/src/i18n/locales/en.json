@@ -17,7 +17,8 @@
     "config": "Config",
     "logs": "Logs",
     "cron": "Scheduled tasks",
-    "agents": "Agents"
+    "agents": "Agents",
+    "knowledge": "Knowledge Base"
   },
   "voice": {
     "title": "Voice",
@@ -1109,6 +1110,12 @@
           "edit_path_hint": "Multipart endpoint for single-reference image editing, e.g. /images/edits.",
           "openai_size": "Default image size",
           "openai_size_hint": "Leave empty to derive from aspect_ratio, or set auto / WIDTHxHEIGHT."
+        },
+        "descriptions": {
+          "knowledge_search": "Search and read documents from the local RAG knowledge base. Private collections are restricted to private chats; group chats can only access shared collections."
+        },
+        "knowledge": {
+          "open_page": "Open Knowledge Base"
         }
       }
     },
@@ -2174,5 +2181,130 @@
     "title": "Sidebar",
     "description": "Displays the mobile sidebar.",
     "toggle": "Toggle Sidebar"
+  },
+  "knowledge": {
+    "title": "Knowledge Base",
+    "description": "Manage local RAG collections, upload documents, backfill vector embeddings, and debug hybrid search.",
+    "refresh": "Refresh",
+    "visibility": {
+      "shared": "Shared",
+      "private": "Private",
+      "shared_detail": "Shared (available to group and private chats)",
+      "private_detail": "Private (private chats only)"
+    },
+    "disabled": {
+      "title": "Knowledge search tool is disabled",
+      "description": "Documents can still be managed here, but agents cannot query them until knowledge_search is enabled on the Tools page.",
+      "action": "Open Tools"
+    },
+    "rebuild": {
+      "title": "Index rebuild required",
+      "description": "{{count}} document(s) in the manifest need their SQLite index rebuilt (for example after a full backup restore).",
+      "action": "Rebuild Index",
+      "running": "Rebuilding...",
+      "success": "Index rebuilt: {{restored}} restored, {{failed}} failed.",
+      "error": "Failed to rebuild knowledge index.",
+      "report_title": "Rebuild Report",
+      "report_summary": "Total: {{total}} · Restored: {{restored}} · Skipped: {{skipped}} · Failed: {{failed}}"
+    },
+    "stats": {
+      "collections": "Collections",
+      "documents": "Documents",
+      "chunks": "Chunks",
+      "embeddings": "Embeddings",
+      "embedding_unset": "No embedding model configured",
+      "total_bytes": "Managed Size",
+      "quota_limit": "Limit: {{maxMB}} MB",
+      "fts_mode": "FTS Tokenizer",
+      "fts_none": "Unavailable",
+      "status_enabled": "Tool Enabled",
+      "status_disabled": "Tool Disabled"
+    },
+    "errors": {
+      "load_all": "Failed to load knowledge base data.",
+      "load_documents": "Failed to load documents."
+    },
+    "collections": {
+      "title": "Collections",
+      "description": "Filter documents and control chat visibility.",
+      "create": "New",
+      "all": "All Documents",
+      "empty": "No collections yet. Create one or upload a document to start.",
+      "doc_count": "{{count}} docs",
+      "delete_aria": "Delete collection {{name}}",
+      "create_title": "Create Collection",
+      "create_description": "Choose a name and visibility scope for this collection.",
+      "name_label": "Collection name",
+      "name_placeholder": "e.g. Product Manual",
+      "visibility_label": "Visibility",
+      "visibility_hint": "Shared collections can be searched from group chats. Private collections are restricted to private chats.",
+      "error_name_required": "Collection name is required.",
+      "error_name_too_long": "Collection name is too long (max 120 characters).",
+      "creating": "Creating...",
+      "create_confirm": "Create",
+      "create_success": "Collection \"{{name}}\" created.",
+      "create_error": "Failed to create collection.",
+      "delete_title": "Delete Collection?",
+      "delete_description": "Delete \"{{name}}\" and its {{count}} document(s)? This cannot be undone.",
+      "delete_success": "Collection deleted.",
+      "delete_error": "Failed to delete collection."
+    },
+    "documents": {
+      "title": "Documents",
+      "description": "Upload text, code, or Office files (max {{maxMB}} MB each). Supported: {{formats}}",
+      "backfill": "Backfill Embeddings",
+      "backfilling": "Backfilling...",
+      "backfill_disabled_hint": "Configure an embedding model in knowledge or memory settings to backfill vectors.",
+      "backfill_success": "Backfill complete ({{model}}): {{processed}} processed, {{remaining}} remaining.",
+      "backfill_error": "Failed to backfill embeddings.",
+      "drop_hint": "Drag and drop a file here, or choose one from disk",
+      "drop_subhint": "Maximum file size: {{maxMB}} MB",
+      "choose_file": "Choose File",
+      "title_label": "Title (optional)",
+      "title_placeholder": "Defaults to filename",
+      "collection_label": "Target collection",
+      "default_collection": "Default collection",
+      "upload": "Upload Document",
+      "uploading": "Uploading...",
+      "upload_success": "Uploaded \"{{title}}\".",
+      "upload_error": "Failed to upload document.",
+      "empty": "No documents in this view yet.",
+      "col_title": "Title / File",
+      "col_type": "Type",
+      "col_size": "Size",
+      "col_chunks": "Chunks",
+      "col_status": "Status",
+      "col_updated": "Updated",
+      "col_actions": "Actions",
+      "delete_aria": "Delete document {{title}}",
+      "delete_title": "Delete Document?",
+      "delete_description": "Remove \"{{title}}\" and its indexed chunks? This cannot be undone.",
+      "delete_success": "Document deleted.",
+      "delete_error": "Failed to delete document.",
+      "error_file_required": "Please choose a file first.",
+      "error_unsupported_type": "Unsupported file type: {{ext}}",
+      "error_empty_file": "File is empty.",
+      "error_file_too_large": "File exceeds the {{maxMB}} MB limit."
+    },
+    "search": {
+      "title": "Search Debugger",
+      "description": "Inspect lexical and semantic hits returned by the knowledge engine.",
+      "query_placeholder": "Enter a query to test retrieval...",
+      "submit": "Search",
+      "searching": "Searching...",
+      "collection_label": "Collection filter",
+      "all_collections": "All collections",
+      "top_k_label": "Top K",
+      "include_private": "Include private",
+      "error_query_required": "Enter a search query.",
+      "error_failed": "Search failed.",
+      "result_count": "{{count}} result(s)",
+      "mode_hybrid": "Hybrid (Lexical + Vector)",
+      "mode_lexical": "Lexical Only (FTS)",
+      "empty": "No matching chunks found.",
+      "score_total": "score {{score}}",
+      "score_lexical": "lex {{score}}",
+      "score_semantic": "vec {{score}}"
+    }
   }
 }

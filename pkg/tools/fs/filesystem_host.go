@@ -38,13 +38,20 @@ func isProtectedMemoryDBPath(path string) bool {
 	clean := filepath.ToSlash(filepath.Clean(path))
 	base := filepath.Base(clean)
 	parent := filepath.Base(filepath.Dir(clean))
-	if parent != "memory" {
-		return false
+	if parent == "memory" {
+		return strings.HasPrefix(base, "memory.db") || strings.HasPrefix(base, "forget-ledger.db")
 	}
-	return strings.HasPrefix(base, "memory.db") || strings.HasPrefix(base, "forget-ledger.db")
+	if parent == "knowledge" {
+		return strings.HasPrefix(base, "rag.db")
+	}
+	return false
 }
 
 func protectedMemoryDBError(path string) error {
+	clean := filepath.ToSlash(filepath.Clean(path))
+	if filepath.Base(filepath.Dir(clean)) == "knowledge" {
+		return fmt.Errorf("access denied: refusing to directly modify protected knowledge database file %q", path)
+	}
 	return fmt.Errorf("access denied: refusing to directly modify protected memory database file %q", path)
 }
 

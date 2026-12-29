@@ -197,10 +197,16 @@ func isExcluded(rel string, extra []string) bool {
 		"workspace/memory/backups/", "workspace/media/", "workspace/logs/",
 		"workspace/.cache/", "workspace/.git/", "workspace/node_modules/",
 		"workspace/cron/.locks/",
+		"workspace/knowledge/.locks/",
 	} {
 		if rel == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(rel, prefix) {
 			return true
 		}
+	}
+	if rel == "workspace/knowledge/rag.db" ||
+		rel == "workspace/knowledge/rag.db-wal" ||
+		rel == "workspace/knowledge/rag.db-shm" {
+		return true
 	}
 	base := filepath.Base(rel)
 	if base == "-wal" || base == "-shm" || strings.HasSuffix(base, "-wal") || strings.HasSuffix(base, "-shm") {

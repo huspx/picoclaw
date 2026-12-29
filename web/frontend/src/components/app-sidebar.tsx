@@ -2,6 +2,7 @@ import { IconChevronRight } from "@tabler/icons-react"
 import {
   IconAdjustments,
   IconAtom,
+  IconBook,
   IconBrain,
   IconCalendarEvent,
   IconChevronsDown,
@@ -175,6 +176,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             title: "navigation.memory",
             url: "/memory",
             icon: IconBrain,
+            translateTitle: true,
+          },
+          {
+            title: "navigation.knowledge",
+            url: "/knowledge",
+            icon: IconBook,
             translateTitle: true,
           },
           {

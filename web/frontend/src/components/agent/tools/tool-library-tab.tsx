@@ -1,4 +1,5 @@
 import { IconSearch, IconSettings } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import type { ToolSupportItem } from "@/api/tools"
@@ -179,6 +180,7 @@ function ToolCard({
   const isBlocked = tool.status === "blocked"
   const isWebSearchTool = tool.name === "web_search"
   const isMediaTool = tool.name === "generate_image"
+  const isKnowledgeTool = tool.name === "knowledge_search"
 
   return (
     <Card
@@ -229,6 +231,22 @@ function ToolCard({
                 <IconSettings className="size-4" />
               </Button>
             )}
+            {isKnowledgeTool && (
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-foreground hover:bg-muted/60 size-8 rounded-lg"
+                aria-label={t(
+                  "pages.agent.tools.knowledge.open_page",
+                  "Open Knowledge Base",
+                )}
+              >
+                <Link to="/knowledge">
+                  <IconSettings className="size-4" />
+                </Link>
+              </Button>
+            )}
             <label
               className="text-muted-foreground flex items-center gap-1 text-[11px]"
               title={t("pages.agent.tools.scope.private", "Private")}
@@ -271,7 +289,7 @@ function ToolCard({
         </div>
 
         <p className="text-muted-foreground/80 flex-1 text-[14px] leading-relaxed">
-          {tool.description}
+          {t(`pages.agent.tools.descriptions.${tool.name}`, tool.description)}
         </p>
 
         {reasonText && (

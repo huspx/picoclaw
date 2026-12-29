@@ -217,7 +217,7 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	return ""
 }
 
-const protectedMemoryGuardMessage = "Command blocked by safety guard (workspace/memory is protected: use sqlite3 or scripts to modify data; direct deletion is not allowed)"
+const protectedMemoryGuardMessage = "Command blocked by safety guard (workspace/memory and workspace/knowledge are protected: use sqlite3 or scripts to modify data; direct deletion is not allowed)"
 
 var (
 	homePathVarPattern     = regexp.MustCompile(`(?i)\$\{HOME\}|\$HOME\b`)
@@ -258,13 +258,24 @@ func collectProtectedDirs(workspace string, cfg *config.Config) []string {
 	if err != nil {
 		return nil
 	}
-	candidates := []string{filepath.Join(workspaceAbs, "memory")}
+	candidates := []string{
+		filepath.Join(workspaceAbs, "memory"),
+		filepath.Join(workspaceAbs, "knowledge"),
+	}
 	if cfg != nil {
 		if dbPath := strings.TrimSpace(cfg.Memory.DBPath); dbPath != "" {
 			if !filepath.IsAbs(dbPath) {
 				dbPath = filepath.Join(workspaceAbs, dbPath)
 			}
 			candidates = append(candidates, filepath.Dir(filepath.Clean(dbPath)))
+		}
+		if dbPath := strings.TrimSpace(cfg.Tools.Knowledge.DBPath); dbPath != "" {
+			if !filepath.IsAbs(dbPath) {
+				dbPath = filepath.Join(workspaceAbs, dbPath)
+			}
+			if dir := filepath.Dir(filepath.Clean(dbPath)); dir != workspaceAbs {
+				candidates = append(candidates, dir)
+			}
 		}
 	}
 

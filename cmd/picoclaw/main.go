@@ -25,6 +25,7 @@ import (
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/doctor"
 	evolutioncmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/evolution"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/gateway"
+	knowledgecmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/knowledge"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/mcp"
 	memorycmd "github.com/sipeed/picoclaw/cmd/picoclaw/internal/memory"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/migrate"
@@ -142,6 +143,7 @@ picoclaw --no-color status`,
 		gateway.NewGatewayCommand(),
 		status.NewStatusCommand(),
 		cron.NewCronCommand(),
+		knowledgecmd.NewKnowledgeCommand(),
 		mcp.NewMCPCommand(),
 		memorycmd.NewMemoryCommand(),
 		migrate.NewMigrateCommand(),

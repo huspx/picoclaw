@@ -17,7 +17,8 @@
     "config": "配置",
     "logs": "日志",
     "cron": "定时任务",
-    "agents": "多 Agent"
+    "agents": "多 Agent",
+    "knowledge": "知识库"
   },
   "voice": {
     "title": "语音",
@@ -1109,6 +1110,12 @@
           "edit_path_hint": "单参考图编辑的 multipart 接口路径，例如 /images/edits。",
           "openai_size": "默认图片尺寸",
           "openai_size_hint": "留空时按 aspect_ratio 自动推导，也可填 auto 或 宽x高。"
+        },
+        "descriptions": {
+          "knowledge_search": "检索并读取本地 RAG 知识库文档。私有集合仅限私聊访问，群聊只能访问共享集合。"
+        },
+        "knowledge": {
+          "open_page": "打开知识库"
         }
       }
     },
@@ -2174,5 +2181,130 @@
     "title": "侧边栏",
     "description": "显示移动端侧边栏。",
     "toggle": "切换侧边栏"
+  },
+  "knowledge": {
+    "title": "知识库",
+    "description": "管理本地 RAG 集合、上传文档、回填向量索引并调试混合检索。",
+    "refresh": "刷新",
+    "visibility": {
+      "shared": "共享",
+      "private": "私有",
+      "shared_detail": "共享（群聊与私聊均可访问）",
+      "private_detail": "私有（仅限私聊访问）"
+    },
+    "disabled": {
+      "title": "knowledge_search 工具未启用",
+      "description": "你仍可在此管理文档，但需前往工具页启用 knowledge_search 后智能体才能检索知识库。",
+      "action": "前往工具页"
+    },
+    "rebuild": {
+      "title": "需要重建索引",
+      "description": "清单中有 {{count}} 篇文档待重建 SQLite 索引（例如整机备份还原后）。",
+      "action": "一键重建索引",
+      "running": "正在重建...",
+      "success": "索引重建完成：恢复 {{restored}} 篇，失败 {{failed}} 篇。",
+      "error": "重建知识库索引失败。",
+      "report_title": "重建报告",
+      "report_summary": "总计：{{total}} · 已恢复：{{restored}} · 已跳过：{{skipped}} · 失败：{{failed}}"
+    },
+    "stats": {
+      "collections": "集合数",
+      "documents": "文档数",
+      "chunks": "分块数",
+      "embeddings": "已向量化",
+      "embedding_unset": "未配置向量模型",
+      "total_bytes": "托管大小",
+      "quota_limit": "上限：{{maxMB}} MB",
+      "fts_mode": "FTS 分词模式",
+      "fts_none": "不可用",
+      "status_enabled": "工具已启用",
+      "status_disabled": "工具未启用"
+    },
+    "errors": {
+      "load_all": "加载知识库数据失败。",
+      "load_documents": "加载文档列表失败。"
+    },
+    "collections": {
+      "title": "集合",
+      "description": "筛选文档并控制群聊/私聊可见性。",
+      "create": "新建",
+      "all": "全部文档",
+      "empty": "暂无集合。请先新建集合或直接上传文档。",
+      "doc_count": "{{count}} 篇文档",
+      "delete_aria": "删除集合 {{name}}",
+      "create_title": "新建集合",
+      "create_description": "填写集合名称并选择可见性范围。",
+      "name_label": "集合名称",
+      "name_placeholder": "例如：产品手册",
+      "visibility_label": "可见性",
+      "visibility_hint": "共享集合可供群聊检索；私有集合仅限私聊访问。",
+      "error_name_required": "请输入集合名称。",
+      "error_name_too_long": "集合名称过长（最多 120 个字符）。",
+      "creating": "正在创建...",
+      "create_confirm": "创建",
+      "create_success": "已创建集合「{{name}}」。",
+      "create_error": "创建集合失败。",
+      "delete_title": "删除集合？",
+      "delete_description": "确认删除集合「{{name}}」及其 {{count}} 篇文档吗？此操作不可撤销。",
+      "delete_success": "集合已删除。",
+      "delete_error": "删除集合失败。"
+    },
+    "documents": {
+      "title": "文档",
+      "description": "上传文本、代码或 Office 文档（单文件上限 {{maxMB}} MB）。支持：{{formats}}",
+      "backfill": "回填向量索引",
+      "backfilling": "正在回填...",
+      "backfill_disabled_hint": "请在知识库或记忆配置中设置向量模型后再回填索引。",
+      "backfill_success": "向量回填完成（{{model}}）：已处理 {{processed}}，剩余 {{remaining}}。",
+      "backfill_error": "回填向量索引失败。",
+      "drop_hint": "拖拽文件到此处，或点击按钮选择文件",
+      "drop_subhint": "单文件最大 {{maxMB}} MB",
+      "choose_file": "选择文件",
+      "title_label": "标题（可选）",
+      "title_placeholder": "默认使用文件名",
+      "collection_label": "目标集合",
+      "default_collection": "默认集合",
+      "upload": "上传文档",
+      "uploading": "正在上传...",
+      "upload_success": "已上传「{{title}}」。",
+      "upload_error": "上传文档失败。",
+      "empty": "当前视图下暂无文档。",
+      "col_title": "标题 / 文件名",
+      "col_type": "类型",
+      "col_size": "大小",
+      "col_chunks": "分块数",
+      "col_status": "状态",
+      "col_updated": "更新时间",
+      "col_actions": "操作",
+      "delete_aria": "删除文档 {{title}}",
+      "delete_title": "删除文档？",
+      "delete_description": "确认删除「{{title}}」及其索引分块吗？此操作不可撤销。",
+      "delete_success": "文档已删除。",
+      "delete_error": "删除文档失败。",
+      "error_file_required": "请先选择要上传的文件。",
+      "error_unsupported_type": "不支持的文件类型：{{ext}}",
+      "error_empty_file": "文件内容为空。",
+      "error_file_too_large": "文件超过 {{maxMB}} MB 限制。"
+    },
+    "search": {
+      "title": "检索调试",
+      "description": "查看知识库引擎返回的词法与语义命中结果。",
+      "query_placeholder": "输入查询词以测试检索...",
+      "submit": "检索",
+      "searching": "正在检索...",
+      "collection_label": "集合筛选",
+      "all_collections": "全部集合",
+      "top_k_label": "Top K",
+      "include_private": "包含私有集合",
+      "error_query_required": "请输入查询词。",
+      "error_failed": "检索失败。",
+      "result_count": "共 {{count}} 条命中",
+      "mode_hybrid": "混合检索（词法 + 向量）",
+      "mode_lexical": "仅词法检索（FTS）",
+      "empty": "未找到匹配分块。",
+      "score_total": "综合 {{score}}",
+      "score_lexical": "词法 {{score}}",
+      "score_semantic": "语义 {{score}}"
+    }
   }
 }

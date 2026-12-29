@@ -17,7 +17,8 @@
     "voice": "Voz",
     "cron": "Tarefas agendadas",
     "instructions": "Prompt do sistema",
-    "agents": "Agentes"
+    "agents": "Agentes",
+    "knowledge": "Base de conhecimento"
   },
   "launcherLogin": {
     "title": "Entrar",
@@ -1011,6 +1012,12 @@
           "edit_path_hint": "Endpoint multipart para edição com uma imagem de referência, ex. /images/edits.",
           "openai_size": "Tamanho padrão da imagem",
           "openai_size_hint": "Deixe vazio para derivar de aspect_ratio, ou defina auto / LARGURAxALTURA."
+        },
+        "descriptions": {
+          "knowledge_search": "Pesquise e leia documentos da base de conhecimento RAG local. Coleções privadas são restritas a chats privados; chats em grupo só acessam coleções compartilhadas."
+        },
+        "knowledge": {
+          "open_page": "Abrir base de conhecimento"
         }
       }
     },
@@ -2174,5 +2181,130 @@
     "title": "Barra lateral",
     "description": "Exibe a barra lateral móvel.",
     "toggle": "Alternar barra lateral"
+  },
+  "knowledge": {
+    "title": "Base de conhecimento",
+    "description": "Gerencie coleções RAG locais, envie documentos, preencha embeddings vetoriais e depure a busca híbrida.",
+    "refresh": "Atualizar",
+    "visibility": {
+      "shared": "Compartilhada",
+      "private": "Privada",
+      "shared_detail": "Compartilhada (chats em grupo e privados)",
+      "private_detail": "Privada (somente chats privados)"
+    },
+    "disabled": {
+      "title": "A ferramenta knowledge_search está desativada",
+      "description": "Você ainda pode gerenciar documentos aqui, mas os agentes só poderão consultá-los após ativar knowledge_search na página Ferramentas.",
+      "action": "Abrir Ferramentas"
+    },
+    "rebuild": {
+      "title": "Reconstrução de índice necessária",
+      "description": "{{count}} documento(s) no manifesto precisam reconstruir o índice SQLite (por exemplo, após restaurar um backup completo).",
+      "action": "Reconstruir índice",
+      "running": "Reconstruindo...",
+      "success": "Índice reconstruído: {{restored}} restaurado(s), {{failed}} falha(s).",
+      "error": "Falha ao reconstruir o índice da base de conhecimento.",
+      "report_title": "Relatório de reconstrução",
+      "report_summary": "Total: {{total}} · Restaurados: {{restored}} · Ignorados: {{skipped}} · Falhas: {{failed}}"
+    },
+    "stats": {
+      "collections": "Coleções",
+      "documents": "Documentos",
+      "chunks": "Blocos",
+      "embeddings": "Embeddings",
+      "embedding_unset": "Nenhum modelo de embedding configurado",
+      "total_bytes": "Tamanho gerenciado",
+      "quota_limit": "Limite: {{maxMB}} MB",
+      "fts_mode": "Tokenizador FTS",
+      "fts_none": "Indisponível",
+      "status_enabled": "Ferramenta ativa",
+      "status_disabled": "Ferramenta inativa"
+    },
+    "errors": {
+      "load_all": "Falha ao carregar os dados da base de conhecimento.",
+      "load_documents": "Falha ao carregar documentos."
+    },
+    "collections": {
+      "title": "Coleções",
+      "description": "Filtre documentos e controle a visibilidade nos chats.",
+      "create": "Nova",
+      "all": "Todos os documentos",
+      "empty": "Nenhuma coleção ainda. Crie uma ou envie um documento para começar.",
+      "doc_count": "{{count}} docs",
+      "delete_aria": "Excluir coleção {{name}}",
+      "create_title": "Criar coleção",
+      "create_description": "Escolha um nome e o escopo de visibilidade desta coleção.",
+      "name_label": "Nome da coleção",
+      "name_placeholder": "ex.: Manual do Produto",
+      "visibility_label": "Visibilidade",
+      "visibility_hint": "Coleções compartilhadas ficam disponíveis em grupos; coleções privadas ficam restritas a chats privados.",
+      "error_name_required": "O nome da coleção é obrigatório.",
+      "error_name_too_long": "O nome da coleção é muito longo (máximo de 120 caracteres).",
+      "creating": "Criando...",
+      "create_confirm": "Criar",
+      "create_success": "Coleção \"{{name}}\" criada.",
+      "create_error": "Falha ao criar coleção.",
+      "delete_title": "Excluir coleção?",
+      "delete_description": "Excluir \"{{name}}\" e seus {{count}} documento(s)? Esta ação não pode ser desfeita.",
+      "delete_success": "Coleção excluída.",
+      "delete_error": "Falha ao excluir coleção."
+    },
+    "documents": {
+      "title": "Documentos",
+      "description": "Envie arquivos de texto, código ou Office (máx. {{maxMB}} MB cada). Suportados: {{formats}}",
+      "backfill": "Preencher embeddings",
+      "backfilling": "Preenchendo...",
+      "backfill_disabled_hint": "Configure um modelo de embedding na base de conhecimento ou memória para gerar vetores.",
+      "backfill_success": "Preenchimento concluído ({{model}}): {{processed}} processado(s), {{remaining}} restante(s).",
+      "backfill_error": "Falha ao preencher embeddings.",
+      "drop_hint": "Arraste e solte um arquivo aqui ou escolha no dispositivo",
+      "drop_subhint": "Tamanho máximo do arquivo: {{maxMB}} MB",
+      "choose_file": "Escolher arquivo",
+      "title_label": "Título (opcional)",
+      "title_placeholder": "Usa o nome do arquivo por padrão",
+      "collection_label": "Coleção de destino",
+      "default_collection": "Coleção padrão",
+      "upload": "Enviar documento",
+      "uploading": "Enviando...",
+      "upload_success": "\"{{title}}\" enviado.",
+      "upload_error": "Falha ao enviar documento.",
+      "empty": "Nenhum documento nesta visualização ainda.",
+      "col_title": "Título / Arquivo",
+      "col_type": "Tipo",
+      "col_size": "Tamanho",
+      "col_chunks": "Blocos",
+      "col_status": "Status",
+      "col_updated": "Atualizado",
+      "col_actions": "Ações",
+      "delete_aria": "Excluir documento {{title}}",
+      "delete_title": "Excluir documento?",
+      "delete_description": "Remover \"{{title}}\" e seus blocos indexados? Esta ação não pode ser desfeita.",
+      "delete_success": "Documento excluído.",
+      "delete_error": "Falha ao excluir documento.",
+      "error_file_required": "Escolha um arquivo primeiro.",
+      "error_unsupported_type": "Tipo de arquivo não suportado: {{ext}}",
+      "error_empty_file": "O arquivo está vazio.",
+      "error_file_too_large": "O arquivo excede o limite de {{maxMB}} MB."
+    },
+    "search": {
+      "title": "Depurador de busca",
+      "description": "Inspecione resultados lexicais e semânticos retornados pelo motor.",
+      "query_placeholder": "Digite uma consulta para testar a recuperação...",
+      "submit": "Buscar",
+      "searching": "Buscando...",
+      "collection_label": "Filtro de coleção",
+      "all_collections": "Todas as coleções",
+      "top_k_label": "Top K",
+      "include_private": "Incluir privadas",
+      "error_query_required": "Digite uma consulta de busca.",
+      "error_failed": "Falha na busca.",
+      "result_count": "{{count}} resultado(s)",
+      "mode_hybrid": "Híbrida (Lexical + Vetorial)",
+      "mode_lexical": "Apenas Lexical (FTS)",
+      "empty": "Nenhum bloco correspondente encontrado.",
+      "score_total": "score {{score}}",
+      "score_lexical": "lex {{score}}",
+      "score_semantic": "vec {{score}}"
+    }
   }
 }

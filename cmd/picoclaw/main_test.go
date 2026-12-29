@@ -45,6 +45,7 @@ func TestNewPicoclawCommand(t *testing.T) {
 		"doctor",
 		"evolution",
 		"gateway",
+		"knowledge",
 		"mcp",
 		"memory",
 		"migrate",

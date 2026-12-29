@@ -98,7 +98,9 @@ func canonicalCSRFPath(raw string) string {
 }
 
 func isCSRFExemptPath(p string) bool {
-	return p == "/api/skills/import" || p == "/api/memory/backups/upload"
+	return p == "/api/skills/import" ||
+		p == "/api/memory/backups/upload" ||
+		p == "/api/knowledge/documents/upload"
 }
 
 func hasRequestBody(r *http.Request) bool {

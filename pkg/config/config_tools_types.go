@@ -396,7 +396,69 @@ func (c ReadFileToolConfig) EffectiveChatScope() (private, group bool) {
 const (
 	ReadFileModeBytes = "bytes"
 	ReadFileModeLines = "lines"
+
+	DefaultKnowledgeDBPath         = "knowledge/rag.db"
+	DefaultKnowledgeMaxFileSizeMB  = 20
+	DefaultKnowledgeMaxTotalSizeMB = 512
+	DefaultKnowledgeTopK           = 5
+	DefaultKnowledgeMinScore       = 0.15
 )
+
+// KnowledgeToolConfig configures the standalone local RAG knowledge base and
+// the read-only knowledge_search tool. Disabled by default.
+type KnowledgeToolConfig struct {
+	ToolConfig     `        yaml:"-" envPrefix:"PICOCLAW_TOOLS_KNOWLEDGE_"`
+	DBPath         string  `yaml:"-"                                       json:"db_path,omitempty"`
+	EmbeddingModel string  `yaml:"-"                                       json:"embedding_model,omitempty"`
+	MaxFileSizeMB  int     `yaml:"-"                                       json:"max_file_size_mb,omitempty"`
+	MaxTotalSizeMB int     `yaml:"-"                                       json:"max_total_size_mb,omitempty"`
+	TopK           int     `yaml:"-"                                       json:"top_k,omitempty"`
+	MinScore       float64 `yaml:"-"                                       json:"min_score,omitempty"`
+}
+
+// EffectiveDBPath returns the configured knowledge database path, resolved
+// relative to the workspace by pkg/knowledge.
+func (c KnowledgeToolConfig) EffectiveDBPath() string {
+	if p := strings.TrimSpace(c.DBPath); p != "" {
+		return p
+	}
+	return DefaultKnowledgeDBPath
+}
+
+// EffectiveMaxFileSizeMB returns the single-file ingestion cap in MiB.
+func (c KnowledgeToolConfig) EffectiveMaxFileSizeMB() int {
+	if c.MaxFileSizeMB <= 0 {
+		return DefaultKnowledgeMaxFileSizeMB
+	}
+	return c.MaxFileSizeMB
+}
+
+// EffectiveMaxTotalSizeMB returns the total managed storage cap in MiB.
+func (c KnowledgeToolConfig) EffectiveMaxTotalSizeMB() int {
+	if c.MaxTotalSizeMB <= 0 {
+		return DefaultKnowledgeMaxTotalSizeMB
+	}
+	return c.MaxTotalSizeMB
+}
+
+// EffectiveTopK returns the default number of chunks returned by search.
+func (c KnowledgeToolConfig) EffectiveTopK() int {
+	if c.TopK <= 0 {
+		return DefaultKnowledgeTopK
+	}
+	return c.TopK
+}
+
+// EffectiveMinScore returns the minimum hybrid relevance score in (0, 1].
+func (c KnowledgeToolConfig) EffectiveMinScore() float64 {
+	if c.MinScore <= 0 {
+		return DefaultKnowledgeMinScore
+	}
+	if c.MinScore > 1 {
+		return 1
+	}
+	return c.MinScore
+}
 
 func (c ReadFileToolConfig) EffectiveMode() string {
 	switch strings.ToLower(strings.TrimSpace(c.Mode)) {
@@ -445,6 +507,7 @@ type ToolsConfig struct {
 	Question        ToolConfig            `json:"question"          yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_QUESTION_"`
 	ReadFile        ReadFileToolConfig    `json:"read_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_FILE_"`
 	ReadOffice      ToolConfig            `json:"read_office"       yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_READ_OFFICE_"`
+	Knowledge       KnowledgeToolConfig   `json:"knowledge"         yaml:"knowledge,omitempty"`
 	SearchFiles     ToolConfig            `json:"search_files"      yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEARCH_FILES_"`
 	Serial          ToolConfig            `json:"serial"            yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SERIAL_"`
 	SendFile        ToolConfig            `json:"send_file"         yaml:"-"                                                                 envPrefix:"PICOCLAW_TOOLS_SEND_FILE_"`

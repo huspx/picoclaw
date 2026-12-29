@@ -89,6 +89,12 @@ var toolCatalog = []toolCatalogEntry{
 		ConfigKey:   "read_office",
 	},
 	{
+		Name:        "knowledge_search",
+		Description: "Search and read documents from the local RAG knowledge base. Private collections are restricted to private chats; group chats can only access shared collections.",
+		Category:    "filesystem",
+		ConfigKey:   "knowledge",
+	},
+	{
 		Name:        "write_file",
 		Description: "Create or overwrite files within the writable workspace scope.",
 		Category:    "filesystem",
@@ -566,6 +572,8 @@ func applyToolState(cfg *config.Config, toolName string, enabled bool) error {
 		cfg.Tools.ReadFile.Enabled = enabled
 	case "read_office":
 		cfg.Tools.ReadOffice.Enabled = enabled
+	case "knowledge", "knowledge_search":
+		cfg.Tools.Knowledge.Enabled = enabled
 	case "write_file":
 		cfg.Tools.WriteFile.Enabled = enabled
 	case "list_dir":

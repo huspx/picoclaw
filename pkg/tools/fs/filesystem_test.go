@@ -1311,3 +1311,32 @@ func TestReadFileLinesTool_ExactByteBudgetBoundaryIncludesPrefix(t *testing.T) {
 		t.Fatalf("expected continuation at line 2, got: %s", result.ForLLM)
 	}
 }
+
+func TestProtectedKnowledgeDBPathsBlocked(t *testing.T) {
+	workspace := t.TempDir()
+	host := &hostFs{}
+	sandbox := &sandboxFs{workspace: workspace}
+	for _, rel := range []string{
+		"knowledge/rag.db",
+		"knowledge/rag.db-wal",
+		"knowledge/rag.db-shm",
+	} {
+		abs := filepath.Join(workspace, filepath.FromSlash(rel))
+		if err := host.WriteFile(abs, []byte("x")); err == nil || !strings.Contains(err.Error(), "knowledge database") {
+			t.Fatalf("host.WriteFile(%s) err = %v, want protected knowledge db error", rel, err)
+		}
+		if err := host.WriteFileNoReplace(abs, []byte("x")); err == nil {
+			t.Fatalf("host.WriteFileNoReplace(%s) expected error", rel)
+		}
+		if err := sandbox.WriteFile(
+			rel,
+			[]byte("x"),
+		); err == nil ||
+			!strings.Contains(err.Error(), "knowledge database") {
+			t.Fatalf("sandbox.WriteFile(%s) err = %v, want protected knowledge db error", rel, err)
+		}
+		if err := sandbox.WriteFileNoReplace(rel, []byte("x")); err == nil {
+			t.Fatalf("sandbox.WriteFileNoReplace(%s) expected error", rel)
+		}
+	}
+}

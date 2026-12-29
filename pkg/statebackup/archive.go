@@ -232,6 +232,8 @@ func collectSources(
 		"workspace/memory/backups/", "workspace/media/", "workspace/logs/",
 		"workspace/.cache/", "workspace/.git/", "workspace/node_modules/",
 		"workspace/cron/.locks/",
+		"workspace/knowledge/.locks/",
+		"workspace/knowledge/rag.db", "workspace/knowledge/rag.db-wal", "workspace/knowledge/rag.db-shm",
 		"workspace/memory/restore-pending.json", "workspace/memory/restore-pending.json.tmp-*",
 		"workspace/memory/last-restore.json", "workspace/memory/.backup.lock",
 		"workspace/memory/*.bak-*", "workspace/memory/*.backup-*",
@@ -278,6 +280,15 @@ func collectSources(
 			prefix+"/*.bak-*",
 			prefix+"/*.backup-*",
 		)
+	}
+	// Exclude rebuildable custom knowledge index DB files while preserving
+	// managed source documents and manifest.json under workspace/knowledge/docs/.
+	if kbRel := configuredKnowledgeDBRel(opts.ConfigPath, workspace); kbRel != "" && kbRel != "knowledge/rag.db" {
+		dbEntry := filepath.ToSlash(filepath.Join("workspace", kbRel))
+		for _, item := range []string{dbEntry, dbEntry + "-wal", dbEntry + "-shm"} {
+			extra = append(extra, item)
+			excluded = append(excluded, item)
+		}
 	}
 	// The ledger is snapshotted together with memory.db under one write barrier;
 	// exclude the raw file from the normal walk so it cannot be copied on its own.
@@ -776,6 +787,35 @@ type archiveConfigShape struct {
 	Memory struct {
 		DBPath string `json:"db_path"`
 	} `json:"memory"`
+	Tools struct {
+		Knowledge struct {
+			DBPath string `json:"db_path"`
+		} `json:"knowledge"`
+	} `json:"tools"`
+}
+
+func configuredKnowledgeDBRel(configPath, workspace string) string {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return ""
+	}
+	var cfg archiveConfigShape
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return ""
+	}
+	dbPath := strings.TrimSpace(cfg.Tools.Knowledge.DBPath)
+	if dbPath == "" {
+		return ""
+	}
+	if !filepath.IsAbs(dbPath) {
+		dbPath = filepath.Join(workspace, dbPath)
+	}
+	dbPath = filepath.Clean(dbPath)
+	rel, err := filepath.Rel(workspace, dbPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 func archiveMemoryPaths(extractDir string) (dbPath, ledgerPath string, hasMemory bool, err error) {

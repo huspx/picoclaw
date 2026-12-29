@@ -178,6 +178,9 @@ func TestExecPolicy_WorkspaceDeleteAllowedAndMemoryProtected(t *testing.T) {
 	}{
 		{"rm -rf memory", "protected"},
 		{"rm -rf memory/memory.db", "protected"},
+		{"rm -rf knowledge/rag.db", "protected"},
+		{"rm -rf knowledge/rag.db-wal", "protected"},
+		{"rm -rf knowledge/rag.db-shm", "protected"},
 		{"rm -rf ./memory/*", "protected"},
 		{"rm -rf memory*", "protected"},
 		{"rm -rf build/link/*", "protected"},

@@ -202,6 +202,38 @@ func TestCSRFProtection(t *testing.T) {
 		}
 	})
 
+	t.Run("knowledge_upload_allows_multipart", func(t *testing.T) {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/knowledge/documents/upload",
+			strings.NewReader("--boundary--"),
+		)
+		req.Host = "127.0.0.1:18800"
+		req.Header.Set("Origin", "http://127.0.0.1:18800")
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("knowledge_upload_rejects_cross_origin", func(t *testing.T) {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/knowledge/documents/upload",
+			strings.NewReader("--boundary--"),
+		)
+		req.Host = "127.0.0.1:18800"
+		req.Header.Set("Origin", "https://evil.example")
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
 	t.Run("same_origin_with_port_allowed", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPatch, "/api/config", strings.NewReader(`{}`))
 		req.Host = "[::1]:18800"

@@ -19,6 +19,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/imagegen"
+	"github.com/sipeed/picoclaw/pkg/knowledge"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/skills"
@@ -167,6 +168,40 @@ func registerSharedTools(
 			})
 		} else if ttsProvider == nil {
 			logger.WarnCF("voice-tts", "send_tts enabled but no TTS provider configured", nil)
+		}
+	}
+
+	var kbEmbedder knowledge.Embedder
+	var kbResolvedModel string
+	if cfg.Tools.IsToolEnabled("knowledge_search") {
+		kbModel := strings.TrimSpace(cfg.Tools.Knowledge.EmbeddingModel)
+		if kbModel == "" {
+			kbModel = strings.TrimSpace(cfg.Memory.EmbeddingModel)
+		}
+		if kbModel != "" {
+			if modelCfg, _, resolvedModelID, ok := ResolveEmbeddingTarget(cfg, kbModel); ok {
+				if emb, embErr := CreateEmbeddingProvider(modelCfg, kbModel); embErr != nil {
+					logger.WarnCF(
+						"knowledge",
+						"embedding provider unavailable; falling back to keyword search",
+						map[string]any{
+							"model": kbModel,
+							"error": embErr.Error(),
+						},
+					)
+				} else {
+					kbEmbedder = emb
+					kbResolvedModel = resolvedModelID
+				}
+			} else {
+				logger.DebugCF(
+					"knowledge",
+					"knowledge embedding model not found in model_list; using keyword search",
+					map[string]any{
+						"model": kbModel,
+					},
+				)
+			}
 		}
 	}
 
@@ -574,6 +609,17 @@ func registerSharedTools(
 				allowReadPaths,
 			)
 			agent.Tools.Register(readOfficeTool)
+		}
+
+		if cfg.Tools.IsToolEnabled("knowledge_search") {
+			agent.Tools.Register(tools.NewKnowledgeSearchTool(tools.KnowledgeSearchOptions{
+				Workspace:      agent.Workspace,
+				DBPath:         cfg.Tools.Knowledge.EffectiveDBPath(),
+				DefaultTopK:    cfg.Tools.Knowledge.EffectiveTopK(),
+				MinScore:       cfg.Tools.Knowledge.EffectiveMinScore(),
+				EmbeddingModel: kbResolvedModel,
+				Embedder:       kbEmbedder,
+			}))
 		}
 
 		// Skill discovery and installation tools

@@ -117,6 +117,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// Long-term memory management (dashboard)
 	h.registerMemoryRoutes(mux)
 
+	// Local RAG knowledge base management (dashboard)
+	h.registerKnowledgeRoutes(mux)
+
 	// Backup encryption and remote synchronization
 	h.registerBackupRoutes(mux)
 

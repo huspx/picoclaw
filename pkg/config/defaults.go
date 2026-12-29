@@ -561,6 +561,14 @@ func DefaultConfig() *Config {
 			ReadOffice: ToolConfig{
 				Enabled: true,
 			},
+			Knowledge: KnowledgeToolConfig{
+				ToolConfig:     NewToolConfig(false, false, false),
+				DBPath:         DefaultKnowledgeDBPath,
+				MaxFileSizeMB:  DefaultKnowledgeMaxFileSizeMB,
+				MaxTotalSizeMB: DefaultKnowledgeMaxTotalSizeMB,
+				TopK:           DefaultKnowledgeTopK,
+				MinScore:       DefaultKnowledgeMinScore,
+			},
 			Serial: NewToolConfig(false, false, false), // Hardware tool - requires host serial ports
 			Spawn: ToolConfig{
 				Enabled: true,
