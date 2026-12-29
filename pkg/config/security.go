@@ -64,6 +64,7 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 	}
 	savedGenerateImage := saveGenerateImageSettings(cfg.Tools.GenerateImage)
 	savedTranscribeAudio := saveTranscribeAudioSettings(cfg.Tools.TranscribeAudio)
+	savedBackup := cfg.Backup
 	// savedModelList := cfg.ModelList
 
 	// Parse YAML once into a yaml.Node tree and reuse it for channels,
@@ -158,6 +159,20 @@ func loadSecurityConfig(cfg *Config, securityPath string) error {
 			cfg.Tools.TranscribeAudio.Providers = make(map[string]TranscribeAudioProviderConfig)
 		}
 		cfg.Tools.TranscribeAudio.Providers[providerID] = profile
+	}
+
+	// Restore non-sensitive backup settings and merge only credentials from
+	// the security file, mirroring the VoiceConfig handling above.
+	secureBackup := cfg.Backup
+	cfg.Backup = savedBackup
+	if secureBackup.Encryption.Passphrase.String() != "" {
+		cfg.Backup.Encryption.Passphrase = secureBackup.Encryption.Passphrase
+	}
+	if secureBackup.Remote.WebDAV.Password.String() != "" {
+		cfg.Backup.Remote.WebDAV.Password = secureBackup.Remote.WebDAV.Password
+	}
+	if secureBackup.Remote.S3.SecretAccessKey.String() != "" {
+		cfg.Backup.Remote.S3.SecretAccessKey = secureBackup.Remote.S3.SecretAccessKey
 	}
 
 	// Restore channels from saved, then manually merge from security.yml
@@ -467,6 +482,7 @@ var allowedSecurityTopLevelKeys = map[string]struct{}{
 	"channels":         {},
 	"model_list":       {},
 	"voice":            {},
+	"backup":           {},
 	"web":              {},
 	"skills":           {},
 	"generate_image":   {},

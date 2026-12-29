@@ -80,17 +80,23 @@ func NewMemoryCommand() *cobra.Command {
 		newSuggestClustersCommand(),
 		newBackfillEmbeddingsCommand(),
 		newSearchCommand(),
+		newRemoteCommand(),
 	)
 	return cmd
 }
 
 func newBackupCommand() *cobra.Command {
-	var full bool
+	var full, encrypt bool
+	var passphrase string
 	cmd := &cobra.Command{
 		Use:   "backup",
 		Short: "Create a memory backup, or a full installation archive with --full",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := internal.LoadConfig()
+			if err != nil {
+				return err
+			}
+			resolvedPass, err := resolveBackupPassphrase(passphrase, cfg, encrypt)
 			if err != nil {
 				return err
 			}
@@ -101,6 +107,7 @@ func newBackupCommand() *cobra.Command {
 					Workspace:    cfg.Agents.Defaults.Workspace,
 					MemoryDBPath: cfg.Memory.DBPath,
 					Retention:    cfg.Memory.EffectiveBackupRetention(),
+					Passphrase:   resolvedPass,
 				})
 				if err != nil {
 					return err
@@ -112,7 +119,9 @@ func newBackupCommand() *cobra.Command {
 				return err
 			}
 			defer store.Close()
-			info, err := store.CreateBackup(context.Background())
+			info, err := store.CreateBackupWithOptions(context.Background(), memstore.BackupCreateOptions{
+				Passphrase: resolvedPass,
+			})
 			if err != nil {
 				return err
 			}
@@ -120,6 +129,9 @@ func newBackupCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&full, "full", false, "archive config, secrets, workspace and SQLite snapshots")
+	cmd.Flags().BoolVar(&encrypt, "encrypt", false, "encrypt the archive as .tar.gz.enc")
+	cmd.Flags().
+		StringVar(&passphrase, "passphrase", "", "passphrase for backup encryption (defaults to PICOCLAW_BACKUP_PASSPHRASE or config)")
 	return cmd
 }
 
@@ -152,7 +164,7 @@ func newListBackupsCommand() *cobra.Command {
 }
 
 func newRestoreCommand() *cobra.Command {
-	var archive string
+	var archive, passphrase string
 	var full, migrate, yes, apply bool
 	cmd := &cobra.Command{
 		Use:   "restore",
@@ -173,6 +185,7 @@ func newRestoreCommand() *cobra.Command {
 				cfg = config.DefaultConfig()
 				cfg.Agents.Defaults.Workspace = filepath.Join(config.GetHome(), "workspace")
 			}
+			resolvedPass := resolveRestorePassphrase(passphrase, cfg)
 			if full {
 				if apply && yes {
 					if running := pid.ReadPidFileWithCheck(config.GetHome()); running != nil {
@@ -183,7 +196,10 @@ func newRestoreCommand() *cobra.Command {
 					}
 				}
 				if !yes {
-					manifest, err := statebackup.VerifyArchive(filepath.Join(config.GetHome(), "backups", archive))
+					manifest, err := statebackup.VerifyArchiveWithPassphrase(
+						filepath.Join(config.GetHome(), "backups", archive),
+						resolvedPass,
+					)
 					if err != nil {
 						return err
 					}
@@ -194,6 +210,7 @@ func newRestoreCommand() *cobra.Command {
 					ConfigPath:   internal.GetConfigPath(),
 					Workspace:    cfg.Agents.Defaults.Workspace,
 					MemoryDBPath: cfg.Memory.DBPath,
+					Passphrase:   resolvedPass,
 				}, archive, migrate)
 				if err != nil {
 					return err
@@ -225,13 +242,13 @@ func newRestoreCommand() *cobra.Command {
 			}
 			defer store.Close()
 			if !yes {
-				info, err := store.VerifyBackup(context.Background(), archive, true)
+				info, err := store.VerifyBackupWithPassphrase(context.Background(), archive, resolvedPass, true)
 				if err != nil {
 					return err
 				}
 				return encodeJSON(cmd, info)
 			}
-			status, err := store.RequestRestore(context.Background(), archive, migrate)
+			status, err := store.RequestRestoreWithPassphrase(context.Background(), archive, migrate, resolvedPass)
 			if err != nil {
 				return err
 			}
@@ -257,6 +274,8 @@ func newRestoreCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&migrate, "migrate", false, "upgrade a schema v3 memory database while restoring")
 	cmd.Flags().BoolVar(&yes, "yes", false, "actually queue the restore; without it this is a verification preview")
 	cmd.Flags().BoolVar(&apply, "apply", false, "with --yes, apply immediately after checking the gateway is stopped")
+	cmd.Flags().
+		StringVar(&passphrase, "passphrase", "", "passphrase for decrypting encrypted backup archives (defaults to PICOCLAW_BACKUP_PASSPHRASE or config)")
 	return cmd
 }
 

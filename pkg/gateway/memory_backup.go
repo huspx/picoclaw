@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/backupsync"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
@@ -112,7 +113,10 @@ func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) 
 	defer func() {
 		_ = store.Close()
 	}()
-	info, err := store.CreateBackup(ctx)
+	info, err := store.CreateBackupWithOptions(ctx, memstore.BackupCreateOptions{
+		Passphrase: cfg.Backup.Encryption.ActivePassphrase(),
+	})
+	_ = store.Close()
 	if err != nil {
 		logger.WarnCF("memory", "automatic memory backup failed", map[string]any{"error": err.Error()})
 		return
@@ -121,5 +125,9 @@ func runMemoryAutoBackupOnceWithContext(ctx context.Context, configPath string) 
 		"name":           info.Name,
 		"schema_version": info.SchemaVersion,
 		"size":           info.Size,
+		"encrypted":      info.Encrypted,
 	})
+	if cfg.Backup.Remote.Enabled && cfg.Backup.Remote.AutoSync {
+		backupsync.NewManager(config.GetHome()).TriggerAsync(ctx, cfg)
+	}
 }

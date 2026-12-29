@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
 )
 
@@ -23,6 +24,7 @@ const (
 	backupFormatVersion   = 1
 	backupFilePrefix      = "memory-backup-"
 	backupFileSuffix      = ".tar.gz"
+	backupEncryptedSuffix = ".tar.gz.enc"
 	backupManifestName    = "manifest.json"
 	backupMemoryName      = "memory.db"
 	backupLedgerName      = "forget-ledger.db"
@@ -103,8 +105,14 @@ type BackupInfo struct {
 	Size          int64  `json:"size"`
 	CreatedAt     string `json:"created_at"`
 	SchemaVersion int    `json:"schema_version"`
+	Encrypted     bool   `json:"encrypted,omitempty"`
 	Error         string `json:"error,omitempty"`
 	Warning       string `json:"warning,omitempty"`
+}
+
+// BackupCreateOptions configures optional encryption when creating a memory backup.
+type BackupCreateOptions struct {
+	Passphrase string
 }
 
 // RestoreStatus describes a queued restore. Restores are never applied while
@@ -115,6 +123,7 @@ type RestoreStatus struct {
 	ArchiveSize      int64  `json:"archive_size,omitempty"`
 	SHA256           string `json:"sha256,omitempty"`
 	SchemaVersion    int    `json:"schema_version,omitempty"`
+	Encrypted        bool   `json:"encrypted,omitempty"`
 	Migrate          bool   `json:"migrate"`
 	UnverifiedLedger bool   `json:"unverified_ledger,omitempty"`
 	RequestedAt      string `json:"requested_at,omitempty"`
@@ -157,6 +166,7 @@ type pendingRestore struct {
 	SHA256                string `json:"sha256"`
 	ArchiveSize           int64  `json:"archive_size,omitempty"`
 	SchemaVersion         int    `json:"schema_version"`
+	Encrypted             bool   `json:"encrypted,omitempty"`
 	Migrate               bool   `json:"migrate"`
 	AllowUnverifiedLedger bool   `json:"allow_unverified_ledger,omitempty"`
 	RequestedAt           string `json:"requested_at"`
@@ -184,9 +194,16 @@ func BackupDirFor(dbPath string) string {
 // snapshot itself is taken with VACUUM INTO so a concurrent reader cannot make
 // the archive inconsistent.
 func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
+	return s.CreateBackupWithOptions(ctx, BackupCreateOptions{})
+}
+
+// CreateBackupWithOptions writes one consistent archive under <memory dir>/backups,
+// optionally encrypting it to .tar.gz.enc when opts.Passphrase is non-empty.
+func (s *Store) CreateBackupWithOptions(ctx context.Context, opts BackupCreateOptions) (BackupInfo, error) {
 	if s == nil || s.db == nil {
 		return BackupInfo{}, fmt.Errorf("memstore: memory store unavailable")
 	}
+	passphrase := strings.TrimSpace(opts.Passphrase)
 	backupDir := BackupDirFor(s.path)
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return BackupInfo{}, fmt.Errorf("memstore: create backup dir: %w", err)
@@ -247,10 +264,11 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 	if err != nil {
 		return BackupInfo{}, err
 	}
+	createdAt := time.Now().UTC()
 	manifest := BackupManifest{
 		FormatVersion:          backupFormatVersion,
 		PairingVersion:         1,
-		CreatedAt:              time.Now().UTC().Format(time.RFC3339),
+		CreatedAt:              createdAt.Format(time.RFC3339),
 		SchemaVersion:          pair.SchemaVersion,
 		MemoryRevision:         pair.MemoryRevision,
 		LedgerUUID:             pair.Ledger.UUID,
@@ -271,25 +289,60 @@ func (s *Store) CreateBackup(ctx context.Context) (BackupInfo, error) {
 		return BackupInfo{}, fmt.Errorf("memstore: encode backup manifest: %w", err)
 	}
 
-	name := nextBackupName(backupDir)
-	finalPath := filepath.Join(backupDir, name)
-	tmpArchive := filepath.Join(
-		backupDir,
-		".backup-archive-"+strconv.FormatInt(time.Now().UnixNano(), 10)+backupFileSuffix,
-	)
-	if err := writeBackupArchive(tmpArchive, manifestJSON, []string{memorySnap, ledgerSnap}); err != nil {
-		return BackupInfo{}, err
-	}
-	if err := os.Rename(tmpArchive, finalPath); err != nil {
-		_ = os.Remove(tmpArchive)
-		return BackupInfo{}, fmt.Errorf("memstore: publish backup: %w", err)
-	}
-	if err := os.Chmod(finalPath, 0o600); err != nil {
-		return BackupInfo{}, fmt.Errorf("memstore: chmod backup: %w", err)
-	}
-	if _, _, err := s.verifyMemoryBackup(finalPath, true); err != nil {
-		_ = os.Remove(finalPath)
-		return BackupInfo{}, fmt.Errorf("memstore: verify new backup: %w", err)
+	var finalPath string
+	if passphrase != "" {
+		plainArchive := filepath.Join(tmpDir, "plain"+backupFileSuffix)
+		if err := writeBackupArchive(plainArchive, manifestJSON, []string{memorySnap, ledgerSnap}); err != nil {
+			return BackupInfo{}, err
+		}
+		name := nextBackupNameWithSuffix(backupDir, backupEncryptedSuffix)
+		finalPath = filepath.Join(backupDir, name)
+		if _, err := backupcrypto.EncryptFile(plainArchive, finalPath, passphrase, backupcrypto.Options{
+			Scope:         "memory",
+			SchemaVersion: pair.SchemaVersion,
+			CreatedAt:     createdAt,
+		}); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: encrypt backup: %w", err)
+		}
+		if err := os.Chmod(finalPath, 0o600); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: chmod backup: %w", err)
+		}
+		if _, err := backupcrypto.InspectHeaderFile(finalPath); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: inspect new encrypted backup: %w", err)
+		}
+		verifyPlain := filepath.Join(tmpDir, "verify"+backupFileSuffix)
+		if _, err := backupcrypto.DecryptFile(finalPath, verifyPlain, passphrase); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: verify new encrypted backup decryption: %w", err)
+		}
+		if _, _, err := s.verifyMemoryBackup(verifyPlain, true); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: verify new encrypted backup: %w", err)
+		}
+	} else {
+		name := nextBackupName(backupDir)
+		finalPath = filepath.Join(backupDir, name)
+		tmpArchive := filepath.Join(
+			backupDir,
+			".backup-archive-"+strconv.FormatInt(time.Now().UnixNano(), 10)+backupFileSuffix,
+		)
+		if err := writeBackupArchive(tmpArchive, manifestJSON, []string{memorySnap, ledgerSnap}); err != nil {
+			return BackupInfo{}, err
+		}
+		if err := os.Rename(tmpArchive, finalPath); err != nil {
+			_ = os.Remove(tmpArchive)
+			return BackupInfo{}, fmt.Errorf("memstore: publish backup: %w", err)
+		}
+		if err := os.Chmod(finalPath, 0o600); err != nil {
+			return BackupInfo{}, fmt.Errorf("memstore: chmod backup: %w", err)
+		}
+		if _, _, err := s.verifyMemoryBackup(finalPath, true); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("memstore: verify new backup: %w", err)
+		}
 	}
 	if err := rotateBackups(backupDir, normalizeBackupRetention(int(s.backupRetention.Load()))); err != nil {
 		return BackupInfo{}, err

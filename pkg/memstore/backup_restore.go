@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -24,7 +25,18 @@ const DisasterRestoreConfirmation = "REPLACE-UNVERIFIED-MEMORY-LEDGER"
 // and writes restore-pending.json. The live store is not touched: the next
 // process startup (or gateway restart) applies the archive before opening it.
 func (s *Store) RequestRestore(ctx context.Context, archiveName string, migrate bool) (RestoreStatus, error) {
-	return s.requestRestore(ctx, archiveName, migrate, false)
+	return s.requestRestore(ctx, archiveName, migrate, false, "")
+}
+
+// RequestRestoreWithPassphrase validates a plain or encrypted archive, decrypts
+// encrypted archives into a 0600 staged copy, and records a pending restore.
+func (s *Store) RequestRestoreWithPassphrase(
+	ctx context.Context,
+	archiveName string,
+	migrate bool,
+	passphrase string,
+) (RestoreStatus, error) {
+	return s.requestRestore(ctx, archiveName, migrate, false, passphrase)
 }
 
 // RequestDisasterRestore is the explicit owner-only disaster path. It requires
@@ -37,16 +49,28 @@ func (s *Store) RequestDisasterRestore(
 	migrate bool,
 	confirm string,
 ) (RestoreStatus, error) {
+	return s.RequestDisasterRestoreWithPassphrase(ctx, archiveName, migrate, confirm, "")
+}
+
+// RequestDisasterRestoreWithPassphrase is the owner-only disaster path supporting encrypted archives.
+func (s *Store) RequestDisasterRestoreWithPassphrase(
+	ctx context.Context,
+	archiveName string,
+	migrate bool,
+	confirm string,
+	passphrase string,
+) (RestoreStatus, error) {
 	if strings.TrimSpace(confirm) != DisasterRestoreConfirmation {
 		return RestoreStatus{}, fmt.Errorf("memstore: disaster restore requires the exact confirmation phrase")
 	}
-	return s.requestRestore(ctx, archiveName, migrate, true)
+	return s.requestRestore(ctx, archiveName, migrate, true, passphrase)
 }
 
 func (s *Store) requestRestore(
 	ctx context.Context,
 	archiveName string,
 	migrate, allowUnverified bool,
+	passphrase string,
 ) (RestoreStatus, error) {
 	if s == nil || s.path == "" {
 		return RestoreStatus{}, fmt.Errorf("memstore: memory store unavailable")
@@ -55,14 +79,20 @@ func (s *Store) requestRestore(
 	defer backupMu.Unlock()
 
 	name := strings.TrimSpace(archiveName)
-	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) ||
-		!strings.HasSuffix(name, backupFileSuffix) {
+	if filepath.Base(name) != name || !isBackupArchiveName(name) {
 		return RestoreStatus{}, fmt.Errorf("memstore: invalid backup file name")
 	}
 	backupDir := BackupDirFor(s.path)
 	archivePath := filepath.Join(backupDir, name)
 	if _, err := os.Stat(archivePath); err != nil {
 		return RestoreStatus{}, fmt.Errorf("memstore: backup archive not found: %w", err)
+	}
+	encrypted, err := isEncryptedArchive(archivePath, name)
+	if err != nil {
+		return RestoreStatus{}, err
+	}
+	if encrypted && strings.TrimSpace(passphrase) == "" {
+		return RestoreStatus{}, fmt.Errorf("memstore: passphrase is required to restore an encrypted backup")
 	}
 	lock, err := acquireBackupGuard(ctx, s.path, backupLockTimeout, false)
 	if err != nil {
@@ -74,12 +104,25 @@ func (s *Store) requestRestore(
 	if err != nil {
 		return RestoreStatus{}, fmt.Errorf("memstore: restore temp dir: %w", err)
 	}
-	extracted, err := extractBackupArchive(archivePath, verifyDir)
+	defer os.RemoveAll(verifyDir)
+
+	sourceArchive := archivePath
+	if encrypted {
+		sourceArchive = filepath.Join(verifyDir, "decrypted"+backupFileSuffix)
+		if _, decErr := backupcrypto.DecryptFile(
+			archivePath,
+			sourceArchive,
+			strings.TrimSpace(passphrase),
+		); decErr != nil {
+			return RestoreStatus{}, decErr
+		}
+	}
+
+	extracted, err := extractBackupArchive(sourceArchive, verifyDir)
 	var proof LedgerSnapshotProof
 	if err == nil {
 		proof, err = verifyBackupContents(verifyDir, extracted, migrate)
 	}
-	_ = os.RemoveAll(verifyDir)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
@@ -90,13 +133,13 @@ func (s *Store) requestRestore(
 	}
 	manifest := extracted.Manifest
 
-	sha, size, err := fileSHA256(archivePath)
+	sha, size, err := fileSHA256(sourceArchive)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
 	stagedName := stagedRestorePrefix + sha[:16] + backupFileSuffix
 	stagedPath := filepath.Join(backupDir, stagedName)
-	if err := copyFileAtomic(archivePath, stagedPath); err != nil {
+	if err := copyFileAtomic(sourceArchive, stagedPath); err != nil {
 		return RestoreStatus{}, err
 	}
 	pruneStagedRestores(backupDir, stagedName)
@@ -108,6 +151,7 @@ func (s *Store) requestRestore(
 		SHA256:                sha,
 		ArchiveSize:           size,
 		SchemaVersion:         manifest.SchemaVersion,
+		Encrypted:             encrypted,
 		Migrate:               migrate,
 		AllowUnverifiedLedger: allowUnverified,
 		RequestedAt:           time.Now().UTC().Format(time.RFC3339),
@@ -121,6 +165,7 @@ func (s *Store) requestRestore(
 		ArchiveSize:      size,
 		SHA256:           sha,
 		SchemaVersion:    manifest.SchemaVersion,
+		Encrypted:        encrypted,
 		Migrate:          migrate,
 		UnverifiedLedger: allowUnverified,
 		RequestedAt:      pending.RequestedAt,
@@ -150,6 +195,7 @@ func PendingRestoreFor(workspace, dbPath string) (RestoreStatus, error) {
 		ArchiveSize:      size,
 		SHA256:           pending.SHA256,
 		SchemaVersion:    pending.SchemaVersion,
+		Encrypted:        pending.Encrypted,
 		Migrate:          pending.Migrate,
 		UnverifiedLedger: pending.AllowUnverifiedLedger,
 		RequestedAt:      pending.RequestedAt,

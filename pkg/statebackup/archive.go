@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
@@ -74,10 +75,11 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 	if len(files) == 0 {
 		return BackupInfo{}, fmt.Errorf("statebackup: no files to archive")
 	}
+	createdAt := time.Now().UTC()
 	manifest := Manifest{
 		FormatVersion: formatVersion,
 		Scope:         "full",
-		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+		CreatedAt:     createdAt.Format(time.RFC3339),
 		AppVersion:    config.Version,
 		Files:         files,
 		Excluded:      excluded,
@@ -87,26 +89,63 @@ func CreateFullBackup(ctx context.Context, opts BackupOptions) (BackupInfo, erro
 	if err != nil {
 		return BackupInfo{}, err
 	}
-	name := nextName(backupDir)
-	finalPath := filepath.Join(backupDir, name)
-	tmpArchive := finalPath + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := writeArchive(tmpArchive, manifestJSON, files, tmpRoot); err != nil {
-		_ = os.Remove(tmpArchive)
-		return BackupInfo{}, err
-	}
-	if err := os.Rename(tmpArchive, finalPath); err != nil {
-		_ = os.Remove(tmpArchive)
-		return BackupInfo{}, err
-	}
-	if err := os.Chmod(finalPath, 0o600); err != nil {
-		logger.WarnCF("statebackup", "failed to restrict archive permissions", map[string]any{
-			"path":  finalPath,
-			"error": err.Error(),
-		})
-	}
-	if _, err := VerifyArchive(finalPath); err != nil {
-		_ = os.Remove(finalPath)
-		return BackupInfo{}, fmt.Errorf("statebackup: verify new archive: %w", err)
+	passphrase := strings.TrimSpace(opts.Passphrase)
+	var finalPath string
+	if passphrase != "" {
+		plainArchive := filepath.Join(tmpRoot, "plain"+backupSuffix)
+		if err := writeArchive(plainArchive, manifestJSON, files, tmpRoot); err != nil {
+			return BackupInfo{}, err
+		}
+		name := nextNameWithSuffix(backupDir, backupEncryptedSuffix)
+		finalPath = filepath.Join(backupDir, name)
+		if _, err := backupcrypto.EncryptFile(plainArchive, finalPath, passphrase, backupcrypto.Options{
+			Scope:     "full",
+			CreatedAt: createdAt,
+		}); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("statebackup: encrypt archive: %w", err)
+		}
+		if err := os.Chmod(finalPath, 0o600); err != nil {
+			logger.WarnCF("statebackup", "failed to restrict archive permissions", map[string]any{
+				"path":  finalPath,
+				"error": err.Error(),
+			})
+		}
+		if _, err := backupcrypto.InspectHeaderFile(finalPath); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("statebackup: inspect new encrypted archive: %w", err)
+		}
+		verifyPlain := filepath.Join(tmpRoot, "verify"+backupSuffix)
+		if _, err := backupcrypto.DecryptFile(finalPath, verifyPlain, passphrase); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("statebackup: verify new encrypted archive decryption: %w", err)
+		}
+		if _, err := VerifyArchive(verifyPlain); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("statebackup: verify new encrypted archive: %w", err)
+		}
+	} else {
+		name := nextName(backupDir)
+		finalPath = filepath.Join(backupDir, name)
+		tmpArchive := finalPath + ".tmp-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		if err := writeArchive(tmpArchive, manifestJSON, files, tmpRoot); err != nil {
+			_ = os.Remove(tmpArchive)
+			return BackupInfo{}, err
+		}
+		if err := os.Rename(tmpArchive, finalPath); err != nil {
+			_ = os.Remove(tmpArchive)
+			return BackupInfo{}, err
+		}
+		if err := os.Chmod(finalPath, 0o600); err != nil {
+			logger.WarnCF("statebackup", "failed to restrict archive permissions", map[string]any{
+				"path":  finalPath,
+				"error": err.Error(),
+			})
+		}
+		if _, err := VerifyArchive(finalPath); err != nil {
+			_ = os.Remove(finalPath)
+			return BackupInfo{}, fmt.Errorf("statebackup: verify new archive: %w", err)
+		}
 	}
 	if err := rotate(backupDir, normalizeRetention(opts.Retention)); err != nil {
 		return BackupInfo{}, err
@@ -142,7 +181,8 @@ func pruneFullTempDirs(dir string) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() && strings.Contains(name, backupSuffix+".tmp-") {
+		if !entry.IsDir() &&
+			(strings.Contains(name, backupSuffix+".tmp-") || strings.Contains(name, backupEncryptedSuffix+".tmp-")) {
 			_ = os.Remove(filepath.Join(dir, name))
 			continue
 		}
@@ -469,12 +509,35 @@ func writeArchive(path string, manifest []byte, files []ArchiveFile, tmpRoot str
 // VerifyArchive validates an archive and every file checksum, then checks the
 // embedded SQLite databases before anything is staged for restore.
 func VerifyArchive(path string) (Manifest, error) {
+	return VerifyArchiveWithPassphrase(path, "")
+}
+
+// VerifyArchiveWithPassphrase validates a plain or encrypted full archive.
+func VerifyArchiveWithPassphrase(path, passphrase string) (Manifest, error) {
 	tmp, err := os.MkdirTemp(filepath.Dir(path), ".full-verify-")
 	if err != nil {
 		return Manifest{}, err
 	}
 	defer os.RemoveAll(tmp)
-	return extractAndVerify(context.Background(), path, tmp)
+	targetPath := path
+	encrypted, err := isEncryptedArchive(path, filepath.Base(path))
+	if err != nil {
+		return Manifest{}, err
+	}
+	if encrypted {
+		pass := strings.TrimSpace(passphrase)
+		if pass == "" {
+			return Manifest{}, fmt.Errorf(
+				"statebackup: passphrase is required to verify encrypted archive: %w",
+				backupcrypto.ErrPassphraseRequired,
+			)
+		}
+		targetPath = filepath.Join(tmp, "decrypted"+backupSuffix)
+		if _, decErr := backupcrypto.DecryptFile(path, targetPath, pass); decErr != nil {
+			return Manifest{}, decErr
+		}
+	}
+	return extractAndVerify(context.Background(), targetPath, tmp)
 }
 
 func extractAndVerify(ctx context.Context, path, dst string) (Manifest, error) {
@@ -780,14 +843,41 @@ func InspectArchive(path string) (BackupInfo, error) {
 	if err != nil {
 		return BackupInfo{}, err
 	}
+	name := filepath.Base(path)
+	encrypted, encErr := isEncryptedArchive(path, name)
+	if encErr != nil {
+		return BackupInfo{Name: name, Size: stat.Size(), Scope: "full"}, encErr
+	}
+	if encrypted {
+		hdr, hdrErr := backupcrypto.InspectHeaderFile(path)
+		if hdrErr != nil {
+			return BackupInfo{Name: name, Size: stat.Size(), Scope: "full", Encrypted: true}, hdrErr
+		}
+		return BackupInfo{
+			Name: name, Size: stat.Size(), CreatedAt: hdr.CreatedAt,
+			Scope: "full", Encrypted: true,
+		}, nil
+	}
 	manifest, err := readManifest(path)
 	if err != nil {
-		return BackupInfo{Name: filepath.Base(path), Scope: "full"}, err
+		return BackupInfo{Name: name, Size: stat.Size(), Scope: "full"}, err
 	}
 	return BackupInfo{
-		Name: filepath.Base(path), Size: stat.Size(), CreatedAt: manifest.CreatedAt,
+		Name: name, Size: stat.Size(), CreatedAt: manifest.CreatedAt,
 		Scope: "full", Files: len(manifest.Files), Excluded: manifest.Excluded,
 	}, nil
+}
+
+func isFullArchiveName(name string) bool {
+	return strings.HasPrefix(name, backupPrefix) &&
+		(strings.HasSuffix(name, backupSuffix) || strings.HasSuffix(name, backupEncryptedSuffix))
+}
+
+func isEncryptedArchive(path, name string) (bool, error) {
+	if backupcrypto.IsEncryptedName(name) {
+		return true, nil
+	}
+	return backupcrypto.IsEncryptedFile(path)
 }
 
 func readManifest(path string) (Manifest, error) {
@@ -830,13 +920,17 @@ func readManifest(path string) (Manifest, error) {
 }
 
 func nextName(dir string) string {
+	return nextNameWithSuffix(dir, backupSuffix)
+}
+
+func nextNameWithSuffix(dir, suffix string) string {
 	base := backupPrefix + time.Now().UTC().Format("20060102-150405")
-	name := base + backupSuffix
+	name := base + suffix
 	for i := 1; ; i++ {
 		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			return name
 		}
-		name = base + "-" + strconv.Itoa(i) + backupSuffix
+		name = base + "-" + strconv.Itoa(i) + suffix
 	}
 }
 
@@ -848,7 +942,7 @@ func archiveNames(entries []os.DirEntry) []string {
 	items := make([]timed, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, backupPrefix) || !strings.HasSuffix(name, backupSuffix) {
+		if entry.IsDir() || !isFullArchiveName(name) {
 			continue
 		}
 		info, err := entry.Info()

@@ -73,6 +73,8 @@ func ValidateAll(cfg *Config) []string {
 		errs = append(errs, err.Error())
 	}
 
+	errs = append(errs, cfg.Backup.Validate()...)
+
 	if !bottext.IsSupported(cfg.Agents.Defaults.BotLanguage) {
 		errs = append(errs, fmt.Sprintf(
 			"agents.defaults.bot_language %q is not supported (want zh, en, pt-BR, bn-IN or cs)",

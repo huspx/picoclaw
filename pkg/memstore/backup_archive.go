@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
 )
 
 type extractedBackup struct {
@@ -245,6 +247,16 @@ func (s *Store) verifyMemoryBackup(archivePath string, migrate bool) (BackupMani
 // VerifyBackup fully validates one archive for the model tool's preview. It
 // never stages or applies anything.
 func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bool) (BackupInfo, error) {
+	return s.VerifyBackupWithPassphrase(ctx, archiveName, "", migrate)
+}
+
+// VerifyBackupWithPassphrase fully validates one plain or encrypted archive.
+func (s *Store) VerifyBackupWithPassphrase(
+	ctx context.Context,
+	archiveName string,
+	passphrase string,
+	migrate bool,
+) (BackupInfo, error) {
 	if s == nil || s.path == "" {
 		return BackupInfo{}, fmt.Errorf("memstore: memory store unavailable")
 	}
@@ -255,8 +267,7 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 	}
 	defer lock.Release()
 	name := strings.TrimSpace(archiveName)
-	if filepath.Base(name) != name || !strings.HasPrefix(name, backupFilePrefix) ||
-		!strings.HasSuffix(name, backupFileSuffix) {
+	if filepath.Base(name) != name || !isBackupArchiveName(name) {
 		return BackupInfo{}, fmt.Errorf("memstore: invalid backup file name")
 	}
 	archivePath := filepath.Join(backupDir, name)
@@ -264,7 +275,30 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 	if err != nil {
 		return BackupInfo{}, fmt.Errorf("memstore: backup archive not found: %w", err)
 	}
-	manifest, proof, err := s.verifyMemoryBackup(archivePath, migrate)
+	targetPath := archivePath
+	encrypted, err := isEncryptedArchive(archivePath, name)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	if encrypted {
+		pass := strings.TrimSpace(passphrase)
+		if pass == "" {
+			return BackupInfo{}, fmt.Errorf(
+				"memstore: passphrase is required to verify encrypted backup: %w",
+				backupcrypto.ErrPassphraseRequired,
+			)
+		}
+		tmpDir, mkErr := os.MkdirTemp(backupDir, ".verify-")
+		if mkErr != nil {
+			return BackupInfo{}, mkErr
+		}
+		defer os.RemoveAll(tmpDir)
+		targetPath = filepath.Join(tmpDir, "decrypted"+backupFileSuffix)
+		if _, decErr := backupcrypto.DecryptFile(archivePath, targetPath, pass); decErr != nil {
+			return BackupInfo{}, decErr
+		}
+	}
+	manifest, proof, err := s.verifyMemoryBackup(targetPath, migrate)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -276,6 +310,7 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 		Size:          stat.Size(),
 		CreatedAt:     manifest.CreatedAt,
 		SchemaVersion: manifest.SchemaVersion,
+		Encrypted:     encrypted,
 	}
 	if manifest.WALBusy {
 		info.Warning = "wal_checkpoint_busy: the archive is consistent, but the live WAL was not truncated"
@@ -287,6 +322,16 @@ func (s *Store) VerifyBackup(ctx context.Context, archiveName string, migrate bo
 // staged upload temp file) against the store's schema, checksums and ledger
 // freshness requirements without adding it to the backup listing.
 func (s *Store) VerifyBackupArchiveFile(ctx context.Context, archivePath string, migrate bool) (BackupInfo, error) {
+	return s.VerifyBackupArchiveFileWithPassphrase(ctx, archivePath, "", migrate)
+}
+
+// VerifyBackupArchiveFileWithPassphrase validates a plain or encrypted archive at an arbitrary path.
+func (s *Store) VerifyBackupArchiveFileWithPassphrase(
+	ctx context.Context,
+	archivePath string,
+	passphrase string,
+	migrate bool,
+) (BackupInfo, error) {
 	if s == nil || s.path == "" {
 		return BackupInfo{}, fmt.Errorf("memstore: memory store unavailable")
 	}
@@ -297,7 +342,30 @@ func (s *Store) VerifyBackupArchiveFile(ctx context.Context, archivePath string,
 	if !stat.Mode().IsRegular() {
 		return BackupInfo{}, fmt.Errorf("memstore: backup archive must be a regular file")
 	}
-	manifest, proof, err := s.verifyMemoryBackup(archivePath, migrate)
+	targetPath := archivePath
+	encrypted, err := isEncryptedArchive(archivePath, filepath.Base(archivePath))
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	if encrypted {
+		pass := strings.TrimSpace(passphrase)
+		if pass == "" {
+			return BackupInfo{}, fmt.Errorf(
+				"memstore: passphrase is required to verify encrypted backup: %w",
+				backupcrypto.ErrPassphraseRequired,
+			)
+		}
+		tmpDir, mkErr := os.MkdirTemp(filepath.Dir(archivePath), ".verify-")
+		if mkErr != nil {
+			return BackupInfo{}, mkErr
+		}
+		defer os.RemoveAll(tmpDir)
+		targetPath = filepath.Join(tmpDir, "decrypted"+backupFileSuffix)
+		if _, decErr := backupcrypto.DecryptFile(archivePath, targetPath, pass); decErr != nil {
+			return BackupInfo{}, decErr
+		}
+	}
+	manifest, proof, err := s.verifyMemoryBackup(targetPath, migrate)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -309,6 +377,7 @@ func (s *Store) VerifyBackupArchiveFile(ctx context.Context, archivePath string,
 		Size:          stat.Size(),
 		CreatedAt:     manifest.CreatedAt,
 		SchemaVersion: manifest.SchemaVersion,
+		Encrypted:     encrypted,
 	}
 	if manifest.WALBusy {
 		info.Warning = "wal_checkpoint_busy: the archive is consistent, but the live WAL was not truncated"
@@ -356,12 +425,30 @@ func inspectBackupArchive(path string) (BackupInfo, error) {
 	if err != nil {
 		return BackupInfo{}, err
 	}
+	name := filepath.Base(path)
+	encrypted, encErr := isEncryptedArchive(path, name)
+	if encErr != nil {
+		return BackupInfo{Name: name, Size: stat.Size()}, encErr
+	}
+	if encrypted {
+		hdr, hdrErr := backupcrypto.InspectHeaderFile(path)
+		if hdrErr != nil {
+			return BackupInfo{Name: name, Size: stat.Size(), Encrypted: true}, hdrErr
+		}
+		return BackupInfo{
+			Name:          name,
+			Size:          stat.Size(),
+			CreatedAt:     hdr.CreatedAt,
+			SchemaVersion: hdr.SchemaVersion,
+			Encrypted:     true,
+		}, nil
+	}
 	manifest, err := readBackupManifest(path)
 	if err != nil {
-		return BackupInfo{Name: filepath.Base(path), Size: stat.Size()}, err
+		return BackupInfo{Name: name, Size: stat.Size()}, err
 	}
 	info := BackupInfo{
-		Name:          filepath.Base(path),
+		Name:          name,
 		Size:          stat.Size(),
 		CreatedAt:     manifest.CreatedAt,
 		SchemaVersion: manifest.SchemaVersion,
@@ -370,6 +457,18 @@ func inspectBackupArchive(path string) (BackupInfo, error) {
 		info.Warning = "wal_checkpoint_busy: the archive is consistent, but the live WAL was not truncated"
 	}
 	return info, nil
+}
+
+func isBackupArchiveName(name string) bool {
+	return strings.HasPrefix(name, backupFilePrefix) &&
+		(strings.HasSuffix(name, backupFileSuffix) || strings.HasSuffix(name, backupEncryptedSuffix))
+}
+
+func isEncryptedArchive(path, name string) (bool, error) {
+	if backupcrypto.IsEncryptedName(name) {
+		return true, nil
+	}
+	return backupcrypto.IsEncryptedFile(path)
 }
 
 func readBackupManifest(path string) (BackupManifest, error) {
@@ -472,13 +571,17 @@ func writeBackupArchive(path string, manifest []byte, files []string) error {
 }
 
 func nextBackupName(dir string) string {
+	return nextBackupNameWithSuffix(dir, backupFileSuffix)
+}
+
+func nextBackupNameWithSuffix(dir, suffix string) string {
 	base := backupFilePrefix + time.Now().UTC().Format("20060102-150405")
-	name := base + backupFileSuffix
+	name := base + suffix
 	for i := 1; ; i++ {
 		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			return name
 		}
-		name = base + "-" + strconv.Itoa(i) + backupFileSuffix
+		name = base + "-" + strconv.Itoa(i) + suffix
 	}
 }
 
@@ -509,7 +612,7 @@ func backupNamesNewestFirst(entries []os.DirEntry) []string {
 	items := make([]timedName, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, backupFilePrefix) || !strings.HasSuffix(name, backupFileSuffix) {
+		if entry.IsDir() || !isBackupArchiveName(name) {
 			continue
 		}
 		info, err := entry.Info()

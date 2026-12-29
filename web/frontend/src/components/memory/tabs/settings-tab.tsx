@@ -3,7 +3,16 @@ import { useTranslation } from "react-i18next"
 
 import { launcherFetch } from "@/api/http"
 import { getModels } from "@/api/models"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import {
   type FullRestoreReport,
@@ -19,6 +28,8 @@ import {
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
+import { isEncryptedBackupName } from "../backup-remote-model"
+import { BackupRemoteSection } from "../backup-remote-section"
 import { isAbortError, useConfirmDialog, useMemoryT } from "../memory-shared"
 
 export function SettingsTab({
@@ -56,6 +67,16 @@ export function SettingsTab({
   const [backupBusy, setBackupBusy] = useState(false)
   const [restoreMigrate, setRestoreMigrate] = useState(false)
   const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
+  const [pendingRestoreEncrypted, setPendingRestoreEncrypted] = useState<{
+    name: string
+    scope: "memory" | "full"
+  } | null>(null)
+  const [restorePassphrase, setRestorePassphrase] = useState("")
+  const [pendingUploadEncrypted, setPendingUploadEncrypted] = useState<{
+    file: File
+    scope: "memory" | "full"
+  } | null>(null)
+  const [uploadPassphrase, setUploadPassphrase] = useState("")
   const [recentOps, setRecentOps] = useState<
     Array<{
       id?: number
@@ -286,33 +307,55 @@ export function SettingsTab({
       .finally(() => setBackupBusy(false))
   }
 
-  const requestRestore = (name: string) => {
+  const executeRestore = (
+    name: string,
+    scope: "memory" | "full",
+    passphrase?: string,
+  ) => {
+    setBackupBusy(true)
+    return memoryApi
+      .restoreBackup(name, restoreMigrate, scope, passphrase)
+      .then(async () => {
+        await reloadBackups()
+        onNotice(
+          mt(
+            scope === "full"
+              ? "settings.fullRestoreQueued"
+              : "settings.restoreQueued",
+          ),
+        )
+      })
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBackupBusy(false))
+  }
+
+  const requestRestore = (backup: MemoryBackupInfo) => {
     if (backupBusy) return
+    const encrypted =
+      backup.encrypted === true || isEncryptedBackupName(backup.name)
+    if (encrypted) {
+      setRestorePassphrase("")
+      setPendingRestoreEncrypted({ name: backup.name, scope: backupScope })
+      return
+    }
     const confirmKey =
       backupScope === "full"
         ? "settings.fullRestoreConfirm"
         : "settings.restoreConfirm"
     confirm(
-      mt(confirmKey, { name }),
-      () => {
-        setBackupBusy(true)
-        memoryApi
-          .restoreBackup(name, restoreMigrate, backupScope)
-          .then(async () => {
-            await reloadBackups()
-            onNotice(
-              mt(
-                backupScope === "full"
-                  ? "settings.fullRestoreQueued"
-                  : "settings.restoreQueued",
-              ),
-            )
-          })
-          .catch((e: Error) => onError(e.message))
-          .finally(() => setBackupBusy(false))
-      },
+      mt(confirmKey, { name: backup.name }),
+      () => executeRestore(backup.name, backupScope),
       { destructive: true },
     )
+  }
+
+  const confirmEncryptedRestore = () => {
+    if (!pendingRestoreEncrypted || backupBusy) return
+    const { name, scope } = pendingRestoreEncrypted
+    const passphrase = restorePassphrase
+    setPendingRestoreEncrypted(null)
+    setRestorePassphrase("")
+    void executeRestore(name, scope, passphrase)
   }
 
   const cancelRestore = () => {
@@ -353,15 +396,14 @@ export function SettingsTab({
       .finally(() => setBackupBusy(false))
   }
 
-  const handleUploadBackupFile = (
-    event: React.ChangeEvent<HTMLInputElement>,
+  const executeUpload = (
+    file: File,
+    scope: "memory" | "full",
+    passphrase?: string,
   ) => {
-    const file = event.target.files?.[0]
-    event.target.value = ""
-    if (!file || backupBusy) return
     setBackupBusy(true)
-    memoryApi
-      .uploadBackup(file, backupScope)
+    return memoryApi
+      .uploadBackup(file, scope, passphrase)
       .then(async (res) => {
         await reloadBackups()
         const name = res.backup?.name ?? res.full_backup?.name ?? file.name
@@ -369,6 +411,29 @@ export function SettingsTab({
       })
       .catch((e: Error) => onError(e.message))
       .finally(() => setBackupBusy(false))
+  }
+
+  const handleUploadBackupFile = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file || backupBusy) return
+    if (isEncryptedBackupName(file.name)) {
+      setUploadPassphrase("")
+      setPendingUploadEncrypted({ file, scope: backupScope })
+      return
+    }
+    void executeUpload(file, backupScope)
+  }
+
+  const confirmEncryptedUpload = () => {
+    if (!pendingUploadEncrypted || backupBusy) return
+    const { file, scope } = pendingUploadEncrypted
+    const passphrase = uploadPassphrase
+    setPendingUploadEncrypted(null)
+    setUploadPassphrase("")
+    void executeUpload(file, scope, passphrase)
   }
 
   const exportMemories = () => {
@@ -975,7 +1040,7 @@ export function SettingsTab({
           <input
             ref={uploadInputRef}
             type="file"
-            accept=".tar.gz,.tgz,application/gzip"
+            accept=".tar.gz,.tar.gz.enc,.tgz,application/gzip"
             className="hidden"
             onChange={handleUploadBackupFile}
           />
@@ -1059,12 +1124,20 @@ export function SettingsTab({
         )}
         {activeRestore?.pending && (
           <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-            <div>
-              {mt(
-                backupScope === "full"
-                  ? "settings.fullRestorePending"
-                  : "settings.restorePending",
-                { name: activeRestore.archive_name ?? "" },
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                {mt(
+                  backupScope === "full"
+                    ? "settings.fullRestorePending"
+                    : "settings.restorePending",
+                  { name: activeRestore.archive_name ?? "" },
+                )}
+              </span>
+              {(activeRestore.encrypted === true ||
+                isEncryptedBackupName(activeRestore.archive_name ?? "")) && (
+                <Badge variant="secondary">
+                  {mt("backupRemote.encryptedBadge")}
+                </Badge>
               )}
             </div>
             <div className="text-muted-foreground mt-1">
@@ -1113,44 +1186,55 @@ export function SettingsTab({
               {mt("settings.backupEmpty")}
             </p>
           )}
-          {activeBackups.map((backup) => (
-            <div key={backup.name} className="rounded-md border p-2 text-xs">
-              <div className="font-mono break-all">{backup.name}</div>
-              <div className="text-muted-foreground mt-1">
-                {backup.created_at || "-"} ·{" "}
-                {Math.max(1, Math.round(backup.size / 1024))} KB
-                {backupScope === "full"
-                  ? ` · ${mt("settings.backupFiles", { count: backup.files ?? 0 })}`
-                  : ` · schema v${backup.schema_version || "?"}`}
-              </div>
-              {backup.error && (
-                <div className="mt-1 text-red-600">{backup.error}</div>
-              )}
-              {backup.warning && (
-                <div className="mt-1 text-amber-600">
-                  {backup.warning.includes("wal_checkpoint_busy")
-                    ? mt("settings.backupWalBusyWarning")
-                    : backup.warning}
+          {activeBackups.map((backup) => {
+            const encrypted =
+              backup.encrypted === true || isEncryptedBackupName(backup.name)
+            return (
+              <div key={backup.name} className="rounded-md border p-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono break-all">{backup.name}</span>
+                  {encrypted && (
+                    <Badge variant="secondary">
+                      {mt("backupRemote.encryptedBadge")}
+                    </Badge>
+                  )}
                 </div>
-              )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  disabled={backupBusy || Boolean(backup.error)}
-                  onClick={() => requestRestore(backup.name)}
-                >
-                  {mt("settings.restoreBackup")}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={backupBusy}
-                  onClick={() => downloadBackup(backup.name)}
-                >
-                  {mt("settings.downloadBackup")}
-                </Button>
+                <div className="text-muted-foreground mt-1">
+                  {backup.created_at || "-"} ·{" "}
+                  {Math.max(1, Math.round(backup.size / 1024))} KB
+                  {backupScope === "full"
+                    ? ` · ${mt("settings.backupFiles", { count: backup.files ?? 0 })}`
+                    : ` · schema v${backup.schema_version || "?"}`}
+                </div>
+                {backup.error && (
+                  <div className="mt-1 text-red-600">{backup.error}</div>
+                )}
+                {backup.warning && (
+                  <div className="mt-1 text-amber-600">
+                    {backup.warning.includes("wal_checkpoint_busy")
+                      ? mt("settings.backupWalBusyWarning")
+                      : backup.warning}
+                  </div>
+                )}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={backupBusy || Boolean(backup.error)}
+                    onClick={() => requestRestore(backup)}
+                  >
+                    {mt("settings.restoreBackup")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={backupBusy}
+                    onClick={() => downloadBackup(backup.name)}
+                  >
+                    {mt("settings.downloadBackup")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
         <p className="text-muted-foreground mt-2 text-xs">
           {mt(
@@ -1160,6 +1244,12 @@ export function SettingsTab({
           )}
         </p>
       </div>
+
+      <BackupRemoteSection
+        onError={onError}
+        onNotice={onNotice}
+        onPulled={reloadBackups}
+      />
 
       <div className="mt-4 rounded-lg border p-4">
         <h2 className="text-sm font-semibold">{mt("settings.importTitle")}</h2>
@@ -1213,6 +1303,115 @@ export function SettingsTab({
         )}
       </div>
       {confirmDialog}
+      <Dialog
+        open={pendingRestoreEncrypted !== null}
+        onOpenChange={(open) => {
+          if (!open && !backupBusy) {
+            setPendingRestoreEncrypted(null)
+            setRestorePassphrase("")
+          }
+        }}
+      >
+        <DialogContent showCloseButton={!backupBusy}>
+          <DialogHeader>
+            <DialogTitle>{t("common.confirm")}</DialogTitle>
+            <DialogDescription className="whitespace-pre-line">
+              {mt(
+                pendingRestoreEncrypted?.scope === "full"
+                  ? "settings.fullRestoreConfirm"
+                  : "settings.restoreConfirm",
+                { name: pendingRestoreEncrypted?.name ?? "" },
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium" htmlFor="restore-passphrase">
+              {mt("backupRemote.restorePassphraseLabel")}
+            </label>
+            <Input
+              id="restore-passphrase"
+              type="password"
+              autoComplete="new-password"
+              value={restorePassphrase}
+              placeholder={mt("backupRemote.restorePassphrasePlaceholder")}
+              onChange={(e) => setRestorePassphrase(e.target.value)}
+            />
+            <p className="text-muted-foreground text-xs">
+              {mt("backupRemote.restorePassphraseHint")}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={backupBusy}
+              onClick={() => {
+                setPendingRestoreEncrypted(null)
+                setRestorePassphrase("")
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={backupBusy}
+              onClick={confirmEncryptedRestore}
+            >
+              {t("common.confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={pendingUploadEncrypted !== null}
+        onOpenChange={(open) => {
+          if (!open && !backupBusy) {
+            setPendingUploadEncrypted(null)
+            setUploadPassphrase("")
+          }
+        }}
+      >
+        <DialogContent showCloseButton={!backupBusy}>
+          <DialogHeader>
+            <DialogTitle>{mt("backupRemote.uploadEncryptedTitle")}</DialogTitle>
+            <DialogDescription className="break-all">
+              {mt("backupRemote.uploadEncryptedDescription", {
+                name: pendingUploadEncrypted?.file.name ?? "",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium" htmlFor="upload-passphrase">
+              {mt("backupRemote.uploadPassphraseLabel")}
+            </label>
+            <Input
+              id="upload-passphrase"
+              type="password"
+              autoComplete="new-password"
+              value={uploadPassphrase}
+              placeholder={mt("backupRemote.restorePassphrasePlaceholder")}
+              onChange={(e) => setUploadPassphrase(e.target.value)}
+            />
+            <p className="text-muted-foreground text-xs">
+              {mt("backupRemote.restorePassphraseHint")}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={backupBusy}
+              onClick={() => {
+                setPendingUploadEncrypted(null)
+                setUploadPassphrase("")
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button disabled={backupBusy} onClick={confirmEncryptedUpload}>
+              {mt("settings.uploadBackup")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

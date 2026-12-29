@@ -15,18 +15,19 @@ import (
 )
 
 const (
-	formatVersion    = 1
-	backupPrefix     = "full-backup-"
-	backupSuffix     = ".tar.gz"
-	manifestName     = "manifest.json"
-	pendingName      = "full-restore-pending.json"
-	stagedName       = ".full-restore-staged.tar.gz"
-	lastReportName   = "last-full-restore.json"
-	backupDirName    = "backups"
-	preRestorePrefix = "pre-full-restore-"
-	maxEntrySize     = int64(8 << 30) // 8 GiB per file
-	maxManifestSize  = int64(2 << 20)
-	restoreLockWait  = 30 * time.Second
+	formatVersion         = 1
+	backupPrefix          = "full-backup-"
+	backupSuffix          = ".tar.gz"
+	backupEncryptedSuffix = ".tar.gz.enc"
+	manifestName          = "manifest.json"
+	pendingName           = "full-restore-pending.json"
+	stagedName            = ".full-restore-staged.tar.gz"
+	lastReportName        = "last-full-restore.json"
+	backupDirName         = "backups"
+	preRestorePrefix      = "pre-full-restore-"
+	maxEntrySize          = int64(8 << 30) // 8 GiB per file
+	maxManifestSize       = int64(2 << 20)
+	restoreLockWait       = 30 * time.Second
 )
 
 // Archive extraction budgets. These are variables so tests can lower them
@@ -66,6 +67,7 @@ type BackupOptions struct {
 	Workspace    string
 	MemoryDBPath string
 	Retention    int
+	Passphrase   string
 }
 
 // BackupInfo is the dashboard/CLI view of a full archive.
@@ -75,6 +77,7 @@ type BackupInfo struct {
 	CreatedAt string   `json:"created_at"`
 	Scope     string   `json:"scope"`
 	Files     int      `json:"files"`
+	Encrypted bool     `json:"encrypted,omitempty"`
 	Excluded  []string `json:"excluded,omitempty"`
 	Error     string   `json:"error,omitempty"`
 }
@@ -87,6 +90,7 @@ type RestoreStatus struct {
 	SHA256           string `json:"sha256,omitempty"`
 	RequestedAt      string `json:"requested_at,omitempty"`
 	TargetWorkspace  string `json:"target_workspace,omitempty"`
+	Encrypted        bool   `json:"encrypted,omitempty"`
 	Migrate          bool   `json:"migrate"`
 	UnverifiedLedger bool   `json:"unverified_ledger,omitempty"`
 	RestartRequired  bool   `json:"restart_required"`
@@ -115,6 +119,7 @@ type pendingRestore struct {
 	ConfigPath            string `json:"config_path"`
 	TargetWorkspace       string `json:"target_workspace"`
 	MemoryDBPath          string `json:"memory_db_path,omitempty"`
+	Encrypted             bool   `json:"encrypted,omitempty"`
 	Migrate               bool   `json:"migrate"`
 	AllowUnverifiedLedger bool   `json:"allow_unverified_ledger,omitempty"`
 	RequestedAt           string `json:"requested_at"`

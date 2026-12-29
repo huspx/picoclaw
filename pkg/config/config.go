@@ -36,6 +36,7 @@ type Config struct {
 	Devices   DevicesConfig   `json:"devices"             yaml:"-"`
 	Voice     VoiceConfig     `json:"voice"               yaml:"voice"`
 	Memory    MemoryConfig    `json:"memory,omitempty"    yaml:"-"`
+	Backup    BackupConfig    `json:"backup,omitzero"     yaml:"backup,omitempty"`
 	// UsageBudget configures optional token budget circuit breakers.
 	UsageBudget UsageBudgetConfig `json:"usage_budget,omitempty" yaml:"-"`
 	// ProactiveDelivery exposes a stable botId+targetId outbound API and the
@@ -64,6 +65,7 @@ type configPersistView struct {
 	Devices           DevicesConfig           `json:"devices"                      yaml:"-"`
 	Voice             VoiceConfig             `json:"voice"                        yaml:"voice"`
 	Memory            MemoryConfig            `json:"memory,omitempty"             yaml:"-"`
+	Backup            BackupConfig            `json:"backup,omitzero"              yaml:"backup,omitempty"`
 	UsageBudget       UsageBudgetConfig       `json:"usage_budget,omitempty"       yaml:"-"`
 	ProactiveDelivery ProactiveDeliveryConfig `json:"proactive_delivery,omitempty" yaml:"-"`
 	BuildInfo         BuildInfo               `json:"build_info,omitempty"         yaml:"-"`
@@ -86,6 +88,7 @@ func newConfigPersistView(cfg *Config, version int, models SecureModelList) conf
 		Devices:           cfg.Devices,
 		Voice:             cfg.Voice,
 		Memory:            cfg.Memory,
+		Backup:            cfg.Backup,
 		UsageBudget:       cfg.UsageBudget,
 		ProactiveDelivery: cfg.ProactiveDelivery,
 		BuildInfo:         cfg.BuildInfo,

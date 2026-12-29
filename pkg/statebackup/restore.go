@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -63,7 +64,7 @@ func requestFullRestore(
 	}
 	home := filepath.Clean(opts.Home)
 	name := strings.TrimSpace(archiveName)
-	if filepath.Base(name) != name || !strings.HasPrefix(name, backupPrefix) || !strings.HasSuffix(name, backupSuffix) {
+	if filepath.Base(name) != name || !isFullArchiveName(name) {
 		return RestoreStatus{}, fmt.Errorf("statebackup: invalid archive name")
 	}
 	backupDir := backupDirFor(home)
@@ -84,6 +85,13 @@ func requestFullRestore(
 	if _, err := os.Stat(archivePath); err != nil {
 		return RestoreStatus{}, fmt.Errorf("statebackup: archive not found: %w", err)
 	}
+	encrypted, err := isEncryptedArchive(archivePath, name)
+	if err != nil {
+		return RestoreStatus{}, err
+	}
+	if encrypted && strings.TrimSpace(opts.Passphrase) == "" {
+		return RestoreStatus{}, fmt.Errorf("statebackup: passphrase is required to restore an encrypted full backup")
+	}
 	if pending, err := readMemoryPending(opts.Workspace, opts.MemoryDBPath); err != nil {
 		return RestoreStatus{}, err
 	} else if pending {
@@ -96,7 +104,18 @@ func requestFullRestore(
 		return RestoreStatus{}, err
 	}
 	defer os.RemoveAll(verifyDir)
-	if _, err := extractAndVerify(ctx, archivePath, verifyDir); err != nil {
+	sourceArchive := archivePath
+	if encrypted {
+		sourceArchive = filepath.Join(verifyDir, "decrypted"+backupSuffix)
+		if _, decErr := backupcrypto.DecryptFile(
+			archivePath,
+			sourceArchive,
+			strings.TrimSpace(opts.Passphrase),
+		); decErr != nil {
+			return RestoreStatus{}, decErr
+		}
+	}
+	if _, err := extractAndVerify(ctx, sourceArchive, verifyDir); err != nil {
 		return RestoreStatus{}, err
 	}
 	if !allowUnverified {
@@ -104,12 +123,12 @@ func requestFullRestore(
 			return RestoreStatus{}, err
 		}
 	}
-	sha, size, err := fileHash(archivePath)
+	sha, size, err := fileHash(sourceArchive)
 	if err != nil {
 		return RestoreStatus{}, err
 	}
 	staged := filepath.Join(home, stagedName)
-	if err := copyFileAtomic(archivePath, staged); err != nil {
+	if err := copyFileAtomic(sourceArchive, staged); err != nil {
 		return RestoreStatus{}, err
 	}
 	pending := pendingRestore{
@@ -121,6 +140,7 @@ func requestFullRestore(
 		ConfigPath:            opts.ConfigPath,
 		TargetWorkspace:       opts.Workspace,
 		MemoryDBPath:          portableMemoryDBPath(opts.Workspace, opts.MemoryDBPath),
+		Encrypted:             encrypted,
 		Migrate:               migrate,
 		AllowUnverifiedLedger: allowUnverified,
 		RequestedAt:           time.Now().UTC().Format(time.RFC3339),
@@ -135,6 +155,7 @@ func requestFullRestore(
 		SHA256:           sha,
 		RequestedAt:      pending.RequestedAt,
 		TargetWorkspace:  opts.Workspace,
+		Encrypted:        encrypted,
 		Migrate:          migrate,
 		UnverifiedLedger: allowUnverified,
 		RestartRequired:  true,
@@ -161,6 +182,7 @@ func FullRestoreStatusFor(home string) (RestoreStatus, error) {
 		SHA256:           pending.SHA256,
 		RequestedAt:      pending.RequestedAt,
 		TargetWorkspace:  pending.TargetWorkspace,
+		Encrypted:        pending.Encrypted,
 		Migrate:          pending.Migrate,
 		UnverifiedLedger: pending.AllowUnverifiedLedger,
 		RestartRequired:  true,

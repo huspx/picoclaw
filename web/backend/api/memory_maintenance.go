@@ -14,16 +14,19 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agent"
+	"github.com/sipeed/picoclaw/pkg/backupcrypto"
+	"github.com/sipeed/picoclaw/pkg/backupsync"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/statebackup"
 )
 
 const (
-	maxBackupUploadBytes    int64 = 256 << 20 // 256 MiB
-	memoryBackupFilePrefix        = "memory-backup-"
-	fullBackupFilePrefix          = "full-backup-"
-	backupArchiveFileSuffix       = ".tar.gz"
+	maxBackupUploadBytes         int64 = 256 << 20 // 256 MiB
+	memoryBackupFilePrefix             = "memory-backup-"
+	fullBackupFilePrefix               = "full-backup-"
+	backupArchiveFileSuffix            = ".tar.gz"
+	backupEncryptedArchiveSuffix       = ".tar.gz.enc"
 )
 
 func (h *Handler) handleMemoryLedgerHealth(w http.ResponseWriter, r *http.Request) {
@@ -300,6 +303,7 @@ func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Reques
 			scope = strings.ToLower(strings.TrimSpace(body.Scope))
 		}
 	}
+	passphrase := cfg.Backup.Encryption.ActivePassphrase()
 	if scope == "full" {
 		info, err := statebackup.CreateFullBackup(r.Context(), statebackup.BackupOptions{
 			Home:         config.GetHome(),
@@ -307,10 +311,14 @@ func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Reques
 			Workspace:    cfg.Agents.Defaults.Workspace,
 			MemoryDBPath: cfg.Memory.DBPath,
 			Retention:    cfg.Memory.EffectiveBackupRetention(),
+			Passphrase:   passphrase,
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if cfg.Backup.Remote.Enabled && cfg.Backup.Remote.AutoSync {
+			backupsync.NewManager(config.GetHome()).TriggerAsync(context.Background(), cfg)
 		}
 		backups, _ := statebackup.ListFullBackups(config.GetHome())
 		writeJSON(w, http.StatusOK, map[string]any{"full_backup": info, "full_backups": backups})
@@ -325,10 +333,15 @@ func (h *Handler) handleMemoryCreateBackup(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	info, err := store.CreateBackup(r.Context())
+	info, err := store.CreateBackupWithOptions(r.Context(), memstore.BackupCreateOptions{
+		Passphrase: passphrase,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if cfg.Backup.Remote.Enabled && cfg.Backup.Remote.AutoSync {
+		backupsync.NewManager(config.GetHome()).TriggerAsync(context.Background(), cfg)
 	}
 	backups, err := store.ListBackups()
 	if err != nil {
@@ -354,7 +367,9 @@ func validateBackupArchiveName(name, scope string) (string, error) {
 	if scope == "full" {
 		prefix = fullBackupFilePrefix
 	}
-	if !strings.HasPrefix(cleaned, prefix) || !strings.HasSuffix(cleaned, backupArchiveFileSuffix) {
+	if !strings.HasPrefix(cleaned, prefix) ||
+		(!strings.HasSuffix(cleaned, backupArchiveFileSuffix) &&
+			!strings.HasSuffix(cleaned, backupEncryptedArchiveSuffix)) {
 		return "", fmt.Errorf("invalid backup file name")
 	}
 	return cleaned, nil
@@ -415,7 +430,11 @@ func (h *Handler) handleMemoryDownloadBackup(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/gzip")
+	contentType := "application/gzip"
+	if backupcrypto.IsEncryptedName(name) {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeFile(w, r, fullPath)
@@ -509,6 +528,16 @@ func (h *Handler) handleMemoryUploadBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	isEncryptedUpload := header != nil && backupcrypto.IsEncryptedName(header.Filename)
+	if !isEncryptedUpload {
+		if magicEnc, encErr := backupcrypto.IsEncryptedFile(tmpPath); encErr == nil && magicEnc {
+			isEncryptedUpload = true
+		}
+	}
+	suffix := backupArchiveFileSuffix
+	if isEncryptedUpload {
+		suffix = backupEncryptedArchiveSuffix
+	}
 	prefix := memoryBackupFilePrefix
 	if scope == "full" {
 		prefix = fullBackupFilePrefix
@@ -517,12 +546,14 @@ func (h *Handler) handleMemoryUploadBackup(w http.ResponseWriter, r *http.Reques
 		"%supload-%s%s",
 		prefix,
 		time.Now().UTC().Format("20060102-150405"),
-		backupArchiveFileSuffix,
+		suffix,
 	)
 	if header != nil {
 		if candidate, nameErr := validateBackupArchiveName(header.Filename, scope); nameErr == nil {
-			if _, statErr := os.Stat(filepath.Join(backupDir, candidate)); errors.Is(statErr, os.ErrNotExist) {
-				targetName = candidate
+			if isEncryptedUpload == backupcrypto.IsEncryptedName(candidate) {
+				if _, statErr := os.Stat(filepath.Join(backupDir, candidate)); errors.Is(statErr, os.ErrNotExist) {
+					targetName = candidate
+				}
 			}
 		}
 	}
@@ -532,13 +563,24 @@ func (h *Handler) handleMemoryUploadBackup(w http.ResponseWriter, r *http.Reques
 			"%supload-%d%s",
 			prefix,
 			time.Now().UTC().UnixNano(),
-			backupArchiveFileSuffix,
+			suffix,
 		)
 		finalPath = filepath.Join(backupDir, targetName)
 	}
+	uploadPassphrase := strings.TrimSpace(r.FormValue("passphrase"))
 
 	if scope == "full" {
-		if _, err := statebackup.VerifyArchive(tmpPath); err != nil {
+		if isEncryptedUpload {
+			if uploadPassphrase != "" {
+				if _, err := statebackup.VerifyArchiveWithPassphrase(tmpPath, uploadPassphrase); err != nil {
+					writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+					return
+				}
+			} else if _, err := backupcrypto.InspectHeaderFile(tmpPath); err != nil {
+				writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+				return
+			}
+		} else if _, err := statebackup.VerifyArchive(tmpPath); err != nil {
 			writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
 			return
 		}
@@ -558,10 +600,39 @@ func (h *Handler) handleMemoryUploadBackup(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	verified, err := store.VerifyBackupArchiveFile(r.Context(), tmpPath, false)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
-		return
+	var verified memstore.BackupInfo
+	if isEncryptedUpload {
+		if uploadPassphrase != "" {
+			verified, err = store.VerifyBackupArchiveFileWithPassphrase(r.Context(), tmpPath, uploadPassphrase, false)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+				return
+			}
+		} else {
+			hdr, hdrErr := backupcrypto.InspectHeaderFile(tmpPath)
+			if hdrErr != nil {
+				writeError(w, http.StatusBadRequest, "backup verification failed: "+hdrErr.Error())
+				return
+			}
+			stat, statErr := os.Stat(tmpPath)
+			var size int64
+			if statErr == nil {
+				size = stat.Size()
+			}
+			verified = memstore.BackupInfo{
+				Name:          targetName,
+				Size:          size,
+				CreatedAt:     hdr.CreatedAt,
+				SchemaVersion: hdr.SchemaVersion,
+				Encrypted:     true,
+			}
+		}
+	} else {
+		verified, err = store.VerifyBackupArchiveFile(r.Context(), tmpPath, false)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "backup verification failed: "+err.Error())
+			return
+		}
 	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		writeError(w, http.StatusInternalServerError, "store backup archive: "+err.Error())
@@ -580,10 +651,11 @@ func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	body, err := decodeBody[struct {
-		Name    string `json:"name"`
-		Scope   string `json:"scope"`
-		Migrate bool   `json:"migrate"`
-		Confirm bool   `json:"confirm"`
+		Name       string `json:"name"`
+		Scope      string `json:"scope"`
+		Migrate    bool   `json:"migrate"`
+		Confirm    bool   `json:"confirm"`
+		Passphrase string `json:"passphrase"`
 	}](w, r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -592,6 +664,10 @@ func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Reque
 	if !body.Confirm {
 		writeError(w, http.StatusBadRequest, "restore requires confirm=true")
 		return
+	}
+	passphrase := strings.TrimSpace(body.Passphrase)
+	if passphrase == "" {
+		passphrase = strings.TrimSpace(cfg.Backup.Encryption.Passphrase.String())
 	}
 	scope := strings.ToLower(strings.TrimSpace(body.Scope))
 	if scope == "" {
@@ -603,6 +679,7 @@ func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Reque
 			ConfigPath:   h.configPath,
 			Workspace:    cfg.Agents.Defaults.Workspace,
 			MemoryDBPath: cfg.Memory.DBPath,
+			Passphrase:   passphrase,
 		}, body.Name, body.Migrate)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -624,7 +701,7 @@ func (h *Handler) handleMemoryRestoreBackup(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	status, err := store.RequestRestore(r.Context(), body.Name, body.Migrate)
+	status, err := store.RequestRestoreWithPassphrase(r.Context(), body.Name, body.Migrate, passphrase)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

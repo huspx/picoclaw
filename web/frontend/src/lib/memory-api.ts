@@ -506,6 +506,7 @@ export interface MemoryBackupInfo {
   scope?: string
   files?: number
   excluded?: string[]
+  encrypted?: boolean
   error?: string
   warning?: string
 }
@@ -517,6 +518,7 @@ export interface FullRestoreStatus {
   sha256?: string
   requested_at?: string
   target_workspace?: string
+  encrypted?: boolean
   migrate: boolean
   restart_required: boolean
 }
@@ -554,6 +556,7 @@ export interface MemoryRestoreStatus {
   archive_size?: number
   sha256?: string
   schema_version?: number
+  encrypted?: boolean
   migrate: boolean
   requested_at?: string
   restart_required: boolean
@@ -762,14 +765,27 @@ export const memoryApi = {
     name: string,
     migrate: boolean,
     scope: "memory" | "full" = "memory",
-  ) =>
-    request<MemoryRestoreStatus | FullRestoreStatus>(
+    passphrase?: string,
+  ) => {
+    const body: {
+      name: string
+      migrate: boolean
+      scope: "memory" | "full"
+      confirm: boolean
+      passphrase?: string
+    } = { name, migrate, scope, confirm: true }
+    const trimmed = passphrase?.trim() ?? ""
+    if (trimmed.length > 0) {
+      body.passphrase = trimmed
+    }
+    return request<MemoryRestoreStatus | FullRestoreStatus>(
       "/api/memory/backups/restore",
       {
         method: "POST",
-        body: JSON.stringify({ name, migrate, scope, confirm: true }),
+        body: JSON.stringify(body),
       },
-    ),
+    )
+  },
   cancelRestore: (scope: "memory" | "full" = "memory") => {
     const q = new URLSearchParams({ scope }).toString()
     return request<MemoryRestoreStatus | FullRestoreStatus>(
@@ -781,10 +797,18 @@ export const memoryApi = {
     const q = new URLSearchParams({ scope }).toString()
     return `/api/memory/backups/${encodeURIComponent(name)}/download?${q}`
   },
-  uploadBackup: async (file: File, scope: "memory" | "full" = "memory") => {
+  uploadBackup: async (
+    file: File,
+    scope: "memory" | "full" = "memory",
+    passphrase?: string,
+  ) => {
     const form = new FormData()
     form.append("file", file)
     form.append("scope", scope)
+    const trimmed = passphrase?.trim() ?? ""
+    if (trimmed.length > 0) {
+      form.append("passphrase", trimmed)
+    }
     const q = new URLSearchParams({ scope }).toString()
     const res = await launcherFetch(`/api/memory/backups/upload?${q}`, {
       method: "POST",
