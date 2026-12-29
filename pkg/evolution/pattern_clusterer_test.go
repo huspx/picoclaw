@@ -415,3 +415,41 @@ func assertClustererMarksAllAcceptedEvidenceClustered(
 		t.Fatalf("clusteredIDs = %v, want all accepted evidence IDs", clusteredIDs)
 	}
 }
+
+func TestLLMPatternClusterer_SkipsLLMWhenTasksEmpty(t *testing.T) {
+	provider := &countingReceiverProvider{resp: `{"clusters":[]}`}
+	clusterer := evolution.NewLLMPatternClusterer(
+		provider,
+		"modelA",
+		evolution.NewHeuristicPatternClusterer(1, nil),
+		1,
+		nil,
+	)
+
+	patterns, clusteredIDs, err := clusterer.BuildPatterns(context.Background(), "workspace-a", nil, nil)
+	if err != nil {
+		t.Fatalf("BuildPatterns(empty): %v", err)
+	}
+	if len(patterns) != 0 || len(clusteredIDs) != 0 {
+		t.Fatalf("BuildPatterns(empty) = (%v, %v), want empty", patterns, clusteredIDs)
+	}
+
+	patterns, clusteredIDs, err = clusterer.BuildPatternsWithEvidence(
+		context.Background(),
+		"workspace-a",
+		nil,
+		nil,
+		nil,
+		0.8,
+	)
+	if err != nil {
+		t.Fatalf("BuildPatternsWithEvidence(empty): %v", err)
+	}
+	if len(patterns) != 0 || len(clusteredIDs) != 0 {
+		t.Fatalf("BuildPatternsWithEvidence(empty) = (%v, %v), want empty", patterns, clusteredIDs)
+	}
+
+	if provider.calls != 0 {
+		t.Fatalf("expected 0 LLM calls when tasks are empty, got %d", provider.calls)
+	}
+}

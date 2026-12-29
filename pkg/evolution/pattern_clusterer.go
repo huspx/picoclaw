@@ -157,6 +157,9 @@ func (c *LLMPatternClusterer) BuildPatterns(
 	if fallback == nil {
 		fallback = NewHeuristicPatternClusterer(c.minCount, c.now)
 	}
+	if len(tasks) == 0 {
+		return fallback.BuildPatterns(ctx, workspace, tasks, existing)
+	}
 	if c.provider == nil || !allRecordsExternallyEvaluable(c.provider, tasks) {
 		return fallback.BuildPatterns(ctx, workspace, tasks, existing)
 	}
@@ -210,6 +213,17 @@ func (c *LLMPatternClusterer) BuildPatternsWithEvidence(
 	fallback := c.fallback
 	if fallback == nil {
 		fallback = NewHeuristicPatternClusterer(c.minCount, c.now)
+	}
+	if len(successfulTasks) == 0 && len(evidenceTasks) == 0 {
+		return buildFallbackPatternsWithEvidence(
+			ctx,
+			fallback,
+			workspace,
+			successfulTasks,
+			evidenceTasks,
+			existing,
+			minSuccessRatio,
+		)
 	}
 	if c.provider == nil ||
 		!allRecordsExternallyEvaluable(c.provider, successfulTasks) ||

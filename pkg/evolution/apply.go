@@ -44,6 +44,18 @@ func (a *Applier) ApplyDraft(ctx context.Context, workspace string, draft SkillD
 	return nil
 }
 
+func (a *Applier) lockSkillPath(
+	ctx context.Context,
+	workspace, skillPath string,
+	mode resourcelock.Mode,
+) (func(), error) {
+	rootDir := strings.TrimSpace(a.paths.RootDir)
+	if rootDir == "" {
+		rootDir = NewPaths(workspace, "").RootDir
+	}
+	return lockStoreFileInDirWithContext(ctx, filepath.Join(rootDir, ".locks"), skillPath, mode)
+}
+
 func (a *Applier) applyDraftWithRollback(
 	ctx context.Context,
 	workspace string,
@@ -62,7 +74,7 @@ func (a *Applier) applyDraftWithRollback(
 	skillDir := filepath.Join(skillsRoot, draft.TargetSkillName)
 	skillPath := filepath.Join(skillDir, "SKILL.md")
 
-	unlock, err := lockStoreFileWithContext(ctx, skillPath, resourcelock.Exclusive)
+	unlock, err := a.lockSkillPath(ctx, workspace, skillPath, resourcelock.Exclusive)
 	if err != nil {
 		return "", nil, err
 	}

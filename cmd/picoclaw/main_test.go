@@ -43,6 +43,7 @@ func TestNewPicoclawCommand(t *testing.T) {
 		"config",
 		"cron",
 		"doctor",
+		"evolution",
 		"gateway",
 		"mcp",
 		"memory",

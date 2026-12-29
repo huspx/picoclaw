@@ -437,7 +437,7 @@ func (a *Applier) RollbackSkill(
 	}
 
 	skillPath := filepath.Join(workspace, "skills", skillName, "SKILL.md")
-	unlock, err := lockStoreFileWithContext(ctx, skillPath, resourcelock.Exclusive)
+	unlock, err := a.lockSkillPath(ctx, workspace, skillPath, resourcelock.Exclusive)
 	if err != nil {
 		return RollbackResult{}, err
 	}

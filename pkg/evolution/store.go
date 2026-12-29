@@ -695,11 +695,21 @@ func isInvalidJSON(err error) bool {
 const storeLockTimeout = 15 * time.Second
 
 func lockStoreFileWithContext(ctx context.Context, path string, mode resourcelock.Mode) (func(), error) {
+	return lockStoreFileInDirWithContext(ctx, filepath.Join(filepath.Dir(path), ".locks"), path, mode)
+}
+
+func lockStoreFileInDirWithContext(
+	ctx context.Context,
+	lockDir, path string,
+	mode resourcelock.Mode,
+) (func(), error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	unlockMem := lockStoreFile(path)
-	lockDir := filepath.Join(filepath.Dir(path), ".locks")
+	if strings.TrimSpace(lockDir) == "" {
+		lockDir = filepath.Join(filepath.Dir(path), ".locks")
+	}
 	handle, err := resourcelock.Acquire(ctx, lockDir, storeLockTimeout, resourcelock.PathSpec(path, mode))
 	if err != nil {
 		unlockMem()
