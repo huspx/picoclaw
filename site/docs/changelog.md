@@ -5,7 +5,19 @@ title: Changelog
 
 # Changelog
 
-## 1.3.8 — current stable
+## 1.4.0 — current stable
+
+1.4.0 adds memory sensitivity capture, manual Agent Self-Evolution runs and safe rollbacks, reply references for 4 more IM channels, streaming encrypted backups with WebDAV/S3 remote sync, a standalone SQLite RAG knowledge base, and graceful shutdown worker-drain fixes.
+
+- **Memory sensitivity capture (`memory.sensitivity_capture`)**: supports `off` / `explicit_only` / `on` (default `explicit_only`) across automatic extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
+- **Agent Self-Evolution manual runs & safe rollback**: manual single cold-path trigger with run report, automatic snapshots on skill apply, diff preview and drift detection (with forced rollback option), `pre-rollback` backup before restore, isolated skill lock dirs, `picoclaw evolution` CLI, `/api/evolution/*` and `/config` Evolution panel.
+- **IM reply references**: OneBot, Matrix, Slack and DingTalk adopt the unified `ReplyReference` layer (text + quoted images, degradation reason codes, isolated in `<im_reply_to>`), bringing total coverage to 11 channels (`wecomapp`, Email and LINE remain unsupported).
+- **Encrypted archives & WebDAV/S3 remote sync**: top-level `backup` config (credentials in `.security.yml` only), `argon2id` streaming `.tar.gz.enc` encryption, pre-start staged decryption/restore, WebDAV/S3 test/list/sync/pull with scoped retention pruning, mandatory encryption for `backup.remote.sync_full`, `picoclaw memory backup --encrypt` / `memory remote` CLI and dynamic full-backup encryption notices.
+- **Standalone SQLite RAG knowledge base & `knowledge_search`**: isolated `<workspace>/knowledge/rag.db` (WAL, `trigram` / `unicode61` / `LIKE` fallback) plus `<workspace>/knowledge/docs/` and `manifest.json`; read-only `knowledge_search` disabled by default (private/group switches, `shared`-only in groups, `<knowledge_base_reference>` wrapping); full backups keep docs/manifest and exclude rebuildable `rag.db*`/`.locks/` with one-click rebuild; delete guards protect `rag.db*`; `tools.knowledge` excluded from `.security.yml`; `picoclaw knowledge` CLI and `/knowledge` page (including settings for `db_path`, `embedding_model`, `max_file_size_mb`, `max_total_size_mb`, `top_k` and `min_score`).
+- **Graceful shutdown reliability**: agent drains tracked background workers before shutdown and gateway keeps the run context alive during drain.
+- **Upgrade & known boundaries**: `backup` and `tools.knowledge` are disabled by default; Slack quoted messages require `channels:history`, `groups:history` and `mpim:history`; `wecomapp`/Email/LINE reply references, CalDAV, Telegram Widgets/TON/payments and macOS notarization remain unimplemented.
+
+## 1.3.8 — previous stable
 
 1.3.8 adds OpenAI-compatible image generation and single-reference editing, Telegram Bot API 10.5 settings sync and ephemeral approvals, and closes seven reliability audit items.
 

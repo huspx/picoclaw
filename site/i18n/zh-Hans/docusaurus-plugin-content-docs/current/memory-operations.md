@@ -8,6 +8,11 @@ sidebar_label: 运维与恢复
 
 长期记忆采用故障关闭策略。缺对象的数据库、身份损坏的账本、未解决的遗忘义务或不完整的清理，都会让长期记忆在 owner 处理前不可用。普通聊天可以在无记忆状态下继续，dashboard 与 CLI 仍可用于修复。
 
+## 1.4.0 行为说明
+
+- **敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入待审核队列。
+- **归档加密与远端同步**：新增顶层 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3`，开启 `sync_full` 时强制启用加密）；口令与远端凭据仅存 `.security.yml`，整机备份提醒文案动态联动加密状态。
+
 ## 1.3.8 行为说明
 
 - 记忆 Schema 与 API 无变更：1.3.8 主要新增图片生成/编辑、Telegram Bot API 10.5 设置与可靠性修复，长期记忆契约不变。

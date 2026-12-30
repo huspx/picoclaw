@@ -5,11 +5,20 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.3.8 from what is explicitly not wired. A
+This page separates what is shipped in 1.4.0 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.4.0
+
+- **Memory sensitivity capture (`memory.sensitivity_capture`)**: supports `off` / `explicit_only` / `on` (default `explicit_only`), wired across extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
+- **Agent Self-Evolution manual runs & safe rollback**: manual single cold-path trigger with run report, automatic snapshots on skill apply, diff preview and drift detection (forced rollback option), `pre-rollback` backup before rollback, `picoclaw evolution` CLI, `/api/evolution/*` and `/config` Evolution panel.
+- **IM reply references (4 more channels)**: OneBot, Matrix, Slack and DingTalk join the unified `ReplyReference` layer (11 channels supported; WeCom App, Email and LINE remain unsupported).
+- **Encrypted archives & WebDAV/S3 remote sync**: top-level `backup` config (secrets in `.security.yml` only), `argon2id` streaming `.tar.gz.enc` encryption, staged pre-start decryption/restore, WebDAV/S3 sync/pull with retention pruning, mandatory encryption for `backup.remote.sync_full`, CLI/dashboard controls and dynamic full-backup encryption notices.
+- **Standalone SQLite RAG knowledge base & `knowledge_search`**: `<workspace>/knowledge/rag.db` (WAL, `trigram` / `unicode61` / `LIKE` fallback) plus managed docs/manifest, read-only `knowledge_search` (disabled by default, `shared`-only in groups), delete guards, `tools.knowledge` excluded from `.security.yml`, `picoclaw knowledge` CLI and `/knowledge` page (with 6-field settings form).
+- **Graceful shutdown reliability**: agent drains tracked background workers before shutdown and gateway keeps the run context alive during drain.
 
 ## Shipped in 1.3.8
 
@@ -349,23 +358,23 @@ the parity target, not a runtime dependency.
 
 ## IM channel parity follow-ups
 
-1.3.8 retains these capabilities; the items below are the remaining follow-ups.
+1.4.0 retains these capabilities; the items below are the remaining follow-ups.
 
 Deferred:
 
 - Matrix encryption UX: device verification, key backup/SSSS and cross-signing
-  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.3.8.
+  UI. 1.0.1 introduced encrypted text, notice and media events, which remain active in 1.4.0.
 - Real-account acceptance for the channels above; current tests use mock
   transports.
 - Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web (other IM channels use text fallback).
-- Quoted-message context for WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`). Slack, OneBot, Matrix and DingTalk are now supported alongside the original 7 channels.
+- Quoted-message context for WeCom App, Email and LINE (see `docs/design/im-reply-reference-followup.zh.md`). Slack, OneBot, Matrix and DingTalk shipped in 1.4.0 alongside the original 7 channels.
 - Office Connector is explicitly out of scope: it is an AI Office cloud
   connector, not an IM channel.
 
 ## Reserved but not wired
 
 The following exist as configuration fields, tables or APIs, but are not active
-production capabilities in 1.3.8:
+production capabilities in 1.4.0:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its
   console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.

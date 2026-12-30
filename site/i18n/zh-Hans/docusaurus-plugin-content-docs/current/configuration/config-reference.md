@@ -13,6 +13,14 @@ title: 完整配置参考
 
 ![Web UI 模型配置](/img/providers/webuimodel.png)
 
+## 1.4.0 行为说明
+
+配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.4.0 新增可选配置字段：
+
+- `memory.sensitivity_capture`：`"off"` / `"explicit_only"` / `"on"`（默认 `"explicit_only"`），接入自动抽取、`memory` 工具与「记忆 → 设置」。
+- `backup`：顶层可选对象，包含 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3` 同步与保留裁剪）；口令与远端凭据仅保存在 `.security.yml`，开启 `backup.remote.sync_full` 强制要求开启加密。
+- `tools.knowledge`：可选的独立 SQLite RAG 知识库配置（默认关闭，已从 `.security.yml` 排除），亦可在 `/knowledge` 页面直接编辑。
+
 ## 1.3.8 行为说明
 
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.3.8 新增可选字段：

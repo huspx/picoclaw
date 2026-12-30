@@ -7,7 +7,7 @@ sidebar_label: Schema v4 and migration
 # Memory schema v4 and migration
 
 The main PicoClaw database schema is **v4**. PicoClaw 0.7.0 introduced the single
-`v3 → v4` migration segment. 0.7.25 through 1.3.8 do not change the main schema version;
+`v3 → v4` migration segment. 0.7.25 through 1.4.0 do not change the main schema version;
 they only add tables and columns to the independent `forget-ledger.db`. In 1.3.5, the
 ledger adds `ledger_keys` (HMAC key rotation) and `origin_retractions` (cross-backup
 retraction sync), while multi-domain relationship state and capsules remain zero-migration

@@ -11,9 +11,9 @@ PicoClaw is a self-hosted personal AI assistant written in Go. It runs on a lapt
 home server or a small board, connects to the chat apps you already use, executes
 tools, and keeps a workspace you own.
 
-This documentation follows the **`wenyinos/picoclaw` fork** at release **1.3.8**. The
+This documentation follows the **`wenyinos/picoclaw` fork** at release **1.4.0**. The
 upstream project is [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw). The fork's
-0.7–1.3.8 version numbers are an independent release line and do not correspond to
+0.7–1.4.0 version numbers are an independent release line and do not correspond to
 upstream tags; upstream's latest release is v0.3.1.
 
 `dsh-im` refers to the IM channel plugin for DeepSeek Harness (DSH), an external
@@ -22,7 +22,7 @@ target; dsh-im is not a PicoClaw runtime dependency.
 
 ## Why this fork
 
-The 0.7–1.3.8 lines turn the memory V4 foundation into a governed, fail-closed memory
+The 0.7–1.4.0 lines turn the memory V4 foundation into a governed, fail-closed memory
 system and add the dsh-im IM capability surface:
 
 | Area | What you get |
@@ -35,6 +35,17 @@ system and add the dsh-im IM capability surface:
 | 🖥️ **Companion dashboard** | `/memory` provides overview, search, review, relationship/persona editing, settings, Database maintenance and the 0.7.26 upgrade wizard. |
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
+
+## What's new in 1.4.0
+
+1.4.0 adds memory sensitivity capture, manual Agent Self-Evolution runs and safe rollbacks, reply references for four more IM channels, encrypted WebDAV/S3 backups, a standalone SQLite RAG knowledge base, and graceful shutdown worker-drain fixes.
+
+- **Memory sensitivity capture (`memory.sensitivity_capture`)** — supports `off` / `explicit_only` / `on` (default `explicit_only`), wired across extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
+- **Agent Self-Evolution manual runs & rollback** — trigger a single cold-path run with a structured report, auto-snapshot applied skills, preview diffs with drift detection (forced rollback option) and take a `pre-rollback` backup before restoring, via `picoclaw evolution`, `/api/evolution/*` or the `/config` Evolution panel.
+- **IM reply references (4 more channels)** — OneBot, Matrix, Slack and DingTalk adopt the unified `ReplyReference` layer (text + quoted image downloads, degradation reason codes, isolated in `<im_reply_to>`), bringing total coverage to 11 channels.
+- **Encrypted archives & WebDAV/S3 remote sync** — top-level `backup` config adds `argon2id` streaming `.tar.gz.enc` encryption, pre-start staged decryption/restore and WebDAV/S3 sync/pull with retention pruning. Credentials stay in `.security.yml`, `backup.remote.sync_full` enforces encryption, and full-backup notices dynamically reflect encryption status.
+- **Standalone SQLite RAG knowledge base** — isolated `<workspace>/knowledge/rag.db` (WAL, `trigram` / `unicode61` / `LIKE` fallback) plus managed docs, read-only `knowledge_search` (private/group switches, `shared`-only in groups, `<knowledge_base_reference>` wrapping), delete guards, `picoclaw knowledge` CLI and a dedicated `/knowledge` page with a settings form.
+- **Graceful shutdown reliability** — agent drains tracked background workers before exiting and gateway keeps the run context alive during shutdown drain.
 
 ## What's new in 1.3.8
 

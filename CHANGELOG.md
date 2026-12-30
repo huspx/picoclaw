@@ -1,5 +1,28 @@
 # 变更日志
 
+## v1.4.0
+
+1.4.0 基于 `v1.3.8`（`bedfb6a1`），新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库与 `knowledge_search` 工具，并修复优雅关停期间后台任务排空问题。完整说明见 [1.4.0 发布说明](docs/releases/v1.4.0.md)。
+
+### 新增
+
+- **记忆敏感捕获策略（`7481837d`）**：新增 `memory.sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）；密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列；已接入自动抽取、`memory` 工具与「记忆 → 设置」后台。
+- **Agent Self-Evolution 手动冷路径运行与安全回滚（`5645956e`、`3c8403cc`、`dfc6833a`）**：支持手动触发单次冷路径并返回运行报告、技能应用自动快照、回滚预览与漂移检测（支持强制回滚）以及回滚前自动 `pre-rollback` 备份；提供 `picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板入口；隔离技能锁目录并避免只读缺失文件创建锁目录。
+- **IM 4 渠道引用消息接入（`009decbe`）**：OneBot、Matrix、Slack 与钉钉接入统一 `ReplyReference` 语义层（引用文本与引用图片下载、降级原因码，不污染命令/审批判定），支持渠道增至 11 个（剩余 `wecomapp`、Email、LINE）。
+- **流式归档加密与 WebDAV / S3 远端同步（`73372b42`、`fe3bf6ed`）**：新增顶层 `backup` 配置（口令与远端凭据仅存 `.security.yml`），支持 `argon2id` 流式分块加密 `.tar.gz.enc`、启动前 staged 解密还原、WebDAV / S3 连接测试/同步/拉取与按类型裁剪；开启整机远端同步强制要求加密；提供 `picoclaw memory backup --encrypt` / `memory remote` CLI 与后台设置页，整机备份提醒文案动态联动加密状态。
+- **独立 SQLite RAG 本地知识库与 `knowledge_search` 工具（`5b58e26b`、`a1f93e24`、`add2cbab`、`fe3bf6ed`）**：新增独立 `<workspace>/knowledge/rag.db`（WAL，`trigram` / `unicode61` / `LIKE` 自动降级）与托管原文档 `<workspace>/knowledge/docs/` + `manifest.json`；默认关闭的只读 `knowledge_search` 工具支持私聊/群聊双开关（群聊仅限 `shared` 集合）与 `<knowledge_base_reference>` 边界包装；整机备份保留原文档与清单、排除可重建 `rag.db*` 与 `.locks/` 并支持还原后一键重建；新增 `rag.db*` 防误删保护、`picoclaw knowledge` CLI 及独立 `/knowledge` 管理页（含 `db_path`/`embedding_model`/`max_file_size_mb`/`max_total_size_mb`/`top_k`/`min_score` 参数设置表单）。
+
+### 修复
+
+- **优雅关停可靠性（`46da61da`、`e0068d5d`）**：Agent 关停前等待已跟踪后台 worker 排空，Gateway 在排空期间保持运行上下文存活，避免在途任务被提前截断。
+- **知识库配置归属修正（`add2cbab`）**：将 `tools.knowledge` 从 `.security.yml` 排除，避免普通配置字段被错误归入凭据文件。
+
+### 升级与已知边界
+
+- `backup` 与 `tools.knowledge` 默认关闭，旧配置可直接加载；`memory.sensitivity_capture` 默认 `explicit_only`。
+- 开启 `backup.remote.sync_full` 须先启用加密并设置口令；Slack 引用消息需补充 `channels:history` / `groups:history` / `mpim:history` 权限。
+- 剩余已知边界：`wecomapp` / Email / LINE 暂不支持入站引用消息；CalDAV 未立项；Telegram 交互式 Widgets、TON 钱包/Gift/支付与 `sendPaidMedia` 未接线；macOS Developer ID/公证未启用。
+
 ## v1.3.8
 
 1.3.8 基于 `v1.3.7`（`276ac73f`），新增 OpenAI 兼容生图/单参考图图生图编辑与 Telegram Bot API 10.5 能力，并收口 7 项代码审计遗留问题。完整说明见 [1.3.8 发布说明](docs/releases/v1.3.8.md)。

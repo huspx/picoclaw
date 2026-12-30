@@ -1082,4 +1082,4 @@ Disabled by default, with separate private/group switches:
 ### CLI & Dashboard
 
 - **CLI (`picoclaw knowledge`)**: `collection list|create|delete`, `ingest <file>`, `list`, `delete <doc-id>`, `search <query>`, `backfill`, `rebuild`, and `stats`.
-- **Dashboard (`/knowledge`)**: displays stats, manages collections, uploads/deletes documents, triggers embedding backfill, runs search debugging, and provides one-click index rebuild after a full restore.
+- **Dashboard (`/knowledge`)**: displays stats, manages collections, uploads/deletes documents, triggers embedding backfill, runs search debugging, provides one-click index rebuild after a full restore, and includes a settings form for `db_path`, `embedding_model`, `max_file_size_mb`, `max_total_size_mb`, `top_k`, and `min_score`.

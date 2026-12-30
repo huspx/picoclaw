@@ -58,6 +58,10 @@ The legacy top-level `channels` key and the flat channel layout are migrated to
 `channel_list` + `settings` when a version 2 config is loaded. New configs should use
 the current shape directly.
 
+## New in 1.4.0
+
+- **Reply references for 4 more channels**: OneBot, Matrix, Slack and DingTalk adopt the unified `ReplyReference` layer (quoted text and image downloads, degradation reason codes, isolated in `<im_reply_to>` without affecting commands/approvals), bringing total coverage to 11 channels (`wecomapp`, Email and LINE remain unsupported). Slack requires `channels:history`, `groups:history` and `mpim:history` bot scopes; missing scopes degrade gracefully.
+
 ## New in 1.3.8
 
 - **Telegram Bot API 10.5 settings**: optional `channels.<id>.settings.bot_settings` is applied via `setMySettings` at startup, and `settings.ephemeral_approvals` sends group approval prompts only to the requester (normal-message fallback when unsupported). See the Telegram channel page for the full field list.

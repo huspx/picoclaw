@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 1.3.8 都不改变主库 Schema，只给独立遗忘账本增加表。1.3.5 新增 `/incognito` 临时无记忆会话、持久化 `MemoryUseManifest` 依赖、LLM 与确定性事件时间抽取、B 阶段主题建议与时间线、沟通偏好提案、零迁移多域关系状态与 capsules，以及已生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
+当前 Schema 为 **v4**。从 0.7.25 到 1.4.0 都不改变主库 Schema，只给独立遗忘账本增加表。1.4.0 将 `memory.sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）接入自动抽取、`memory` 工具与「记忆 → 设置」，并新增顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`）与 `backup.remote`（WebDAV/S3）及动态整机备份加密提示。1.3.5 新增 `/incognito` 临时无记忆会话、持久化 `MemoryUseManifest` 依赖、LLM 与确定性事件时间抽取、B 阶段主题建议与时间线、沟通偏好提案、零迁移多域关系状态与 capsules，以及已生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
 
 ## 目录结构
 

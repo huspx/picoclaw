@@ -9,8 +9,8 @@ slug: /
 
 PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记本、家庭服务器或小板上，接入你常用的聊天应用，执行工具，并维护一个属于你的 workspace。
 
-本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.3.8** 版本。上游项目为
-[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.3.8
+本站文档对应 **`wenyinos/picoclaw` fork** 的 **1.4.0** 版本。上游项目为
+[`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)。本 fork 的 0.7–1.4.0
 版本号属于独立发布线，与上游 tag 不对应；上游最新 release 为 v0.3.1。
 
 `dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目。1.0.0 以其
@@ -18,7 +18,7 @@ PicoClaw 是用 Go 编写的自托管私人 AI 助手。它可以运行在笔记
 
 ## 这个分支的重点
 
-0.7–1.3.8 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
+0.7–1.4.0 系列把记忆 V4 基础变成受治理、故障关闭的记忆系统，并补齐 dsh-im 的
 IM 能力面：
 
 | 领域 | 能力 |
@@ -31,6 +31,17 @@ IM 能力面：
 | 🖥️ **陪伴控制台** | `/memory` 提供总览、搜索、复核、关系/人设编辑、设置、数据库维护以及 0.7.26 升级向导。 |
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
+
+## 1.4.0 新特性
+
+1.4.0 新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库，并修复优雅关停期间后台任务排空问题。
+
+- **记忆敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），已接入自动抽取、`memory` 工具与「记忆 → 设置」后台。密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列。
+- **Agent Self-Evolution 手动运行与安全回滚**：支持手动触发单次冷路径运行并返回报告，技能应用自动快照，回滚支持差异预览与漂移检测（提供强制回滚选项）及 `pre-rollback` 备份；提供 `picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
+- **IM 4 渠道引用消息接入**：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference` 语义层（引用文本与引用图片下载、降级原因码，隔离在 `<im_reply_to>`），总计覆盖 11 个渠道。
+- **归档加密与 WebDAV / S3 远端同步**：顶层 `backup` 配置新增 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原及 WebDAV/S3 同步与按类型裁剪；口令与凭据仅存于 `.security.yml`，开启 `backup.remote.sync_full` 时强制启用加密，整机备份提醒文案动态联动加密状态。
+- **独立 SQLite RAG 本地知识库**：`<workspace>/knowledge/rag.db`（WAL、`trigram`/`unicode61`/`LIKE` 自动降级）与托管原文档，默认关闭的只读 `knowledge_search`（私聊/群聊双开关、群聊仅限 `shared` 集合、`<knowledge_base_reference>` 包装）、防误删保护、`picoclaw knowledge` CLI 及带参数设置表单的 `/knowledge` 独立管理页。
+- **优雅关停可靠性**：Agent 关停前排空已跟踪后台 worker，Gateway 在排空期间保持运行上下文存活。
 
 ## 1.3.8 新特性
 

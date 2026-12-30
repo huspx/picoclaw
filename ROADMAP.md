@@ -4,11 +4,20 @@
 > acts and stays private — one Go binary, a portable workspace, and a governed SQLite
 > memory system.
 
-This page separates what ships in **1.3.8** from what is explicitly not wired. A
+This page separates what ships in **1.4.0** from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.4.0
+
+- **Memory sensitivity capture (`memory.sensitivity_capture`)**: supports `off` / `explicit_only` / `on` (default `explicit_only`), wired across automatic extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
+- **Agent Self-Evolution manual runs & safe rollback**: manual single cold-path trigger with run report, automatic snapshots on skill apply, diff preview and drift detection (with forced rollback option), `pre-rollback` backup before rollback, `picoclaw evolution` CLI, `/api/evolution/*` and `/config` panel controls; isolates skill lock dirs and skips empty LLM clustering.
+- **IM reply references (4 more channels)**: OneBot, Matrix, Slack and DingTalk adopt the unified `ReplyReference` layer (text + quoted image downloads, degradation reason codes, isolated in `<im_reply_to>`), bringing total coverage to **11 channels** (WeCom App, Email and LINE remain unsupported).
+- **Encrypted archives & WebDAV/S3 remote sync**: new top-level `backup` config (passphrase and remote secrets in `.security.yml` only), `argon2id` streaming `.tar.gz.enc` encryption, pre-start staged decryption/restore, WebDAV/S3 test/list/sync/pull with scoped retention pruning, mandatory encryption for `backup.remote.sync_full`, `picoclaw memory backup --encrypt` / `memory remote` CLI, dashboard settings and dynamic full-backup encryption notices.
+- **Standalone SQLite RAG knowledge base & `knowledge_search`**: isolated `<workspace>/knowledge/rag.db` (WAL, `trigram` / `unicode61` / `LIKE` fallback) plus managed `<workspace>/knowledge/docs/` and `manifest.json`; read-only `knowledge_search` disabled by default with private/group switches (group chats restricted to `shared` collections and `<knowledge_base_reference>` wrapping); full backups preserve source docs/manifest and exclude rebuildable `rag.db*`/`.locks/` with one-click rebuild; delete guards protect `rag.db*`; `tools.knowledge` excluded from `.security.yml`; `picoclaw knowledge` CLI and `/knowledge` page (including settings form for `db_path`, `embedding_model`, `max_file_size_mb`, `max_total_size_mb`, `top_k`, `min_score`).
+- **Graceful shutdown reliability**: agent drains tracked background workers before shutdown (`46da61da`) and gateway keeps the run context alive during drain (`e0068d5d`).
 
 ## Shipped in 1.3.8
 
@@ -139,32 +148,31 @@ the parity target, not a runtime dependency.
 
 ## Remaining Wave 4.3 optional pool
 
-Wave 1 and Phases 1–6 shipped in 1.3.0–1.3.5, and three Wave 4.3 items are already delivered (multi-agent visual editor and contextual group auto-reply in 1.3.6, OpenAI-compatible image provider / single-reference editing in 1.3.8). Remaining optional items are scoped individually as needed (tracked in [`docs/design/enhancement-roadmap-followup.zh.md`](./docs/design/enhancement-roadmap-followup.zh.md)):
+Wave 1 and Phases 1–6 shipped in 1.3.0–1.3.5, and five Wave 4.3 items are now delivered (multi-agent visual editor and contextual group auto-reply in 1.3.6, OpenAI-compatible image provider / single-reference editing in 1.3.8, standalone local document RAG and WebDAV/S3 encrypted off-site backups in 1.4.0). Remaining optional items are scoped individually as needed (tracked in [`docs/design/enhancement-roadmap-followup.zh.md`](./docs/design/enhancement-roadmap-followup.zh.md)):
 
-- **Standalone local document RAG**: isolated SQLite knowledge base separate from companion long-term memory.
 - **RSS feed digests**: XML feed subscriptions with existing SSRF protections.
 - **Video frame extraction + audio transcription**: local `ffmpeg` pipeline bounded inside the workspace.
 - **Local PDF parsing / headless browser**: evaluate image footprint and security boundaries before scoping.
-- **CalDAV calendar / S3 or WebDAV off-site backups**: external credentials stored only in `.security.yml`.
+- **CalDAV calendar**: external credentials stored only in `.security.yml`.
 - **Matrix E2EE verification UX**: interactive device verification, key backup/SSSS and cross-signing UI.
 
 ## IM channel parity follow-ups
 
-1.3.8 retains the IM capabilities above; the remaining follow-ups are:
+1.4.0 retains the IM capabilities above; the remaining follow-ups are:
 
-- **Matrix encryption UX**: interactive device verification, key backup/SSSS, and cross-signing management. Encrypted text, notice and media events shipped in 1.0.1 and remain active in 1.3.8.
+- **Matrix encryption UX**: interactive device verification, key backup/SSSS, and cross-signing management. Encrypted text, notice and media events shipped in 1.0.1 and remain active in 1.4.0.
 - **Real-account acceptance**: automated tests use `httptest`/mock transports; real-tenant acceptance for each platform remains a deployment step.
 - **Native approval buttons beyond Discord/Telegram/Feishu/QQ/Pico Web**: other IM channels use the text fallback.
-- **Quoted-message context gaps**: Slack, OneBot, Matrix, DingTalk, WeCom App, Email and LINE remain unsupported (see [`docs/design/im-reply-reference-followup.zh.md`](./docs/design/im-reply-reference-followup.zh.md)).
+- **Quoted-message context gaps**: WeCom App, Email and LINE remain unsupported (see [`docs/design/im-reply-reference-followup.zh.md`](./docs/design/im-reply-reference-followup.zh.md)). Slack, OneBot, Matrix and DingTalk shipped in 1.4.0, bringing total coverage to 11 channels.
 - **Office Connector** is explicitly out of the IM parity scope: it is an AI Office cloud connector, not an instant-messaging channel.
 
 ## Reserved but not wired
 
-The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.3.8**:
+The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.4.0**:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio splitting.
-- Reserved memory schema/config surfaces: `memory_actor_bindings`, `memory_processing_grants` tables and `sensitivity_capture` (defaults to `explicit_only`). (As of 1.3.8, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding` and contextual group auto-reply are implemented.)
+- Reserved memory schema surfaces: `memory_actor_bindings` and `memory_processing_grants` tables. (As of 1.4.0, `sensitivity_capture`, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding`, contextual group auto-reply, manual evolution runs/rollbacks, encrypted/remote backups and the standalone RAG knowledge base are implemented.)
 
 ## Explicit boundaries
 
@@ -190,7 +198,7 @@ The following exist as configuration fields, tables or APIs, but are not active 
 - [GitHub Releases](https://github.com/wenyinos/picoclaw/releases) — binaries and notes.
 - [Long-term memory](./docs/guides/memory.md) — the memory contract.
 - [Enhancement roadmap (Wave 1–4 & remaining pool)](./docs/design/enhancement-roadmap-followup.zh.md) — completed waves and optional follow-up pool.
-- [IM reply-reference follow-ups](./docs/design/im-reply-reference-followup.zh.md) — remaining 7 channels.
+- [IM reply-reference follow-ups](./docs/design/im-reply-reference-followup.zh.md) — remaining 3 channels.
 - [Code audit follow-ups](./docs/design/code-audit-remediation-followup.zh.md) — remaining intentional boundaries (S-4/S-7/S-8) and deferred I-5.
 - [Documentation site](https://wenyinos.github.io/picoclaw/) — full guides and reference.
 

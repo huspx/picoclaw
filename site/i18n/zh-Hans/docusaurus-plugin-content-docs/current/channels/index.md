@@ -53,6 +53,10 @@ picoclaw gateway
 
 旧版顶层 `channels` 与平铺通道结构会在加载版本 2 配置时迁移为 `channel_list` + `settings`。新配置应直接使用当前结构。
 
+## 1.4.0 新增
+
+- **4 个渠道新增引用消息支持**：OneBot、Matrix、Slack 与钉钉接入统一 `ReplyReference` 语义层（引用文本与引用图片下载、降级原因码，隔离在 `<im_reply_to>`，不影响命令/审批判定），支持渠道增至 11 个（`wecomapp`、Email、LINE 暂不支持）。Slack 需为机器人补充 `channels:history`、`groups:history` 与 `mpim:history` 权限，缺权限时平滑降级。
+
 ## 1.3.8 新增
 
 - **Telegram Bot API 10.5 设置**：可选 `channels.<id>.settings.bot_settings` 在启动时经 `setMySettings` 应用；`settings.ephemeral_approvals` 让群聊审批提示仅发给请求者（不支持时回退普通消息）。完整字段见 Telegram 渠道页。

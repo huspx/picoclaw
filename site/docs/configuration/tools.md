@@ -801,7 +801,7 @@ Optional standalone SQLite RAG knowledge base (`<workspace>/knowledge/rag.db`, W
 - **Backup & protection**: full backups include `knowledge/docs/` and `manifest.json` while excluding rebuildable `rag.db` (`-wal`/`-shm`) and `.locks/`. After a full restore, rebuild the index from `/knowledge` or `picoclaw knowledge rebuild`. File/Shell delete guards protect `rag.db` and the managed directory.
 - **Tool behavior**: disabled by default (`chat_scope.private=true`, `chat_scope.group=false`). Exposes read-only actions `search`, `get_chunk`, `list_collections`, and `list_documents`, wrapped in `<knowledge_base_reference>` boundary tags. Group chats can only access `shared` collections; `private` collections and chunks are private-only.
 - **Embeddings**: `tools.knowledge.embedding_model` falls back to `memory.embedding_model`; when unset, search automatically uses keyword matching only.
-- **CLI & Dashboard**: `picoclaw knowledge collection list|create|delete`, `ingest <file>`, `list`, `delete <doc-id>`, `search <query>`, `backfill`, `rebuild`, `stats`, and the `/knowledge` dashboard page.
+- **CLI & Dashboard**: `picoclaw knowledge collection list|create|delete`, `ingest <file>`, `list`, `delete <doc-id>`, `search <query>`, `backfill`, `rebuild`, `stats`, and the `/knowledge` dashboard page (including a settings form for `db_path`, `embedding_model`, `max_file_size_mb`, `max_total_size_mb`, `top_k`, and `min_score`).
 
 | Config | Type | Default | Description |
 | --- | --- | --- | --- |

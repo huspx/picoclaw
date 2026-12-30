@@ -976,4 +976,4 @@ PicoClaw 提供可选的独立 SQLite RAG 知识库，与长期记忆完全隔�
 ### CLI 与后台页面
 
 - **CLI（`picoclaw knowledge`）**：`collection list|create|delete`、`ingest <file>`、`list`、`delete <doc-id>`、`search <query>`、`backfill`、`rebuild`、`stats`。
-- **后台页面（`/knowledge`）**：提供统计概览、集合管理、文档上传/删除、向量回填、检索调试，以及整机还原后一键重建索引。
+- **后台页面（`/knowledge`）**：提供统计概览、集合管理、文档上传/删除、向量回填、检索调试、整机还原后一键重建索引，以及参数设置表单（支持直接配置 `db_path`、`embedding_model`、`max_file_size_mb`、`max_total_size_mb`、`top_k`、`min_score`）。

@@ -5,7 +5,19 @@ title: 更新日志
 
 # 更新日志
 
-## 1.3.8（当前稳定版）
+## 1.4.0（当前稳定版）
+
+1.4.0 新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库，并修复优雅关停期间后台任务排空问题。
+
+- **记忆敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），已接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列。
+- **Agent Self-Evolution 手动运行与安全回滚**：支持手动触发单次冷路径并返回报告、技能应用自动快照、差异预览与漂移检测（含强制回滚选项）、回滚前 `pre-rollback` 备份、隔离技能锁目录，提供 `picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
+- **IM 引用消息接入**：OneBot、Matrix、Slack 与钉钉接入统一 `ReplyReference` 语义层（引用文本与引用图片下载、降级原因码，隔离在 `<im_reply_to>`），总计覆盖 11 个渠道（`wecomapp`、Email、LINE 暂不支持）。
+- **归档加密与 WebDAV / S3 远端同步**：顶层 `backup` 配置（凭据仅写入 `.security.yml`），支持 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原、WebDAV/S3 连接测试/同步/拉取与按类型裁剪、开启 `backup.remote.sync_full` 强制启用加密、`picoclaw memory backup --encrypt` / `memory remote` CLI，整机备份提醒文案动态联动加密状态。
+- **独立 SQLite RAG 本地知识库与 `knowledge_search`**：独立 `<workspace>/knowledge/rag.db`（WAL，`trigram` / `unicode61` / `LIKE` 降级）与托管原文档 `<workspace>/knowledge/docs/` + `manifest.json`；默认关闭的只读 `knowledge_search`（私聊/群聊双开关、群聊仅限 `shared` 集合、`<knowledge_base_reference>` 包装）；整机备份保留原文档与清单、排除可重建 `rag.db*`/`.locks/` 并支持还原后一键重建；`rag.db*` 防误删保护；`tools.knowledge` 已排除出 `.security.yml`；提供 `picoclaw knowledge` CLI 及 `/knowledge` 独立管理页（含 `db_path`、`embedding_model`、`max_file_size_mb`、`max_total_size_mb`、`top_k`、`min_score` 参数设置表单）。
+- **优雅关停可靠性**：Agent 关停前排空已跟踪后台 worker，Gateway 在排空期间保持运行上下文存活。
+- **升级与已知边界**：`backup` 与 `tools.knowledge` 默认关闭；Slack 引用消息需补充 `channels:history`、`groups:history` 与 `mpim:history` 权限；`wecomapp`/Email/LINE 引用消息、CalDAV、Telegram Widgets/TON/支付与 macOS 公证仍未接线。
+
+## 1.3.8（上一稳定版）
 
 1.3.8 新增 OpenAI 兼容生图与单参考图编辑、Telegram Bot API 10.5 设置同步与临时审批，并收口 7 项可靠性审计问题。
 

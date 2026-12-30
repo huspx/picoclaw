@@ -5,7 +5,16 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.3.8 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.4.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.4.0 已交付
+
+- **记忆敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），已接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列。
+- **Agent Self-Evolution 手动冷路径运行与安全回滚**：支持手动触发单次冷路径并返回报告、技能应用自动快照、差异预览与漂移检测（含强制回滚选项）、回滚前 `pre-rollback` 备份、`picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
+- **IM 4 渠道引用消息接入**：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference` 语义层（共覆盖 11 个渠道；企业微信自建应用 `wecomapp`、Email、LINE 暂不支持）。
+- **流式归档加密与 WebDAV / S3 远端同步**：新增顶层 `backup` 配置（口令与远端凭据仅存 `.security.yml`），支持 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原、WebDAV/S3 同步与按类型裁剪、开启 `backup.remote.sync_full` 强制启用加密，整机备份提醒文案动态联动加密状态。
+- **独立 SQLite RAG 本地知识库与 `knowledge_search`**：`<workspace>/knowledge/rag.db`（WAL、`trigram` / `unicode61` / `LIKE` 降级）与托管原文档/清单，默认关闭的只读 `knowledge_search`（群聊仅限 `shared` 集合），防误删保护、`tools.knowledge` 排除出 `.security.yml`、`picoclaw knowledge` CLI 及 `/knowledge` 独立管理页（含 6 项参数设置表单）。
+- **优雅关停可靠性**：Agent 关停前排空已跟踪后台 worker，Gateway 在排空期间保持运行上下文存活。
 
 ## 1.3.8 已交付
 
@@ -232,20 +241,20 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.3.8 保留上述能力；以下为剩余后续项。
+1.4.0 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
-  text、notice 与媒体事件并延续至 1.3.8。
+  text、notice 与媒体事件并延续至 1.4.0。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
-- 企业微信自建应用（`wecomapp`）、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）；Slack、OneBot、Matrix、钉钉已与原有 7 个渠道一同接入。
+- 企业微信自建应用（`wecomapp`）、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）；Slack、OneBot、Matrix、钉钉已在 1.4.0 与原有 7 个渠道一同接入。
 - Office Connector 明确不在范围内：它是 AI Office 云端连接器，不是 IM 渠道。
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.3.8 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.4.0 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。

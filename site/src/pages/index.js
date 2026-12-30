@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.3.8',
+    value: '1.4.0',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -35,30 +35,30 @@ const releaseHighlights = [
   {
     number: '01',
     titleId: 'release.backup-verified.title',
-    title: 'OpenAI Image Provider & Editing',
+    title: 'Standalone RAG Knowledge Base',
     bodyId: 'release.backup-verified.body',
-    body: 'generate_image adds an openai profile with POST /images/generations and single-reference POST /images/edits multipart. An optional image argument accepts media:// refs, workspace paths or public URLs with path, SSRF and dimension checks; edit intent and dashboard media settings are wired.',
+    body: 'Isolated SQLite knowledge base at <workspace>/knowledge/rag.db with managed source docs, read-only knowledge_search (private/group switches, shared-only in groups), delete guards, picoclaw knowledge CLI and a dedicated /knowledge dashboard with settings.',
   },
   {
     number: '02',
     titleId: 'release.full-migration.title',
-    title: 'Telegram Bot API 10.5',
+    title: 'Encrypted & Remote Backups',
     bodyId: 'release.full-migration.body',
-    body: 'Optional settings.bot_settings syncs setMySettings fields at startup (failures only log). settings.ephemeral_approvals sends group approval prompts only to the requester and resolves them with ephemeral edit/delete APIs, falling back to normal messages on older servers.',
+    body: 'Top-level backup config adds argon2id streaming .tar.gz.enc encryption and WebDAV/S3 remote sync with scoped retention pruning. Credentials stay in .security.yml, sync_full requires encryption, and full-backup notices dynamically reflect encryption status.',
   },
   {
     number: '03',
     titleId: 'release.restore-safety.title',
-    title: 'Audit Reliability Closure',
+    title: 'Evolution Runs & Safe Rollback',
     bodyId: 'release.restore-safety.body',
-    body: 'State writes move file I/O outside the state lock with monotonic persistence; cron fallback IDs gain an atomic counter; Matrix sentEvents uses an LRU BoundedCache; heartbeat reuses one log handle; DeltaChat RPC and process hooks use owned lifecycle contexts with exec.CommandContext.',
+    body: 'Trigger manual single cold-path Evolution runs with reports, auto-snapshot applied skills, preview diffs with drift detection (forced rollback option) and create pre-rollback backups via CLI, /api/evolution/* or the /config Evolution panel.',
   },
   {
     number: '04',
     titleId: 'release.backup-policy.title',
-    title: 'Logs Polling Feedback',
+    title: 'Sensitivity, Replies & Shutdown',
     bodyId: 'release.backup-policy.body',
-    body: 'Gateway log polling failures surface as a throttled non-intrusive banner cleared on the next successful poll or SSE reconnect, instead of being silently swallowed while existing logs stay visible.',
+    body: 'memory.sensitivity_capture (default explicit_only) routes non-secret sensitive candidates to review while rejecting secrets; OneBot, Matrix, Slack and DingTalk gain reply references (11 channels total); graceful shutdown now drains tracked workers safely.',
   },
 ];
 
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.3.8: OpenAI-compatible image generation and single-reference editing, Telegram Bot API 10.5 settings and ephemeral approvals, and reliability audit fixes."
+      description="PicoClaw 1.4.0: memory sensitivity capture, manual Evolution runs and safe rollback, reply references for 4 more IM channels, encrypted WebDAV/S3 backups, standalone SQLite RAG knowledge base, and graceful shutdown fixes."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.3.8 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.4.0 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.3.8</Translate>
+                <Translate id="release.title">New in 1.4.0</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.3.8 adds OpenAI-compatible image generation and single-reference editing, Telegram Bot API
-                  10.5 startup settings and ephemeral approval prompts, plus seven reliability audit fixes
-                  across state, cron, Matrix, heartbeat, subprocess lifecycle and log polling feedback.
+                  1.4.0 adds memory sensitivity capture, manual Evolution cold-path runs and safe rollbacks,
+                  reply references for OneBot, Matrix, Slack and DingTalk, streaming encrypted WebDAV/S3 backups,
+                  a standalone SQLite RAG knowledge base with /knowledge settings, and graceful shutdown drain fixes.
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.3.8 release. The upstream project is sipeed/picoclaw.
+                the 1.4.0 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>

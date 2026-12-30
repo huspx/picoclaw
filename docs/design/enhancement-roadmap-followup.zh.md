@@ -1,14 +1,14 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
-> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；`v1.3.7` 修复群聊自动回复刷屏/假排队回执并恢复 Web 控制台 CSRF 与 Pico 同源防护；`v1.3.8` 完成 Wave 4.3 的「OpenAI 兼容生图 / 单参考图图生图编辑」并接入 Telegram Bot API 10.5 设置同步与临时审批，收口 7 项审计遗留；后续增量已落地 `memory.sensitivity_capture`、Agent Self-Evolution 手动冷路径运行与安全回滚、OneBot/Matrix/Slack/钉钉 4 渠道引用消息接入、流式归档加密与 WebDAV/S3 远端同步，以及独立 SQLite RAG 知识库与 `knowledge_search` 工具；Wave 4.3 其余长期扩展池仍按需单独立项
-> 代码基线：`v1.3.8`（`cca9932c` → `02801ec4` → `2d264168` → `08114d69`），主库 Schema v4、配置 Schema v3 不变
+> 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；`v1.3.7` 修复群聊自动回复刷屏/假排队回执并恢复 Web 控制台 CSRF 与 Pico 同源防护；`v1.3.8` 完成 Wave 4.3 的「OpenAI 兼容生图 / 单参考图图生图编辑」并接入 Telegram Bot API 10.5 设置同步与临时审批，收口 7 项审计遗留；**`v1.4.0` 已落地 `memory.sensitivity_capture`、Agent Self-Evolution 手动冷路径运行与安全回滚、OneBot/Matrix/Slack/钉钉 4 渠道引用消息接入、Wave 4.3 的「流式归档加密与 WebDAV/S3 远端同步」及「独立 SQLite RAG 知识库与 `knowledge_search` 工具（含 `/knowledge` 设置表单与动态加密提醒）」，以及优雅关停排空修复**；Wave 4.3 其余长期扩展池仍按需单独立项
+> 代码基线：`v1.4.0`（基于 `v1.3.8` `bedfb6a1`，含 `46da61da`..`fe3bf6ed`），主库 Schema v4、配置 Schema v3 不变
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
 
 ## 0. 结论、全局硬约束与已拍板架构决策
 
-Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → Phase 6 已全部于 `v1.3.5`（`957b6645`）交付并通过 CI 验收。第 4 节 Wave 4.3 中「上下文感知群聊自动回复」「多 Agent 可视化编辑页」已随 `v1.3.6` 交付，「OpenAI 兼容生图 / 单参考图图生图编辑」已随 `v1.3.8` 交付，并接入 Telegram Bot API 10.5；其余长期扩展池项仍为待立项范围，不代表已实现。**
+Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → Phase 6 已全部于 `v1.3.5`（`957b6645`）交付并通过 CI 验收。第 4 节 Wave 4.3 中「上下文感知群聊自动回复」「多 Agent 可视化编辑页」已随 `v1.3.6` 交付，「OpenAI 兼容生图 / 单参考图图生图编辑」已随 `v1.3.8` 交付，「本地文档独立 RAG 知识库」「S3 / WebDAV 异地备份与归档加密」已随 `v1.4.0` 交付（CalDAV 仍未立项）；其余长期扩展池项仍为待立项范围，不代表已实现。**
 
 ### 0.1 全局硬约束（所有阶段共同遵守）
 
@@ -265,12 +265,12 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 
 | 方向 | 依赖 / 配置评估 | 实施备注 |
 |---|---|---|
-| **本地文档独立 RAG 知识库** | **已交付**：独立数据库 `<workspace>/knowledge/rag.db`（WAL，运行时探测 `trigram` / `unicode61` / `LIKE`），原文档托管于 `<workspace>/knowledge/docs/` + `manifest.json`，零主库 Schema 变更 | 新增 `tools.knowledge`（默认禁用，私聊/群聊双开关）与只读 `knowledge_search` 工具（群聊仅限 `shared` 集合），提供 `picoclaw knowledge` CLI 与 `/knowledge` 后台页；整机备份保留原文档与清单并排除 `rag.db`，还原后可一键重建索引 |
+| **本地文档独立 RAG 知识库** | **已随 `v1.4.0` 交付**：独立数据库 `<workspace>/knowledge/rag.db`（WAL，运行时探测 `trigram` / `unicode61` / `LIKE`），原文档托管于 `<workspace>/knowledge/docs/` + `manifest.json`，零主库 Schema 变更 | 新增 `tools.knowledge`（默认禁用，私聊/群聊双开关，已排除出 `.security.yml`）与只读 `knowledge_search` 工具（群聊仅限 `shared` 集合），提供 `picoclaw knowledge` CLI 与 `/knowledge` 后台页（含 6 项参数设置表单）；整机备份保留原文档与清单并排除 `rag.db*`，还原后可一键重建索引 |
 | **RSS 订阅摘要** | 标准库 `encoding/xml` 零新依赖，需增加订阅源配置 | 抓取须沿用既有 SSRF 防护 |
 | **OpenAI 兼容生图 / 图生图编辑** | **已随 `v1.3.8` 交付**：新增 `openai` 图片 Provider（`/images/generations` 与 `/images/edits`），`edit_path` 配置、`generate_image` 的 `image` 单参考图编辑、编辑意图与后台/前端表单接线 | 凭据只写 `.security.yml`；默认模型名留空，仅支持单参考图；多图编辑、mask 等高级参数未纳入 |
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
-| **CalDAV 日历 / S3 或 WebDAV 异地备份** | **S3 / WebDAV 异地备份与归档加密已交付**（CalDAV 日历仍未立项）：新增顶层 `backup` 配置（`backup.encryption` 与 `backup.remote`） | 密钥仅写 `.security.yml`；加密归档为 `.tar.gz.enc`（默认 `argon2id`，至少 8 字符）；开启 `backup.remote.sync_full` 时强制要求开启加密并配置口令；独立锁与 `<PICOCLAW_HOME>/state/backup-sync-state.json` |
+| **CalDAV 日历 / S3 或 WebDAV 异地备份** | **S3 / WebDAV 异地备份与归档加密已随 `v1.4.0` 交付**（CalDAV 日历仍未立项）：新增顶层 `backup` 配置（`backup.encryption` 与 `backup.remote`） | 密钥仅写 `.security.yml`；加密归档为 `.tar.gz.enc`（默认 `argon2id`，至少 8 字符）；开启 `backup.remote.sync_full` 时强制要求开启加密并配置口令；独立锁与 `<PICOCLAW_HOME>/state/backup-sync-state.json`；整机备份提醒文案动态联动加密状态 |
 | **上下文感知群聊自动回复** | **已随 `v1.3.6` 交付**（`e04f721f`、`7378caa1`、`44356c44`），**可靠性修复见 `v1.3.7`**（`c887b30a`） | 新增可选 `group_trigger.auto_reply`（`confidence_threshold` 0.78、`cooldown_seconds` 180、`max_replies_per_hour` 4、`min_messages_between_replies` 5、`min_message_chars` 8、`context_messages` 12、`judge_model`、`respect_quiet_hours` true、`allowed_groups`/`denied_groups`），三层限频退避 + 勿扰静音 + 轻量模型 JSON 置信度裁决；Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 旁路零副作用投递，共享 `GroupTriggerConfigField` 前端表单覆盖 7 个主流渠道与多实例机器人并修复 RFC 7396 `null` 清空语义 |
 | **多 Agent 可视化编辑页** | **已随 `v1.3.6` 交付**（`960aef9c`、`0c382f9a`） | 0 新依赖，补齐 `agents.list` / `agents.dispatch.rules` 校验、`/api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 可视化编辑页，保存沿用配置写锁与校验 |
 | **Matrix E2EE 验证 UX** | 补设备验证、密钥备份/SSSS 与交叉签名交互 | 保留现有加密收发基线 |
@@ -288,7 +288,16 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **Phase 4** | Wave 2.3 + Wave 3.1 | **已完成（v1.3.5，CI 全绿）** | 0 | 0 新依赖 | v4 不变 | **4A**：`IdentityLinks` 鉴权路径（`890adb41`/`4a233c7a`/`e560c416`） |
 | **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已完成（v1.3.5，CI 全绿）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造（`77f028f4`/`23c64fc7`/`212ed6cd`） |
 | **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
-| **Wave 4.3** | 长期扩展池 | 已交付 3 项（多 Agent 编辑页、群聊自动回复、OpenAI 生图/图生图），其余按需单独立项 | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+| **Wave 4.3** | 长期扩展池 | 已交付 5 项（多 Agent 编辑页、群聊自动回复、OpenAI 生图/图生图、独立 RAG 知识库、S3/WebDAV 加密异地备份），其余按需单独立项（RSS、视频抽帧转写、PDF/无头浏览器、CalDAV、Matrix E2EE 验证 UX） | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+
+### v1.4.0：敏感捕获、Evolution 手动运行/回滚、4 渠道引用消息、归档加密与远端同步、独立 RAG 知识库（`46da61da`..`fe3bf6ed`）
+
+- **敏感捕获策略**（`7481837d`）：`memory.sensitivity_capture`（`off`/`explicit_only`/`on`，默认 `explicit_only`）全链路接线；密钥类强拒绝，非密钥敏感候选统一进 `pending_review`。
+- **Agent Self-Evolution**（`5645956e`、`3c8403cc`、`dfc6833a`）：手动单次冷路径运行报告、技能快照、差异预览与漂移检测/强制回滚、`pre-rollback` 备份、`picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
+- **IM 引用消息**（`009decbe`）：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference`，支持渠道增至 11 个（剩余 `wecomapp`、Email、LINE）。
+- **备份加密与远端同步**（`73372b42`、`fe3bf6ed`）：新增顶层 `backup` 配置（凭据仅存 `.security.yml`），`argon2id` 流式 `.tar.gz.enc` 加密、staged 解密还原、WebDAV/S3 同步与裁剪、`sync_full` 强制启用加密、动态加密提示。
+- **独立 SQLite RAG 知识库**（`5b58e26b`、`a1f93e24`、`add2cbab`、`fe3bf6ed`）：`<workspace>/knowledge/rag.db`（WAL、`trigram`/`unicode61`/`LIKE` 降级）+ `docs/`/`manifest.json`、只读 `knowledge_search`、`tools.knowledge` 排除出 `.security.yml`、`picoclaw knowledge` CLI 与 `/knowledge` 管理页（含 6 项参数设置表单）。
+- **优雅关停**（`46da61da`、`e0068d5d`）：Agent 关停前排空已跟踪后台 worker，Gateway 排空期间保持运行上下文存活。
 
 ### v1.3.7 修复：群聊自动回复可靠性与 Web 控制台 CSRF/同源防护（`c887b30a`、`02801ec4`）
 

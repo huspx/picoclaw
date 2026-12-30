@@ -11,6 +11,11 @@ damaged identity, an unresolved forget obligation or an incomplete cleanup all m
 long-term memory unavailable until an owner resolves them. Ordinary chat can continue
 without memory while the dashboard and CLI remain available for repair.
 
+## 1.4.0 behavior notes
+
+- **Sensitivity capture (`memory.sensitivity_capture`)**: supports `off` / `explicit_only` / `on` (default `explicit_only`) across automatic extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
+- **Encrypted archives & remote sync**: new top-level `backup.encryption` (`argon2id` streaming `.tar.gz.enc`) and `backup.remote` (`webdav`/`s3`, mandatory encryption when `sync_full=true`) with passphrase and remote credentials stored only in `.security.yml`; full-backup notices dynamically reflect encryption status.
+
 ## 1.3.8 behavior notes
 
 - No memory schema or API changes: 1.3.8 adds image generation/editing, Telegram Bot API 10.5 settings and reliability fixes; long-term memory contracts are unchanged.

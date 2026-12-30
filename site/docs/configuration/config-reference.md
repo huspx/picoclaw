@@ -13,6 +13,14 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## 1.4.0 behavior notes
+
+Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.4.0 adds optional configuration fields:
+
+- `memory.sensitivity_capture`: `"off"` / `"explicit_only"` / `"on"` (default `"explicit_only"`), wired across extraction, the `memory` tool and **Memory → Settings**.
+- `backup`: top-level optional object for `backup.encryption` (`argon2id` streaming `.tar.gz.enc`) and `backup.remote` (`webdav` / `s3` sync and retention); passphrase and remote credentials live only in `.security.yml`. `backup.remote.sync_full=true` requires encryption enabled.
+- `tools.knowledge`: optional standalone SQLite RAG knowledge base settings (disabled by default; excluded from `.security.yml`), also editable directly on `/knowledge`.
+
 ## 1.3.8 behavior notes
 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.3.8 adds optional fields:
