@@ -67,6 +67,11 @@ func (svc *MemoryService) authorizeRead(ctx context.Context, mc MemoryContext) (
 	if strings.TrimSpace(mc.DomainID) == "" {
 		return mc, fmt.Errorf("memstore: no domain binding for this request")
 	}
+	if mc.AllowsPrivate() {
+		if err := svc.store.CheckActorDomainAccess(ctx, mc); err != nil {
+			return mc, err
+		}
+	}
 	return mc, nil
 }
 
@@ -95,6 +100,9 @@ func (svc *MemoryService) authorizeWrite(
 			NormalizeSensitivityCapture(svc.cfg.SensitivityCapture) == SensitivityCaptureOff {
 			return mc, ErrSensitiveCaptureDisabled
 		}
+	}
+	if err := svc.store.CheckActorDomainAccess(ctx, mc); err != nil {
+		return mc, err
 	}
 	return mc, nil
 }
@@ -1264,6 +1272,113 @@ func (svc *MemoryService) EnsureDomain(ctx context.Context, mc MemoryContext, d 
 		return err
 	}
 	return svc.store.EnsureDomain(svc.auditContext(ctx, mc), d)
+}
+
+// BindActor binds a canonical actor to an owner principal (owner-only).
+func (svc *MemoryService) BindActor(ctx context.Context, mc MemoryContext, b ActorBinding) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.BindActor(svc.auditContext(ctx, mc), b)
+}
+
+// RevokeActorBinding revokes an actor binding (owner-only).
+func (svc *MemoryService) RevokeActorBinding(
+	ctx context.Context,
+	mc MemoryContext,
+	canonicalActor, owner string,
+) (int, error) {
+	if err := requireOwner(mc); err != nil {
+		return 0, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return 0, err
+	}
+	return svc.store.RevokeActorBinding(svc.auditContext(ctx, mc), canonicalActor, owner)
+}
+
+// ListActorBindings lists actor bindings for the dashboard/CLI (owner-only).
+func (svc *MemoryService) ListActorBindings(
+	ctx context.Context,
+	mc MemoryContext,
+	owner string,
+) ([]ActorBinding, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	if err := svc.store.RequireOperational(ctx); err != nil {
+		return nil, err
+	}
+	return svc.store.ListActorBindings(ctx, owner)
+}
+
+// GrantProcessing creates or updates a processing grant (owner-only).
+func (svc *MemoryService) GrantProcessing(ctx context.Context, mc MemoryContext, g ProcessingGrant) error {
+	if err := requireOwner(mc); err != nil {
+		return err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return err
+	}
+	return svc.store.GrantProcessing(svc.auditContext(ctx, mc), g)
+}
+
+// RevokeProcessing revokes processing grants matching owner/purpose (owner-only).
+func (svc *MemoryService) RevokeProcessing(
+	ctx context.Context,
+	mc MemoryContext,
+	owner, domain, purpose, recipient string,
+) (int, error) {
+	if err := requireOwner(mc); err != nil {
+		return 0, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return 0, err
+	}
+	return svc.store.RevokeProcessing(svc.auditContext(ctx, mc), owner, domain, purpose, recipient)
+}
+
+// RevokeProcessingByID revokes one processing grant by ID (owner-only).
+func (svc *MemoryService) RevokeProcessingByID(ctx context.Context, mc MemoryContext, id int64) (int, error) {
+	if err := requireOwner(mc); err != nil {
+		return 0, err
+	}
+	mc, err := svc.authorizeWrite(ctx, mc, "")
+	if err != nil {
+		return 0, err
+	}
+	return svc.store.RevokeProcessingByID(svc.auditContext(ctx, mc), id)
+}
+
+// ListProcessingGrants lists processing grants for the dashboard/CLI (owner-only).
+func (svc *MemoryService) ListProcessingGrants(
+	ctx context.Context,
+	mc MemoryContext,
+	owner string,
+) ([]ProcessingGrant, error) {
+	if err := requireOwner(mc); err != nil {
+		return nil, err
+	}
+	if err := svc.store.RequireOperational(ctx); err != nil {
+		return nil, err
+	}
+	return svc.store.ListProcessingGrants(ctx, owner)
+}
+
+// EvaluateProcessingGrant evaluates whether a processing grant allows the
+// given domain, purpose and recipient under the current policy mode.
+func (svc *MemoryService) EvaluateProcessingGrant(
+	ctx context.Context,
+	domainID, purpose, recipient string,
+) (ProcessingGrantCheckResult, error) {
+	return svc.store.EvaluateProcessingGrant(ctx, domainID, purpose, recipient)
 }
 
 // CreateCluster creates a memory cluster through the owner-only governed path.

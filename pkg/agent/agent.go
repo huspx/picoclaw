@@ -26,6 +26,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/grouphistory"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/proactive"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
@@ -148,6 +149,8 @@ type processOptions struct {
 	NoHistory               bool                   // If true, don't load session history (for heartbeat)
 	SkipInitialSteeringPoll bool                   // If true, skip the steering poll at loop start (used by Continue)
 	DomainID                string                 // Resolved memory domain for this request (owner routes)
+	ActorID                 string                 // Host-resolved canonical actor ID for this request
+	OwnerPrincipalID        string                 // Host-resolved owner principal from memory_actor_bindings
 	InboundContext          *bus.InboundContext    // Normalized inbound facts for events/hooks
 	RouteResult             *routing.ResolvedRoute // Route decision snapshot for events/hooks
 	SessionScope            *session.SessionScope  // Session scope snapshot for events/hooks
@@ -757,9 +760,21 @@ func (al *AgentLoop) runAgentLoop(
 	if err != nil {
 		return "", err
 	}
-	// Host-owned memory domain routing: the model cannot choose a domain.
-	opts.DomainID = resolveDomainRoute(al.GetConfig().Memory.DomainRoutes,
-		opts.Dispatch.Channel(), opts.Dispatch.ChatID())
+	// Host-owned memory domain routing & actor binding: the model cannot choose either.
+	var turnMemStore *memstore.Store
+	if cfg := al.GetConfig(); cfg != nil && cfg.Memory.Enabled && agent != nil && agent.Workspace != "" {
+		if st, openErr := memstore.OpenForWorkspace(agent.Workspace, memstoreConfigFrom(cfg.Memory)); openErr == nil {
+			turnMemStore = st
+		}
+	}
+	opts.DomainID, opts.ActorID, opts.OwnerPrincipalID = resolveTurnMemoryIdentity(
+		ctx,
+		al.GetConfig(),
+		turnMemStore,
+		opts.Dispatch.Channel(),
+		opts.Dispatch.ChatID(),
+		opts.Dispatch.SenderID(),
+	)
 
 	// Capture the previous inbound time before RecordLastChannel refreshes the
 	// state timestamp, then let the opt-in companion state follow this turn.

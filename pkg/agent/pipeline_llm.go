@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -256,7 +257,13 @@ func (p *Pipeline) CallLLM(
 			exec.suppressReasoning = shouldSuppressReasoningFor(candidateThinking)
 			// Every candidate — primary, fallback and retry — passes the same
 			// recipient policy before the request leaves the process.
-			if err := p.checkMemoryEgressFor(candidate.Provider, candidate.Model, sessionDerived); err != nil {
+			if err := checkMemoryEgressWithGrant(ctx, p.Cfg, p.al.memoryStoreForAgent(ts.agent), memoryEgressRequest{
+				DomainID:       exec.domainID,
+				Purpose:        memstore.PurposeChat,
+				Provider:       candidate.Provider,
+				Model:          candidate.Model,
+				SessionDerived: sessionDerived,
+			}); err != nil {
 				return nil, err
 			}
 			if p.al != nil {
@@ -320,7 +327,8 @@ func (p *Pipeline) CallLLM(
 		}
 		// The single-provider branch is also a real send point. Without this
 		// check, a deployment without fallbacks bypassed the recipient policy.
-		if err := p.checkSingleTargetEgressFor(
+		if err := p.checkSingleTargetEgressWithGrant(
+			providerCtx,
 			exec,
 			exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
 		); err != nil {

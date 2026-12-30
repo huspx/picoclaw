@@ -22,6 +22,7 @@ type MemoryTool struct {
 	backupRetention          int
 	boundaryProposalChannels []string
 	sensitivityCapture       string
+	actorBindingMode         string
 	// queryVector is the optional semantic query resolver. nil keeps the tool
 	// on the lexical/temporal channels.
 	queryVector func(ctx context.Context, query string) ([]float32, string, bool)
@@ -73,6 +74,13 @@ func (t *MemoryTool) WithBoundaryProposalChannels(channels []string) *MemoryTool
 // model-originated memory writes ("off", "explicit_only", or "on").
 func (t *MemoryTool) WithSensitivityCapture(mode string) *MemoryTool {
 	t.sensitivityCapture = memstore.NormalizeSensitivityCapture(mode)
+	return t
+}
+
+// WithActorBindingMode sets the runtime enforcement mode for
+// memory_actor_bindings ("off", "audit", or "enforced").
+func (t *MemoryTool) WithActorBindingMode(mode string) *MemoryTool {
+	t.actorBindingMode = memstore.NormalizeGovernanceMode(mode)
 	return t
 }
 
@@ -247,18 +255,21 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 	if strings.TrimSpace(domainID) == "" {
 		domainID = memstore.DomainLegacyUnassigned
 	}
-	actorID := ""
-	if scope := toolshared.ToolSessionScope(ctx); scope != nil && scope.Values != nil {
-		actorID = strings.TrimSpace(scope.Values["sender"])
+	actorID := strings.TrimSpace(toolshared.ToolActorID(ctx))
+	if actorID == "" {
+		if scope := toolshared.ToolSessionScope(ctx); scope != nil && scope.Values != nil {
+			actorID = strings.TrimSpace(scope.Values["sender"])
+		}
 	}
 	mc := memstore.MemoryContext{
-		DomainID:    domainID,
-		ActorID:     actorID,
-		ChatKind:    toolshared.ToolChatKind(ctx),
-		Channel:     toolshared.ToolChannel(ctx),
-		ChannelType: toolshared.ToolChannelType(ctx),
-		SessionKey:  toolshared.ToolSessionKey(ctx),
-		Purpose:     "chat",
+		DomainID:         domainID,
+		OwnerPrincipalID: strings.TrimSpace(toolshared.ToolOwnerPrincipalID(ctx)),
+		ActorID:          actorID,
+		ChatKind:         toolshared.ToolChatKind(ctx),
+		Channel:          toolshared.ToolChannel(ctx),
+		ChannelType:      toolshared.ToolChannelType(ctx),
+		SessionKey:       toolshared.ToolSessionKey(ctx),
+		Purpose:          memstore.PurposeChat,
 	}
 	svc := memstore.NewMemoryService(store, memstore.Config{
 		Enabled:                    true,
@@ -270,6 +281,7 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 		CompanionMoodHalfLifeHours: 12,
 		BoundaryProposalChannels:   append([]string(nil), t.boundaryProposalChannels...),
 		SensitivityCapture:         t.sensitivityCapture,
+		ActorBindingMode:           t.actorBindingMode,
 	})
 	recordOrigin := func(action, text string) (string, error) {
 		nativeID := toolshared.ToolMessageID(ctx)

@@ -610,6 +610,9 @@ func DefaultConfig() *Config {
 			// V4 defaults: capture stays conservative, external processing and
 			// proactive delivery remain off until the owner enables them.
 			SensitivityCapture:         "explicit_only",
+			ActorBindingMode:           "off",
+			ActorBindingDomainFallback: false,
+			ProcessingGrantsMode:       "off",
 			ProactiveDailyLimit:        1,
 			ProactiveTopicCooldownDays: 7,
 			CompanionMoodHalfLifeHours: 12,

@@ -15,6 +15,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -403,7 +404,11 @@ toolLoop:
 		} else if al.cfg != nil {
 			allowToolForwarding = al.cfg.Memory.AllowToolForwarding
 		}
-		if err := checkToolForwardingGuard(
+		if err := checkToolForwardingGuardWithGrant(
+			turnCtx,
+			p.Cfg,
+			al.memoryStoreForAgent(ts.agent),
+			ts.opts.DomainID,
 			allowToolForwarding,
 			ts.MemoryManifest(),
 			toolName,
@@ -520,15 +525,27 @@ toolLoop:
 		execCtx = tools.WithToolChatKind(execCtx, chatKindFromType(ts.opts.Dispatch.InboundContext))
 		execCtx = tools.WithToolChannelType(execCtx, channelTypeForTurn(p.Cfg, ts.channel))
 		execCtx = tools.WithToolDomainContext(execCtx, ts.opts.DomainID)
+		if ts.opts.OwnerPrincipalID != "" {
+			execCtx = tools.WithToolOwnerPrincipalContext(execCtx, ts.opts.OwnerPrincipalID)
+		}
+		if ts.opts.ActorID != "" {
+			execCtx = tools.WithToolActorIDContext(execCtx, ts.opts.ActorID)
+		}
 		execCtx = tools.WithToolSessionContext(
 			execCtx,
 			ts.agent.ID,
 			ts.sessionKey,
 			ts.opts.Dispatch.SessionScope,
 		)
-		execCtx = tools.WithLLMCallGuard(execCtx, func(_ context.Context, model string) error {
+		execCtx = tools.WithLLMCallGuard(execCtx, func(guardCtx context.Context, model string) error {
 			providerName, _ := agentPrimaryRecipient(ts.agent)
-			if err := checkMemoryEgressFor(p.Cfg, providerName, model, true); err != nil {
+			if err := checkMemoryEgressWithGrant(guardCtx, p.Cfg, al.memoryStoreForAgent(ts.agent), memoryEgressRequest{
+				DomainID:       ts.opts.DomainID,
+				Purpose:        memstore.PurposeChat,
+				Provider:       providerName,
+				Model:          model,
+				SessionDerived: true,
+			}); err != nil {
 				return err
 			}
 			if p.al != nil {

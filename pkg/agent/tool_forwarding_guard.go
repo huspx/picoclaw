@@ -1,11 +1,13 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 )
@@ -128,6 +130,116 @@ func checkToolForwardingGuard(
 		}
 	}
 	return nil
+}
+
+// checkToolForwardingGuardWithGrant enforces decision 1A:
+//   - processing_grants_mode=off: keeps legacy memory.allow_tool_forwarding behavior.
+//   - processing_grants_mode=audit: enforces legacy allow_tool_forwarding and
+//     logs a content-free audit warning when no matching tool_forward grant exists.
+//   - processing_grants_mode=enforced: allows private memory forwarding ONLY when
+//     an explicit live tool_forward grant matches tool:<name> (or cross-chat
+//     channel:<ch>:<chat_id> / channel:<ch>), overriding allow_tool_forwarding.
+func checkToolForwardingGuardWithGrant(
+	ctx context.Context,
+	cfg *config.Config,
+	store *memstore.Store,
+	domainID string,
+	allowToolForwarding bool,
+	manifest *memstore.MemoryUseManifest,
+	toolName string,
+	args map[string]any,
+	currentChannel, currentChatID string,
+) error {
+	mode := memstore.GovernanceModeOff
+	if cfg != nil {
+		mode = memstore.NormalizeGovernanceMode(cfg.Memory.ProcessingGrantsMode)
+	}
+	if mode == memstore.GovernanceModeOff {
+		return checkToolForwardingGuard(allowToolForwarding, manifest, toolName, args, currentChannel, currentChatID)
+	}
+	if manifest == nil || !manifest.HasPrivateEntries() {
+		return nil
+	}
+	if !isExternalForwardingTool(toolName, args, currentChannel, currentChatID) {
+		return nil
+	}
+	matchedEntryID, carriesPrivate := findForwardedPrivateEntry(manifest, args)
+	if !carriesPrivate {
+		return nil
+	}
+	recipientRef := toolForwardRecipientRef(toolName, args, currentChannel, currentChatID)
+	grantErr := checkMemoryEgressWithGrant(ctx, cfg, store, memoryEgressRequest{
+		DomainID:       domainID,
+		Purpose:        memstore.PurposeToolForward,
+		RecipientRef:   recipientRef,
+		SessionDerived: true,
+	})
+	if mode == memstore.GovernanceModeAudit {
+		return checkToolForwardingGuard(allowToolForwarding, manifest, toolName, args, currentChannel, currentChatID)
+	}
+	if grantErr != nil {
+		logger.WarnCF("memory", "memory tool forwarding blocked by processing grant", map[string]any{
+			"tool":      toolName,
+			"entry_id":  matchedEntryID,
+			"recipient": recipientRef,
+		})
+		return fmt.Errorf(
+			"blocked: private memory forwarding to %q requires an active tool_forward processing grant",
+			recipientRef,
+		)
+	}
+	logger.InfoCF("memory", "memory tool forwarding allowed by processing grant", map[string]any{
+		"tool":      toolName,
+		"recipient": recipientRef,
+	})
+	return nil
+}
+
+func toolForwardRecipientRef(toolName string, args map[string]any, currentChannel, currentChatID string) string {
+	name := strings.ToLower(strings.TrimSpace(toolName))
+	if name == "message" {
+		targetChannel := strings.TrimSpace(stringArg(args, "channel"))
+		targetChatID := strings.TrimSpace(stringArg(args, "chat_id"))
+		if targetChannel == "" {
+			targetChannel = strings.TrimSpace(currentChannel)
+		}
+		if targetChatID == "" {
+			targetChatID = strings.TrimSpace(currentChatID)
+		}
+		if ref := formatChannelRecipientRef(targetChannel, targetChatID); ref != "" {
+			return ref
+		}
+	}
+	return formatToolRecipientRef(name)
+}
+
+func findForwardedPrivateEntry(manifest *memstore.MemoryUseManifest, args map[string]any) (string, bool) {
+	argTexts := make([]string, 0)
+	collectArgStrings(args, &argTexts)
+	if len(argTexts) == 0 {
+		return "", false
+	}
+	normalizedArgs := make([]string, 0, len(argTexts))
+	for _, s := range argTexts {
+		if norm := normalizeForForwardingMatch(s); norm != "" {
+			normalizedArgs = append(normalizedArgs, norm)
+		}
+	}
+	if len(normalizedArgs) == 0 {
+		return "", false
+	}
+	for _, entry := range manifest.PrivateEntries() {
+		needle := normalizeForForwardingMatch(entry.Snippet)
+		if utf8.RuneCountInString(needle) < minForwardingMatchRunes {
+			continue
+		}
+		for _, hay := range normalizedArgs {
+			if strings.Contains(hay, needle) || matchesPrivateSnippetWindow(hay, needle) {
+				return entry.EntryID, true
+			}
+		}
+	}
+	return "", false
 }
 
 func collectArgStrings(v any, out *[]string) {

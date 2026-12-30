@@ -46,11 +46,26 @@ func (al *AgentLoop) extractWithLLM(
 	agent *AgentInstance,
 	sourceText string,
 ) (*llmExtractionResult, string, error) {
+	return al.extractWithLLMForDomain(ctx, agent, memstore.DomainLegacyUnassigned, sourceText)
+}
+
+func (al *AgentLoop) extractWithLLMForDomain(
+	ctx context.Context,
+	agent *AgentInstance,
+	domainID string,
+	sourceText string,
+) (*llmExtractionResult, string, error) {
 	provider, providerName, modelID, ok := al.extractionLLMProvider(agent)
 	if !ok {
 		return nil, "", fmt.Errorf("no extraction provider available")
 	}
-	if err := checkMemoryEgressFor(al.GetConfig(), providerName, modelID, true); err != nil {
+	if err := checkMemoryEgressWithGrant(ctx, al.GetConfig(), al.memoryStoreForAgent(agent), memoryEgressRequest{
+		DomainID:       domainID,
+		Purpose:        memstore.PurposeExtraction,
+		Provider:       providerName,
+		Model:          modelID,
+		SessionDerived: true,
+	}); err != nil {
 		return nil, modelID, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, extractionLLMTimeout)

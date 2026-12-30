@@ -132,7 +132,7 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 		if al.cfg.Memory.LLMExtractionEnabled && allowLLMForSource &&
 			!memstore.IsMoodOnlyText(sourceText) && !memstore.IsRoleplayLikeText(sourceText) {
 			llmAttempted = true
-			llmResult, modelID, llmErr := al.extractWithLLM(ctx, agent, sourceText)
+			llmResult, modelID, llmErr := al.extractWithLLMForDomain(ctx, agent, payload.DomainID, sourceText)
 			if llmErr != nil {
 				logger.DebugCF("memory", "llm extraction failed; falling back to rules", map[string]any{
 					"error": llmErr.Error(),

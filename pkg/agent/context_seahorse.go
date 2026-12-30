@@ -174,7 +174,13 @@ func providerToCompleteFnWithModel(al *AgentLoop, summaryModel string) seahorse.
 		if overrideModel != "" {
 			providerName, model = resolveSeahorseSummaryRecipient(al, providerName, overrideModel)
 		}
-		if err := checkMemoryEgressFor(al.GetConfig(), providerName, model, true); err != nil {
+		if err := checkMemoryEgressWithGrant(ctx, al.GetConfig(), al.memoryStoreForAgent(agent), memoryEgressRequest{
+			DomainID:       memstore.DomainLegacyUnassigned,
+			Purpose:        memstore.PurposeSummary,
+			Provider:       providerName,
+			Model:          model,
+			SessionDerived: true,
+		}); err != nil {
 			return "", err
 		}
 		if err := al.checkDailyTokenBudget(); err != nil {

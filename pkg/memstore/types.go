@@ -99,7 +99,37 @@ const (
 	SensitivityCaptureOff          = "off"
 	SensitivityCaptureExplicitOnly = "explicit_only"
 	SensitivityCaptureOn           = "on"
+
+	// GovernanceModeOff and related constants control enforcement for
+	// memory_actor_bindings and memory_processing_grants.
+	GovernanceModeOff      = "off"
+	GovernanceModeAudit    = "audit"
+	GovernanceModeEnforced = "enforced"
 )
+
+// NormalizeGovernanceMode normalizes actor_binding_mode and
+// processing_grants_mode values, defaulting to "off".
+func NormalizeGovernanceMode(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case GovernanceModeAudit:
+		return GovernanceModeAudit
+	case GovernanceModeEnforced:
+		return GovernanceModeEnforced
+	default:
+		return GovernanceModeOff
+	}
+}
+
+// IsValidGovernanceMode reports whether v is a supported governance mode
+// value. Empty means default ("off").
+func IsValidGovernanceMode(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", GovernanceModeOff, GovernanceModeAudit, GovernanceModeEnforced:
+		return true
+	default:
+		return false
+	}
+}
 
 // NormalizeSensitivityCapture normalizes the sensitivity capture policy,
 // falling back to "explicit_only" for empty or unrecognized values.
@@ -160,6 +190,15 @@ type Config struct {
 	// SensitivityCapture controls sensitive (non-secret) capture policy:
 	// "off", "explicit_only" (default), or "on".
 	SensitivityCapture string
+	// ActorBindingMode controls enforcement of memory_actor_bindings:
+	// "off" (default), "audit", or "enforced".
+	ActorBindingMode string
+	// ActorBindingDomainFallback allows resolving a single unique active domain
+	// for the bound owner when domain_routes does not match.
+	ActorBindingDomainFallback bool
+	// ProcessingGrantsMode controls enforcement of memory_processing_grants:
+	// "off" (default), "audit", or "enforced".
+	ProcessingGrantsMode string
 }
 
 const (
@@ -628,6 +667,9 @@ func applyCompanionConfig(st *Store, cfg Config) {
 	st.narrativeEnabled.Store(cfg.NarrativeEnabled)
 	st.backupRetention.Store(int64(normalizeBackupRetention(cfg.BackupRetention)))
 	st.SetSensitivityCapture(cfg.SensitivityCapture)
+	st.SetActorBindingMode(cfg.ActorBindingMode)
+	st.actorBindingDomainFallback.Store(cfg.ActorBindingDomainFallback)
+	st.SetProcessingGrantsMode(cfg.ProcessingGrantsMode)
 }
 
 func normalizeHalfLifeHours(hours int) int {

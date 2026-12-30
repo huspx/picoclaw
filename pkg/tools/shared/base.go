@@ -49,6 +49,8 @@ var (
 	ctxKeyChatID           = &toolCtxKey{"chatID"}
 	ctxKeyChatKind         = &toolCtxKey{"chatKind"}
 	ctxKeyDomainID         = &toolCtxKey{"domainID"}
+	ctxKeyOwnerPrincipalID = &toolCtxKey{"ownerPrincipalID"}
+	ctxKeyActorID          = &toolCtxKey{"actorID"}
 	ctxKeyMessageID        = &toolCtxKey{"messageID"}
 	ctxKeyReplyToMessageID = &toolCtxKey{"replyToMessageID"}
 	ctxKeyAgentID          = &toolCtxKey{"agentID"}
@@ -96,6 +98,36 @@ func WithToolDomainContext(ctx context.Context, domainID string) context.Context
 // ToolDomainID extracts the host-routed memory domain from ctx, or "" if unset.
 func ToolDomainID(ctx context.Context) string {
 	v, ok := ctx.Value(ctxKeyDomainID).(string)
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+// WithToolOwnerPrincipalContext returns a child context carrying the
+// host-resolved owner principal ID for this turn. The model cannot override it.
+func WithToolOwnerPrincipalContext(ctx context.Context, ownerPrincipalID string) context.Context {
+	return context.WithValue(ctx, ctxKeyOwnerPrincipalID, ownerPrincipalID)
+}
+
+// ToolOwnerPrincipalID extracts the host-resolved owner principal ID from ctx.
+func ToolOwnerPrincipalID(ctx context.Context) string {
+	v, ok := ctx.Value(ctxKeyOwnerPrincipalID).(string)
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+// WithToolActorIDContext returns a child context carrying the host-resolved
+// canonical actor ID for this turn. The model cannot override it.
+func WithToolActorIDContext(ctx context.Context, actorID string) context.Context {
+	return context.WithValue(ctx, ctxKeyActorID, actorID)
+}
+
+// ToolActorID extracts the host-resolved canonical actor ID from ctx.
+func ToolActorID(ctx context.Context) string {
+	v, ok := ctx.Value(ctxKeyActorID).(string)
 	if !ok {
 		return ""
 	}

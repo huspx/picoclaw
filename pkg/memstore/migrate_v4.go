@@ -39,7 +39,8 @@ var nonRepairableV4Tables = []string{
 	"entries", "sources", "supersedes", "personas",
 	"relationship_state", "relationship_state_history",
 	"memory_operations", "memory_jobs", "memory_change_plans",
-	"memory_origin_events", "memory_domains", "memory_recalls",
+	"memory_origin_events", "memory_domains", "memory_actor_bindings",
+	"memory_processing_grants", "memory_recalls",
 	"memory_commitments", "memory_dependencies",
 }
 

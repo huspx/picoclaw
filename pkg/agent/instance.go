@@ -167,11 +167,19 @@ func NewAgentInstance(
 			WithChannels(cfg.Memory.PrivateChannelExclusions, cfg.Memory.InjectFictional).
 			WithBoundaryProposalChannels(cfg.EffectiveBoundaryProposalChannels()).
 			WithSensitivityCapture(cfg.Memory.SensitivityCapture).
+			WithActorBindingMode(cfg.Memory.ActorBindingMode).
 			WithRetrievalGuardrails(
 				cfg.Memory.EffectiveSemanticMinSimilarity(),
 				cfg.Memory.EffectiveRetrievalMinScore()).
 			WithQueryVector(func(ctx context.Context, query string) ([]float32, string, bool) {
-				return queryEmbeddingVector(ctx, cfg, embedCache, query)
+				var st *memstore.Store
+				if openSt, openErr := memstore.OpenForWorkspace(
+					workspace,
+					memstoreConfigFrom(cfg.Memory),
+				); openErr == nil {
+					st = openSt
+				}
+				return queryEmbeddingVectorForDomain(ctx, cfg, st, embedCache, tools.ToolDomainID(ctx), query)
 			}))
 	}
 	if cfg.Tools.IsToolEnabled("exec") {
@@ -224,6 +232,9 @@ func NewAgentInstance(
 			NarrativeEnabled:           cfg.Memory.NarrativeEnabled,
 			BackupRetention:            cfg.Memory.EffectiveBackupRetention(),
 			SensitivityCapture:         cfg.Memory.SensitivityCapture,
+			ActorBindingMode:           cfg.Memory.ActorBindingMode,
+			ActorBindingDomainFallback: cfg.Memory.ActorBindingDomainFallback,
+			ProcessingGrantsMode:       cfg.Memory.ProcessingGrantsMode,
 		}
 		if memStore, err := memstore.OpenForWorkspace(workspace, memCfg); err != nil {
 			logger.WarnCF("agent", "Long-term memory unavailable; continuing without it",

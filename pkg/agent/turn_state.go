@@ -116,6 +116,8 @@ type ActiveTurnInfo struct {
 
 type turnExecution struct {
 	// Core message state (accumulates throughout the turn)
+	agent            *AgentInstance
+	domainID         string
 	messages         []providers.Message // built from ContextBuilder, grows per-iteration
 	pendingMessages  []providers.Message // steering/SubTurn messages awaiting injection
 	history          []providers.Message // from ContextManager.Assemble
@@ -179,6 +181,8 @@ func newTurnExecution(
 	messages []providers.Message,
 ) *turnExecution {
 	return &turnExecution{
+		agent:            agent,
+		domainID:         opts.DomainID,
 		history:          history,
 		summary:          summary,
 		messages:         messages,

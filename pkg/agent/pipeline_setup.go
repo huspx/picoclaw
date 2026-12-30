@@ -10,6 +10,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 // SetupTurn extracts the one-time initialization phase, returning a
@@ -39,7 +40,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 	ts.recordSkillContextSnapshot(skillContextTriggerInitialBuild, contextualSkills)
 	initialPromptReq := promptBuildRequestForTurn(ts, history, summary, ts.userMessage, ts.media, cfg)
-	initialPromptReq.Ctx = ctx
+	initialPromptReq.Ctx = withTurnMemoryIdentityContext(ctx, ts.opts)
 	initialPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
 	messages, memoryTokens, manifest := ts.agent.ContextBuilder.BuildMessagesFromPromptWithManifest(initialPromptReq)
 	ts.SetMemoryManifest(manifest)
@@ -87,7 +88,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 						ts.media,
 						cfg,
 					)
-					rebuildPromptReq.Ctx = ctx
+					rebuildPromptReq.Ctx = withTurnMemoryIdentityContext(ctx, ts.opts)
 					rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
 					rebuilt, rebuiltMemoryTokens, rebuiltManifest := ts.agent.ContextBuilder.BuildMessagesFromPromptWithManifest(
 						rebuildPromptReq,
@@ -211,4 +212,17 @@ func buildRoutingMessageInput(
 		}
 	}
 	return in
+}
+
+func withTurnMemoryIdentityContext(ctx context.Context, opts processOptions) context.Context {
+	if opts.DomainID != "" {
+		ctx = tools.WithToolDomainContext(ctx, opts.DomainID)
+	}
+	if opts.OwnerPrincipalID != "" {
+		ctx = tools.WithToolOwnerPrincipalContext(ctx, opts.OwnerPrincipalID)
+	}
+	if opts.ActorID != "" {
+		ctx = tools.WithToolActorIDContext(ctx, opts.ActorID)
+	}
+	return ctx
 }

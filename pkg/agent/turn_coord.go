@@ -11,6 +11,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
@@ -535,7 +536,17 @@ func (al *AgentLoop) askSideQuestion(
 		if strings.TrimSpace(providerName) == "" {
 			providerName, _ = agentPrimaryRecipient(agent)
 		}
-		if err := checkMemoryEgressFor(al.GetConfig(), providerName, model, true); err != nil {
+		domainID := ""
+		if opts != nil {
+			domainID = opts.DomainID
+		}
+		if err := checkMemoryEgressWithGrant(ctx, al.GetConfig(), al.memoryStoreForAgent(agent), memoryEgressRequest{
+			DomainID:       domainID,
+			Purpose:        memstore.PurposeChat,
+			Provider:       providerName,
+			Model:          model,
+			SessionDerived: true,
+		}); err != nil {
 			return nil, err
 		}
 		callOpts := llmOpts

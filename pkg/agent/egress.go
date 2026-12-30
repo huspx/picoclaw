@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -17,11 +19,19 @@ import (
 var ErrMemoryEgressDenied = errors.New("memory egress denied")
 
 type memoryEgressDeniedError struct {
-	provider string
-	model    string
+	provider     string
+	model        string
+	purpose      string
+	domainID     string
+	recipientRef string
+	reason       string
 }
 
 func (e *memoryEgressDeniedError) Error() string {
+	if e.purpose != "" && e.reason == "grant_denied" {
+		return fmt.Sprintf("%s: missing processing grant for domain=%q purpose=%q recipient=%q",
+			ErrMemoryEgressDenied, e.domainID, e.purpose, e.recipientRef)
+	}
 	return fmt.Sprintf("%s: provider %q model %q is not in memory.allowed_chat_recipients",
 		ErrMemoryEgressDenied, e.provider, e.model)
 }
@@ -123,6 +133,180 @@ func messagesCarryMemoryContext(messages []providers.Message) bool {
 	return false
 }
 
+// memoryEgressRequest describes one real outbound memory send-point check.
+type memoryEgressRequest struct {
+	DomainID       string
+	Purpose        string
+	Provider       string
+	Model          string
+	RecipientRef   string
+	SessionDerived bool
+}
+
+func formatProviderRecipientRef(providerName, model string) string {
+	p := strings.ToLower(strings.TrimSpace(providerName))
+	m := strings.ToLower(strings.TrimSpace(model))
+	if p == "" {
+		return m
+	}
+	if m == "" {
+		return p
+	}
+	return p + "/" + m
+}
+
+func formatChannelRecipientRef(channel, chatID string) string {
+	ch := strings.ToLower(strings.TrimSpace(channel))
+	id := strings.ToLower(strings.TrimSpace(chatID))
+	if ch == "" {
+		return ""
+	}
+	if id == "" {
+		return "channel:" + ch
+	}
+	return "channel:" + ch + ":" + id
+}
+
+func formatToolRecipientRef(toolName string) string {
+	name := strings.ToLower(strings.TrimSpace(toolName))
+	if name == "" {
+		return ""
+	}
+	return "tool:" + name
+}
+
+func (al *AgentLoop) memoryStoreForAgent(agent *AgentInstance) *memstore.Store {
+	if al == nil {
+		return nil
+	}
+	cfg := al.GetConfig()
+	if cfg == nil || !cfg.Memory.Enabled {
+		return nil
+	}
+	workspace := ""
+	if agent != nil {
+		workspace = strings.TrimSpace(agent.Workspace)
+	}
+	if workspace == "" {
+		workspace = strings.TrimSpace(cfg.Agents.Defaults.Workspace)
+	}
+	if workspace == "" {
+		return nil
+	}
+	st, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory))
+	if err != nil {
+		return nil
+	}
+	return st
+}
+
+// checkMemoryEgressWithGrant enforces both the global
+// memory.allowed_chat_recipients allow-list (for model recipients) and
+// memory_processing_grants (when processing_grants_mode is "audit" or
+// "enforced") at the actual send point. Grants are read directly from SQLite
+// WAL so revocations take effect immediately.
+func checkMemoryEgressWithGrant(
+	ctx context.Context,
+	cfg *config.Config,
+	store *memstore.Store,
+	req memoryEgressRequest,
+) error {
+	if cfg == nil {
+		return nil
+	}
+	if !req.SessionDerived && (!cfg.Memory.Enabled || cfg.Memory.BudgetTokens <= 0) {
+		return nil
+	}
+	if req.Purpose != memstore.PurposeToolForward && req.Purpose != memstore.PurposeProactive {
+		if err := checkMemoryEgressFor(cfg, req.Provider, req.Model, req.SessionDerived); err != nil {
+			return err
+		}
+	}
+	mode := memstore.NormalizeGovernanceMode(cfg.Memory.ProcessingGrantsMode)
+	if mode == memstore.GovernanceModeOff {
+		return nil
+	}
+	recipientRef := strings.TrimSpace(req.RecipientRef)
+	if recipientRef == "" {
+		recipientRef = formatProviderRecipientRef(req.Provider, req.Model)
+	}
+	domainID := strings.TrimSpace(req.DomainID)
+	if domainID == "" {
+		domainID = memstore.DomainLegacyUnassigned
+	}
+	if store == nil {
+		workspace := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
+		if workspace != "" {
+			if st, err := memstore.OpenForWorkspace(workspace, memstoreConfigFrom(cfg.Memory)); err == nil {
+				store = st
+			}
+		}
+	}
+	if store == nil || store.PendingMigration() {
+		logger.WarnCF("memory", "memory processing grant check unavailable", map[string]any{
+			"mode":      mode,
+			"domain_id": domainID,
+			"purpose":   req.Purpose,
+			"recipient": recipientRef,
+		})
+		if mode == memstore.GovernanceModeEnforced {
+			return &memoryEgressDeniedError{
+				provider:     req.Provider,
+				model:        req.Model,
+				purpose:      req.Purpose,
+				domainID:     domainID,
+				recipientRef: recipientRef,
+				reason:       "grant_denied",
+			}
+		}
+		return nil
+	}
+	store.SetProcessingGrantsMode(mode)
+	check, err := store.EvaluateProcessingGrant(ctx, domainID, req.Purpose, recipientRef)
+	if err != nil {
+		logger.WarnCF("memory", "memory processing grant evaluation failed", map[string]any{
+			"mode":      mode,
+			"domain_id": domainID,
+			"purpose":   req.Purpose,
+			"recipient": recipientRef,
+			"error":     err.Error(),
+		})
+		if mode == memstore.GovernanceModeEnforced {
+			return &memoryEgressDeniedError{
+				provider:     req.Provider,
+				model:        req.Model,
+				purpose:      req.Purpose,
+				domainID:     domainID,
+				recipientRef: recipientRef,
+				reason:       "grant_denied",
+			}
+		}
+		return nil
+	}
+	if check.Allowed {
+		return nil
+	}
+	logger.WarnCF("memory", "memory processing grant denied", map[string]any{
+		"mode":            mode,
+		"domain_id":       domainID,
+		"purpose":         req.Purpose,
+		"recipient":       recipientRef,
+		"effective_owner": check.EffectiveOwner,
+		"reason":          check.Reason,
+	})
+	if mode == memstore.GovernanceModeEnforced {
+		return &memoryEgressDeniedError{
+			provider:     req.Provider,
+			model:        req.Model,
+			purpose:      req.Purpose,
+			domainID:     domainID,
+			recipientRef: recipientRef,
+			reason:       "grant_denied",
+		}
+	}
+	return nil
+}
+
 // checkActiveCandidateEgress is the guard used by paths that only know the
 // selected candidate list (streaming, retries).
 func (p *Pipeline) checkActiveCandidateEgress(exec *turnExecution) error {
@@ -141,14 +325,36 @@ func (p *Pipeline) checkActiveCandidateEgressFor(exec *turnExecution, sessionDer
 // calls (streaming and non-fallback Chat). It covers both activeCandidates[0]
 // and standalone activeModelConfig targets when no candidates are attached.
 func (p *Pipeline) checkSingleTargetEgressFor(exec *turnExecution, sessionDerived bool) error {
-	if exec == nil {
+	return p.checkSingleTargetEgressWithGrant(context.Background(), exec, sessionDerived)
+}
+
+func (p *Pipeline) checkSingleTargetEgressWithGrant(
+	ctx context.Context,
+	exec *turnExecution,
+	sessionDerived bool,
+) error {
+	if p == nil || exec == nil {
 		return nil
 	}
+	var providerName, model string
 	if len(exec.activeCandidates) > 0 {
-		return p.checkActiveCandidateEgressFor(exec, sessionDerived)
+		providerName = exec.activeCandidates[0].Provider
+		model = exec.activeCandidates[0].Model
+	} else if exec.activeModelConfig != nil {
+		providerName = exec.activeModelConfig.Provider
+		model = exec.llmModel
+	} else {
+		return nil
 	}
-	if exec.activeModelConfig != nil {
-		return p.checkMemoryEgressFor(exec.activeModelConfig.Provider, exec.llmModel, sessionDerived)
+	var store *memstore.Store
+	if p.al != nil {
+		store = p.al.memoryStoreForAgent(exec.agent)
 	}
-	return nil
+	return checkMemoryEgressWithGrant(ctx, p.Cfg, store, memoryEgressRequest{
+		DomainID:       exec.domainID,
+		Purpose:        memstore.PurposeChat,
+		Provider:       providerName,
+		Model:          model,
+		SessionDerived: sessionDerived,
+	})
 }

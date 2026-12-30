@@ -9,6 +9,7 @@ import (
 
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -305,7 +306,18 @@ func (m *legacyContextManager) retryLLMCall(
 	var err error
 
 	for attempt := 0; attempt < maxRetries; attempt++ {
-		if checkErr := checkMemoryEgressFor(m.al.GetConfig(), providerName, model, true); checkErr != nil {
+		if checkErr := checkMemoryEgressWithGrant(
+			ctx,
+			m.al.GetConfig(),
+			m.al.memoryStoreForAgent(agent),
+			memoryEgressRequest{
+				DomainID:       memstore.DomainLegacyUnassigned,
+				Purpose:        memstore.PurposeSummary,
+				Provider:       providerName,
+				Model:          model,
+				SessionDerived: true,
+			},
+		); checkErr != nil {
 			return nil, checkErr
 		}
 		if budgetErr := m.al.checkDailyTokenBudget(); budgetErr != nil {

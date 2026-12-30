@@ -89,6 +89,14 @@ func (al *AgentLoop) evaluateProactiveForDest(
 	// Proactive recall follows the same owner-configured domain routing as
 	// chat memory: the destination channel and chat ID decide the domain.
 	domainID := resolveDomainRoute(cfg.Memory.DomainRoutes, channel, chatID)
+	if err := checkMemoryEgressWithGrant(ctx, cfg, store, memoryEgressRequest{
+		DomainID:       domainID,
+		Purpose:        memstore.PurposeProactive,
+		RecipientRef:   formatChannelRecipientRef(channel, chatID),
+		SessionDerived: true,
+	}); err != nil {
+		return "", nil
+	}
 	gate := resolveProactiveGate(ctx, cfg, store, domainID)
 	recalls, err := store.ListRecalls(ctx, domainID, 200)
 	if err != nil {

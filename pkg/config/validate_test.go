@@ -250,6 +250,29 @@ func TestValidate_MemorySensitivityCapture(t *testing.T) {
 	}
 }
 
+func TestValidate_MemoryGovernanceModes(t *testing.T) {
+	for _, valid := range []string{"", "off", "audit", "enforced", " AUDIT "} {
+		cfg := DefaultConfig()
+		cfg.Memory.ActorBindingMode = valid
+		cfg.Memory.ProcessingGrantsMode = valid
+		if err := Validate(cfg); err != nil {
+			t.Errorf("expected governance mode=%q to be valid, got: %v", valid, err)
+		}
+	}
+
+	cfg := DefaultConfig()
+	cfg.Memory.ActorBindingMode = "strict"
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "memory.actor_binding_mode") {
+		t.Fatalf("expected error for invalid memory.actor_binding_mode, got %v", err)
+	}
+
+	cfg = DefaultConfig()
+	cfg.Memory.ProcessingGrantsMode = "warn"
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "memory.processing_grants_mode") {
+		t.Fatalf("expected error for invalid memory.processing_grants_mode, got %v", err)
+	}
+}
+
 func TestValidate_EvolutionFields(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Evolution = EvolutionConfig{

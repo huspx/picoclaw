@@ -35,6 +35,9 @@ func memstoreConfigFrom(cfg config.MemoryConfig) memstore.Config {
 		SummaryEnabled:             cfg.SummaryEnabled,
 		AllowToolForwarding:        cfg.AllowToolForwarding,
 		SensitivityCapture:         cfg.SensitivityCapture,
+		ActorBindingMode:           cfg.ActorBindingMode,
+		ActorBindingDomainFallback: cfg.ActorBindingDomainFallback,
+		ProcessingGrantsMode:       cfg.ProcessingGrantsMode,
 	}
 }
 
@@ -77,7 +80,13 @@ func (s *llmClusterSummarizer) Summarize(
 	if !ok {
 		return nil, fmt.Errorf("summary: no LLM provider available")
 	}
-	if err := checkMemoryEgressFor(cfg, providerName, modelID, true); err != nil {
+	if err := checkMemoryEgressWithGrant(ctx, cfg, s.al.memoryStoreForAgent(agent), memoryEgressRequest{
+		DomainID:       cluster.DomainID,
+		Purpose:        memstore.PurposeSummary,
+		Provider:       providerName,
+		Model:          modelID,
+		SessionDerived: true,
+	}); err != nil {
 		return nil, err
 	}
 

@@ -73,6 +73,22 @@ func ToolDomainID(ctx context.Context) string {
 	return toolshared.ToolDomainID(ctx)
 }
 
+func WithToolOwnerPrincipalContext(ctx context.Context, ownerPrincipalID string) context.Context {
+	return toolshared.WithToolOwnerPrincipalContext(ctx, ownerPrincipalID)
+}
+
+func ToolOwnerPrincipalID(ctx context.Context) string {
+	return toolshared.ToolOwnerPrincipalID(ctx)
+}
+
+func WithToolActorIDContext(ctx context.Context, actorID string) context.Context {
+	return toolshared.WithToolActorIDContext(ctx, actorID)
+}
+
+func ToolActorID(ctx context.Context) string {
+	return toolshared.ToolActorID(ctx)
+}
+
 func ToolChatKind(ctx context.Context) string {
 	return toolshared.ToolChatKind(ctx)
 }

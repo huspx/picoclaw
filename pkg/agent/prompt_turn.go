@@ -122,6 +122,8 @@ func promptBuildRequestForProcessOptions(
 		ChatID:            opts.ChatID,
 		ChatKind:          chatKindFromType(opts.InboundContext),
 		DomainID:          opts.DomainID,
+		ActorID:           opts.ActorID,
+		OwnerPrincipalID:  opts.OwnerPrincipalID,
 		SenderID:          opts.SenderID,
 		SenderDisplayName: opts.SenderDisplayName,
 		ActiveSkills:      activeSkillNames(agent, opts),

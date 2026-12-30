@@ -56,12 +56,15 @@ type Store struct {
 	usageClosed bool
 	// companionMoodHalfLife is refreshed by OpenForWorkspace so config changes
 	// apply to cached stores without reopening the database.
-	companionMoodHalfLife    atomic.Int64
-	companionMoodEnabled     atomic.Bool
-	relationshipStageEnabled atomic.Bool
-	narrativeEnabled         atomic.Bool
-	backupRetention          atomic.Int64
-	sensitivityCapture       atomic.Value // string
+	companionMoodHalfLife      atomic.Int64
+	companionMoodEnabled       atomic.Bool
+	relationshipStageEnabled   atomic.Bool
+	narrativeEnabled           atomic.Bool
+	backupRetention            atomic.Int64
+	sensitivityCapture         atomic.Value // string
+	actorBindingMode           atomic.Value // string
+	actorBindingDomainFallback atomic.Bool
+	processingGrantsMode       atomic.Value // string
 }
 
 // ErrMigrationRequired is returned by memory reads and writes while the
@@ -102,6 +105,44 @@ func (s *Store) SensitivityCaptureMode() string {
 		return NormalizeSensitivityCapture(v)
 	}
 	return SensitivityCaptureExplicitOnly
+}
+
+// SetActorBindingMode updates the store's runtime actor binding mode.
+func (s *Store) SetActorBindingMode(mode string) {
+	if s == nil {
+		return
+	}
+	s.actorBindingMode.Store(NormalizeGovernanceMode(mode))
+}
+
+// ActorBindingMode returns the normalized actor binding mode.
+func (s *Store) ActorBindingMode() string {
+	if s == nil {
+		return GovernanceModeOff
+	}
+	if v, ok := s.actorBindingMode.Load().(string); ok && v != "" {
+		return NormalizeGovernanceMode(v)
+	}
+	return GovernanceModeOff
+}
+
+// SetProcessingGrantsMode updates the store's runtime processing grants mode.
+func (s *Store) SetProcessingGrantsMode(mode string) {
+	if s == nil {
+		return
+	}
+	s.processingGrantsMode.Store(NormalizeGovernanceMode(mode))
+}
+
+// ProcessingGrantsMode returns the normalized processing grants mode.
+func (s *Store) ProcessingGrantsMode() string {
+	if s == nil {
+		return GovernanceModeOff
+	}
+	if v, ok := s.processingGrantsMode.Load().(string); ok && v != "" {
+		return NormalizeGovernanceMode(v)
+	}
+	return GovernanceModeOff
 }
 
 // SetClock installs a deterministic clock for tests. Call it before concurrent

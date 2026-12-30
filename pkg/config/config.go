@@ -124,6 +124,9 @@ type MemoryConfig struct {
 	// safe default, so an old config file never silently enables external
 	// processing or proactive delivery.
 	SensitivityCapture              string `json:"sensitivity_capture,omitempty"` // off|explicit_only|on
+	ActorBindingMode                string `json:"actor_binding_mode,omitempty"`  // off|audit|enforced
+	ActorBindingDomainFallback      bool   `json:"actor_binding_domain_fallback,omitempty"`
+	ProcessingGrantsMode            string `json:"processing_grants_mode,omitempty"` // off|audit|enforced
 	LedgerPath                      string `json:"ledger_path,omitempty"`
 	SummaryEnabled                  bool   `json:"summary_enabled,omitempty"`
 	LLMExtractionEnabled            bool   `json:"llm_extraction_enabled,omitempty"`

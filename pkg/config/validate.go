@@ -252,6 +252,24 @@ func ValidateAll(cfg *Config) []string {
 		))
 	}
 
+	switch strings.ToLower(strings.TrimSpace(cfg.Memory.ActorBindingMode)) {
+	case "", "off", "audit", "enforced":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"memory.actor_binding_mode %q is not supported (want off, audit or enforced)",
+			cfg.Memory.ActorBindingMode,
+		))
+	}
+
+	switch strings.ToLower(strings.TrimSpace(cfg.Memory.ProcessingGrantsMode)) {
+	case "", "off", "audit", "enforced":
+	default:
+		errs = append(errs, fmt.Sprintf(
+			"memory.processing_grants_mode %q is not supported (want off, audit or enforced)",
+			cfg.Memory.ProcessingGrantsMode,
+		))
+	}
+
 	switch strings.ToLower(strings.TrimSpace(cfg.Evolution.Mode)) {
 	case "", "observe", "draft", "apply":
 	default:

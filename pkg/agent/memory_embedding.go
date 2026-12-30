@@ -116,6 +116,17 @@ func queryEmbeddingVector(
 	cache *queryEmbeddingCache,
 	query string,
 ) ([]float32, string, bool) {
+	return queryEmbeddingVectorForDomain(ctx, cfg, nil, cache, "", query)
+}
+
+func queryEmbeddingVectorForDomain(
+	ctx context.Context,
+	cfg *config.Config,
+	store *memstore.Store,
+	cache *queryEmbeddingCache,
+	domainID string,
+	query string,
+) ([]float32, string, bool) {
 	if cfg == nil || !cfg.Memory.Enabled || !cfg.Memory.SemanticRetrievalEnabled {
 		return nil, "", false
 	}
@@ -127,7 +138,13 @@ func queryEmbeddingVector(
 	if !ok {
 		return nil, "", false
 	}
-	if err := checkMemoryEgressFor(cfg, providerName, resolvedModelID, true); err != nil {
+	if err := checkMemoryEgressWithGrant(ctx, cfg, store, memoryEgressRequest{
+		DomainID:       domainID,
+		Purpose:        memstore.PurposeEmbedding,
+		Provider:       providerName,
+		Model:          resolvedModelID,
+		SessionDerived: true,
+	}); err != nil {
 		return nil, "", false
 	}
 	cacheKey := model + "\x00" + query
@@ -142,7 +159,13 @@ func queryEmbeddingVector(
 		return nil, "", false
 	}
 	if effectiveModel != resolvedModelID {
-		if err := checkMemoryEgressFor(cfg, providerName, effectiveModel, true); err != nil {
+		if err := checkMemoryEgressWithGrant(ctx, cfg, store, memoryEgressRequest{
+			DomainID:       domainID,
+			Purpose:        memstore.PurposeEmbedding,
+			Provider:       providerName,
+			Model:          effectiveModel,
+			SessionDerived: true,
+		}); err != nil {
 			return nil, "", false
 		}
 	}
@@ -302,7 +325,13 @@ func BackfillEmbeddingVectors(
 	if !ok {
 		return report, ErrEmbeddingProviderUnavailable
 	}
-	if err := checkMemoryEgressFor(cfg, providerName, model, true); err != nil {
+	if err := checkMemoryEgressWithGrant(ctx, cfg, store, memoryEgressRequest{
+		DomainID:       memstore.DomainLegacyUnassigned,
+		Purpose:        memstore.PurposeEmbedding,
+		Provider:       providerName,
+		Model:          model,
+		SessionDerived: true,
+	}); err != nil {
 		return report, err
 	}
 	if store.HasEmbeddingChunkTable(ctx) {
