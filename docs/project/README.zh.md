@@ -133,7 +133,7 @@ v4 之后没有主库 Schema 变更。1.4.0 新增 `memory.sensitivity_capture`�
 - **真实预算记账**：固定块、边界块、检索块分别计数，`memory audit` 打印实测 token。
 - **Schema v4 迁移**：仅 v3 → v4 单段显式迁移，先 `VACUUM INTO` 备份主库与账本；v1/v2 必须先用 0.6.x 升到 v3。
 - **备份与整机迁移**：记忆页可创建经过回读校验的 `memory-backup-*.tar.gz`（主库 + 遗忘账本，保留数可配置、可选自动备份），还原由 owner 确认并在打开 Store 前应用。整机归档额外包含 `config.json`、`.security.yml`、launcher 登录库、workspace 会话、人格文件、cron 状态、知识库原文档（`knowledge/docs/` 与 `manifest.json`，排除可重建的 `rag.db*`）与一致的 SQLite 快照，用于跨机器迁移；logs、cache、media 被排除。未加密归档含明文密钥；开启 `backup.encryption` 后改为 `argon2id` 流式加密 `.tar.gz.enc`，并支持 WebDAV / S3 远端同步。开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制启用加密并配置口令，本地遗留明文 `.tar.gz` 安全跳过（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network`）且禁止 HTTPS 降级重定向。
-- **发送点门禁**：`memory.allowed_chat_recipients` 非空时，携带记忆或会话派生内容的主调用、fallback、重试、流式、`/btw`、子代理与后台摘要都必须匹配，否则返回不可重试的 `memory egress denied`；策略拒绝后不会静默改投。
+- **发送点门禁**：`memory.allowed_chat_recipients` 非空时，携带记忆或会话派生内容的主调用、fallback、重试、流式、`/btw`、子代理与后台摘要都必须匹配，否则返回不可重试的 `memory egress denied`；策略拒绝后不会静默改投。`1.4.0` 后 `main` 已同步接线 `memory_actor_bindings` 与 `memory_processing_grants`（默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制），覆盖 6 类真实发送点并提供 REST API、CLI 与 `/memory` 治理/设置界面。
 - **跨存储遗忘清理**：JSONL 与 Seahorse 都先验证完整来源根再删除，覆盖重复消息、工具调用文本和依赖被删消息的摘要；无法核验的片段保持 `partial/unavailable`，不猜测删除。
 - **渠道可见性（排除制）**：默认所有渠道可读私密记忆，在设置页排除个别渠道；群聊/公开会话在提示词和工具中始终不可见。
 

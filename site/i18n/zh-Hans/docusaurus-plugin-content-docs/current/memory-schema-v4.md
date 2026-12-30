@@ -131,7 +131,7 @@ Dashboard 与 CLI 还原只走常规路径。库内灾备替换路径要求精�
 | 数据库版本高于二进制 | 在任何 DDL 前拒绝 |
 | 迁移中断 | 事务回滚；数据库保持故障关闭，直到 owner 再次执行迁移 |
 | 缺失索引、触发器或 FTS | 备份后由显式幂等段修复 |
-| 缺失业务、义务或审计表 | 返回 `non_repairable`；恢复备份，不创建空表 |
+| 缺失业务、义务或审计表 | 返回 `non_repairable`；恢复备份，不创建空表（含 `memory_actor_bindings` 与 `memory_processing_grants`） |
 | 账本缺失 | 记忆读取可用；`forget` 故障关闭 |
 | 账本身份损坏 | 读取可用；`forget` 与 `replay-forget` 故障关闭，身份不会被重置 |
 | journal 已写、主库未清理 | 下次启动做账本对账；只重放 eligible intent |

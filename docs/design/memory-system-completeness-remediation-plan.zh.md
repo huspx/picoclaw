@@ -34,6 +34,7 @@
 
 - `memory.sensitivity_capture` 全链路接线：`off` / `explicit_only` / `on`（默认 `explicit_only`），覆盖自动记忆抽取、`memory` 工具与「记忆 → 设置」后台；密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入 `pending_review`。
 - 流式归档加密与远端同步：顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`，口令仅存 `.security.yml`）与 `backup.remote`（WebDAV / S3 同步与裁剪；`72d4cd3e` 安全加固后，开启 `sync_memory` 或 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且禁止 HTTPS 降级重定向）；整机备份提醒文案动态联动加密状态；主库 Schema v4 不变。
+- **预留表全量接线（`v1.4.0` 后 `main`：`60e21359`、`e0863e46`，零 Schema/迁移变更）**：`memory_actor_bindings` 与 `memory_processing_grants` 已纳入 `nonRepairableV4Tables` 并接入 `MemoryService` 审计、宿主机主体归属与 6 用途（`chat`/`tool_forward`/`summary`/`llm_extraction`/`embedding`/`proactive`）真实发送点门禁（配置 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 默认全部关闭），同步补齐 `/api/memory/actor-bindings*`、`/api/memory/processing-grants*`（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 `/memory` 治理/设置页面（5 语言）。
 
 **`v1.3.7` 群聊自动回复可靠性与 Web 控制台 CSRF/同源防护（`c887b30a`、`02801ec4`）**
 

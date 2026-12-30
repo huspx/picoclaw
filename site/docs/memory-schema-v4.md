@@ -192,7 +192,7 @@ pre-restore rollback directory; they are not exposed by the dashboard or CLI.
 | Newer schema than the binary | Refused before any DDL |
 | Interrupted migration | Transaction rolls back; the database stays fail-closed until an owner runs the migration again |
 | Missing index, trigger or FTS | Repaired by the explicit idempotent segment after a backup |
-| Missing business, obligation or audit table | Returns `non_repairable`; restore a backup instead of creating an empty table |
+| Missing business, obligation or audit table | Returns `non_repairable`; restore a backup instead of creating an empty table (includes `memory_actor_bindings` and `memory_processing_grants`) |
 | Missing ledger | Memory reads keep working; `forget` fails closed |
 | Damaged ledger identity | Reads keep working; `forget` and `replay-forget` fail closed; identity is not reset |
 | Journal written, main database not cleaned | Ledger reconciliation on startup; only eligible intents are replayed |

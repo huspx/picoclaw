@@ -258,7 +258,7 @@ title: 路线图与边界
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。
-- 预留的记忆表：`memory_actor_bindings` 与 `memory_processing_grants`。（`sensitivity_capture`、`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled`、`allow_tool_forwarding`、群聊上下文自动回复、Evolution 手动冷路径/安全回滚、备份加密与 WebDAV/S3 远端同步，以及独立 RAG 知识库均已落地。）
+- 身份主体绑定与处理用途许可（`memory_actor_bindings` 与 `memory_processing_grants`）：**已接线**（默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制，零 Schema/迁移变更），可在「记忆 → 治理与运行 / 设置」、`/api/memory/actor-bindings*` 与 `/api/memory/processing-grants*` 或 `picoclaw memory actor-bindings|grants` 管理。（`sensitivity_capture`、`todo` 持久化、Pico Web 原生审批卡片、持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、`summary_enabled`、`allow_tool_forwarding`、群聊上下文自动回复、Evolution 手动冷路径/安全回滚、备份加密与 WebDAV/S3 远端同步，以及独立 RAG 知识库均已落地。）
 
 ## 明确边界
 

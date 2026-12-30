@@ -371,9 +371,12 @@ Since 1.3.5, the persistent `MemoryUseManifest`, `/incognito` temporary no-memor
 sessions, LLM + deterministic event-time extraction, zero-migration multi-domain
 relationship state/capsules, and `summary_enabled` / `allow_tool_forwarding` guards
 are all wired. `sensitivity_capture` (`off` / `explicit_only` / `on`, default
-`explicit_only`) is also active and wired in both config and the settings UI. Reserved
-but not wired surfaces are the `memory_actor_bindings` and `memory_processing_grants`
-tables. MMR and chunked retrieval are wired. Model-based extraction, embeddings/vector
+`explicit_only`) is also active and wired in both config and the settings UI. On
+post-`1.4.0` `main`, `memory_actor_bindings` and `memory_processing_grants` are
+also wired (opt-in, default `off` via `actor_binding_mode`,
+`actor_binding_domain_fallback` and `processing_grants_mode`, enforcing all six
+real send points directly against SQLite WAL with dashboard Governance/Settings
+UI, REST API and CLI). MMR and chunked retrieval are wired. Model-based extraction, embeddings/vector
 retrieval, proactive outreach and domain routing (including per-domain personas) are
 implemented but opt-in and off by default; presence of a field is not proof that the
 capability is enabled. Semantic retrieval scans whole-entry and chunk vectors once

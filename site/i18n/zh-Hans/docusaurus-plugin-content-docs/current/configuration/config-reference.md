@@ -18,6 +18,7 @@ title: 完整配置参考
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.4.0 新增可选配置字段：
 
 - `memory.sensitivity_capture`：`"off"` / `"explicit_only"` / `"on"`（默认 `"explicit_only"`），接入自动抽取、`memory` 工具与「记忆 → 设置」。
+- `memory.actor_binding_mode` / `memory.actor_binding_domain_fallback` / `memory.processing_grants_mode`（`1.4.0` 后 `main`，默认 `"off"` / `false` / `"off"`）：控制 `memory_actor_bindings` 与 `memory_processing_grants` 的启用模式（`"off"` | `"audit"` | `"enforced"`），可在「记忆 → 治理与运行 / 设置」、REST API 与 CLI 管理。
 - `backup`：顶层可选对象，包含 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3` 同步与保留裁剪）；口令与远端凭据仅保存在 `.security.yml`，开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制要求开启加密，明文 `http://` 地址仅限私网/内网且须同时开启 `allow_insecure_http` 与 `allow_private_network`。
 - `tools.knowledge`：可选的独立 SQLite RAG 知识库配置（默认关闭，已从 `.security.yml` 排除），亦可在 `/knowledge` 页面直接编辑。
 

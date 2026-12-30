@@ -172,7 +172,7 @@ The following exist as configuration fields, tables or APIs, but are not active 
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio splitting.
-- Reserved memory schema surfaces: `memory_actor_bindings` and `memory_processing_grants` tables. (As of 1.4.0, `sensitivity_capture`, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding`, contextual group auto-reply, manual evolution runs/rollbacks, encrypted/remote backups and the standalone RAG knowledge base are implemented.)
+- Actor bindings and processing grants (`memory_actor_bindings`, `memory_processing_grants`): **wired** (opt-in, default `off` via `actor_binding_mode`, `actor_binding_domain_fallback`, and `processing_grants_mode`; zero schema change, stays v4/v3). Manage via **Memory → Governance / Settings**, `/api/memory/actor-bindings*` / `/api/memory/processing-grants*`, or `picoclaw memory actor-bindings|grants`. (As of 1.4.0, `sensitivity_capture`, `todo` persistence, Pico Web native approval cards, persistent `MemoryUseManifest`, `/incognito` no-memory sessions, LLM + deterministic event-time extraction, `summary_enabled`, `allow_tool_forwarding`, contextual group auto-reply, manual evolution runs/rollbacks, encrypted/remote backups and the standalone RAG knowledge base are also implemented.)
 
 ## Explicit boundaries
 

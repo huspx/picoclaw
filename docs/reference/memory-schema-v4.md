@@ -83,6 +83,7 @@ The main `memory.db` `schema_version` remains **4** with no schema migration req
 - `memory_dependencies` (`dependency_type='used_in'`): persists `MemoryUseManifest` dependencies across turns and summaries (entries, clusters, and relationship keys used to construct a response or summary). Forget operations count `used_in` dependencies before deletion and record `used_in_deps=<n>` in the operation reason and affected count.
 - `memory_change_plans`: adds pending proposal actions `preference_add` and `preference_correct` for communication preference changes. Like boundary proposals, they require owner approval (checking payload digest and `expected_revision` / `row_revision`) before writing `entries`.
 - Multi-domain `relationship_state` and capsules reuse existing tables without changing `schema_version` or requiring a v5 migration.
+- `memory_actor_bindings` and `memory_processing_grants` (post-`v1.4.0` `main`, zero DDL change): now wired into `MemoryService`, runtime turn identity checks, all six real send points (`chat`, `tool_forward`, `summary`, `llm_extraction`, `embedding`, `proactive`), `/api/memory/actor-bindings*` + `/api/memory/processing-grants*` (with `/simulate`), `picoclaw memory actor-bindings|grants`, and the `/memory` Governance & Settings tabs (all opt-in, default `off`). Both tables are also listed in `nonRepairableV4Tables` so missing policy tables fail closed instead of being silently recreated empty.
 
 ## Preconditions
 

@@ -35,6 +35,9 @@ workspace/
   "inject_fictional": false,
   "review_required": true,
   "sensitivity_capture": "explicit_only",
+  "actor_binding_mode": "off",
+  "actor_binding_domain_fallback": false,
+  "processing_grants_mode": "off",
   "boundary_proposal_channels": ["pico"],
   "episodic_retention_days": 365,
   "proactive_recall_enabled": false,
@@ -65,6 +68,9 @@ workspace/
 - `llm_extraction_enabled`（默认关闭）：开启后用模型做抽取，失败自动降级规则抽取；`extract_model` 指定 `model_list` 中的模型名，留空时回退轻量模型（`routing.light_model`）再回退主模型。模型输出按非可信数据处理：`layer` 只允许 `profile`/`episodic`，数值裁剪到 `[0,1]`；`review_required` 开启时全部候选进入待审核。抽取 prompt 版本记录在 `sources.prompt_version`（`extraction_prompt_v1`），抽取模型记录在 `sources.extraction_model`。
 - `review_required`：新抽取的未知领域记忆进入待审核队列，不进入提示词。
 - `sensitivity_capture`（默认 `"explicit_only"`）：控制自动/抽取流程对非密钥类敏感信息的处理策略。支持 `off`（拒绝敏感候选）、`explicit_only`（仅在规则路径识别到明确“记住”指令时允许捕获，被动规则与 LLM 抽取跳过）和 `on`（允许捕获敏感候选）。无论哪种模式，密码、验证码、API Key、私钥等密钥始终被拒绝；被允许的敏感候选统一强制进入 `pending_review`。
+- `actor_binding_mode`（默认 `"off"`）：控制 `memory_actor_bindings` 身份主体绑定的执行模式（`off` | `audit` | `enforced`）。在 `enforced` 模式下，对已声明非空 `owner_principal_id` 的记忆域发起私有读写时，若宿主机解析出的调用方主体不归属该 owner，直接 fail-closed 拒绝（`ErrActorDomainDenied`）；冲突的重叠活跃绑定会被拒绝（`409 Conflict` / `ErrActorBindingConflict`），必须先撤销旧绑定。
+- `actor_binding_domain_fallback`（默认 `false`）：当 `domain_routes` 未命中（落入 `legacy_unassigned`）且调用方已绑定 owner、该 owner 恰好只有 **1 个**活跃域时，自动回退路由至该域；0 个或多个活跃域时保持隔离在 `legacy_unassigned`。
+- `processing_grants_mode`（默认 `"off"`）：控制 `memory_processing_grants` 处理用途许可的执行模式（`off` | `audit` | `enforced`），在全部 6 类真实发送点（`chat`、`tool_forward`、`summary`、`llm_extraction`、`embedding`、`proactive`）直查 SQLite WAL，撤销即时生效。`enforced` 模式下缺失许可返回不可回退的 `ErrMemoryEgressDenied`（模型接收方仍与 `allowed_chat_recipients` 取严格交集）；未绑定 owner 的默认域 `legacy_unassigned` 匹配安装级许可（`owner_principal_id=""`），具名 owner 域绝不回退安装级；`tool_forward` 支持凭显式 `tool:<name>` 或 `channel:<ch>[:<id>]` 许可单独放行（即使全局 `allow_tool_forwarding=false`）。可通过「记忆 → 治理与运行 / 设置」、`/api/memory/actor-bindings*` 与 `/api/memory/processing-grants*`（含 `/simulate` 模拟探测）或 `picoclaw memory actor-bindings|grants` 管理。
 - `boundary_proposal_channels`：允许发起模型 boundary 提案的 Web 聊天渠道名，只接受 Pico 类型实例；字段缺失时默认 `["pico"]`，显式空列表禁用该能力。即使 IM 实例名称被列入，也会因渠道类型不是 Pico 而被忽略。提案在记忆后台批准前不会写入实际记忆，也不会进入提示词。
 - `private_channel_exclusions`（0.7.3）：默认所有渠道都能读取 `audience=private` 的记忆；把不想读取的渠道加进排除列表即可，设置页提供默认全选的复选框。旧字段 `private_channels` 已废弃且不再读取。群聊/公开会话无论配置如何始终不可见（0.7.10 起提示词与工具路径同样强制执行）。
 - `inject_fictional`：是否把角色扮演/虚构记忆注入真实对话，默认关闭。
