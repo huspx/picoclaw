@@ -13,12 +13,20 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 
 ![Web UI Model Setup](/img/providers/webuimodel.png)
 
+## 1.4.1 behavior notes
+
+Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.4.1 adds optional memory governance fields (all disabled by default):
+
+- `memory.actor_binding_mode`: `"off"` / `"audit"` / `"enforced"` (default `"off"`).
+- `memory.actor_binding_domain_fallback`: `bool` (default `false`); routes to a bound owner's single unique active domain when `domain_routes` falls back to `legacy_unassigned`.
+- `memory.processing_grants_mode`: `"off"` / `"audit"` / `"enforced"` (default `"off"`); enforces per-purpose grants across all six real send points directly against SQLite WAL.
+- Remote backup sync security: both `backup.remote.sync_memory` and `backup.remote.sync_full` now require encryption enabled with a passphrase, and plain `http://` endpoints are restricted to private/internal hosts with both `allow_insecure_http` and `allow_private_network` enabled.
+
 ## 1.4.0 behavior notes
 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.4.0 adds optional configuration fields:
 
 - `memory.sensitivity_capture`: `"off"` / `"explicit_only"` / `"on"` (default `"explicit_only"`), wired across extraction, the `memory` tool and **Memory → Settings**.
-- `memory.actor_binding_mode` / `memory.actor_binding_domain_fallback` / `memory.processing_grants_mode` (post-`1.4.0` `main`, default `"off"` / `false` / `"off"`): opt-in enforcement modes (`"off"` | `"audit"` | `"enforced"`) for `memory_actor_bindings` and `memory_processing_grants`, manageable from **Memory → Governance / Settings**, REST API and CLI.
 - `backup`: top-level optional object for `backup.encryption` (`argon2id` streaming `.tar.gz.enc`) and `backup.remote` (`webdav` / `s3` sync and retention); passphrase and remote credentials live only in `.security.yml`. Enabling `backup.remote.sync_memory` or `backup.remote.sync_full` requires encryption enabled; plain `http://` endpoints are restricted to private/internal hosts with both `allow_insecure_http` and `allow_private_network` enabled.
 - `tools.knowledge`: optional standalone SQLite RAG knowledge base settings (disabled by default; excluded from `.security.yml`), also editable directly on `/knowledge`.
 

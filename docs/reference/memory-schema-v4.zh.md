@@ -81,7 +81,7 @@ v1/v2 数据库必须先用 0.6.x 打开一次升级到 v3，才能被当前版�
 - `memory_dependencies`（`dependency_type='used_in'`）：持久化跨轮次与摘要的 `MemoryUseManifest` 依赖（记录生成回答或摘要所引用的条目、簇和关系键）。遗忘操作在删除前统计 `used_in` 依赖数，并在操作原因中记录 `used_in_deps=<n>` 及影响计数。
 - `memory_change_plans`：新增 `preference_add` 与 `preference_correct` 待审批提案动作，用于沟通偏好变更；与边界提案一致，必须经 owner 批准（校验 payload digest 与 `expected_revision` / `row_revision`）后才写入 `entries`。
 - 多域 `relationship_state` 与胶囊（`capsule`）复用既有表结构，不改变 `schema_version`，也无需 v5 迁移。
-- `memory_actor_bindings` 与 `memory_processing_grants`（`v1.4.0` 后 `main` 接线，零 DDL 变更）：已完整接入 `MemoryService`、运行时主体归属检查、全部 6 类真实发送点（`chat`、`tool_forward`、`summary`、`llm_extraction`、`embedding`、`proactive`）、`/api/memory/actor-bindings*` + `/api/memory/processing-grants*`（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 `/memory` 治理/设置页面（默认全部 `off`）。两张表均已纳入 `nonRepairableV4Tables` 防止缺失时被静默重建为空表。
+- `memory_actor_bindings` 与 `memory_processing_grants`（`v1.4.1` 接线，零 DDL 变更）：已完整接入 `MemoryService`、运行时主体归属检查、全部 6 类真实发送点（`chat`、`tool_forward`、`summary`、`llm_extraction`、`embedding`、`proactive`）、`/api/memory/actor-bindings*` + `/api/memory/processing-grants*`（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 `/memory` 治理/设置页面（默认全部 `off`）。两张表均已纳入 `nonRepairableV4Tables` 防止缺失时被静默重建为空表。
 
 ## 迁移前置
 

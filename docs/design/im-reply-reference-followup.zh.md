@@ -1,7 +1,7 @@
 # IM 引用消息接入状态
 
 > 文档状态：已完成 11 个渠道统一 `ReplyReference` 语义层接入（原有 7 渠道 + `v1.4.0` 新增 Slack、OneBot、Matrix、钉钉）；v1.3.5 已修复引用图片路由 `HasReplyMedia`；目前仅剩 3 个渠道暂不支持（企业微信自建应用 `wecomapp`、Email、LINE）
-> 代码基线：`v1.4.0`
+> 代码基线：`v1.4.1`
 > Schema 约束：主库 Schema v4、配置 Schema v3 不变（无新增配置字段与依赖）
 
 ## 已实施范围

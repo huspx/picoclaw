@@ -10,6 +10,13 @@ capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM c
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
 
+## Shipped in 1.4.1
+
+- **Unified remote backup encryption & HTTP restrictions (`72d4cd3e`)**: both `backup.remote.sync_memory` and `backup.remote.sync_full` enforce encryption with a passphrase, legacy plaintext `.tar.gz` files are skipped (`skipped_plaintext`), encrypted container headers are verified before upload, and plain `http://` endpoints are restricted to private/internal networks (requiring both `allow_insecure_http` and `allow_private_network`) with HTTPS-to-HTTP redirect downgrades blocked.
+- **3-state `/knowledge` FTS tokenizer indicator (`72d4cd3e`)**: distinguishes **Not initialized**, **Degraded (LIKE)**, and the active tokenizer (`trigram` / `unicode61`) so empty databases no longer report false warnings.
+- **Actor bindings & processing grants wired (`60e21359`, `e0863e46`, `75adb20a`)**: zero schema/migration changes (tables remain in v4 and join `nonRepairableV4Tables`); adds conflict refusal, channel-scoped resolution, unique-domain fallback, purpose/scope validation, `memory_operations` audit, default-off `memory.actor_binding_mode` / `memory.actor_binding_domain_fallback` / `memory.processing_grants_mode`, live SQLite WAL enforcement across all 6 real send points (`chat`, `tool_forward` per decision 1A, `summary`, `llm_extraction`, `embedding`, `proactive` per decision 2A), 7 owner-only REST APIs (with `/simulate`), `picoclaw memory actor-bindings|grants` CLI, and 5-locale `/memory` Governance/Settings UI.
+- **Docs sync (`36297e4a`)**: brings `chat-apps` reply-reference coverage (11 channels) and backup encryption notes in line with implementation.
+
 ## Shipped in 1.4.0
 
 - **Memory sensitivity capture (`memory.sensitivity_capture`)**: supports `off` / `explicit_only` / `on` (default `explicit_only`), wired across automatic extraction, the `memory` tool and **Memory → Settings**. Secret-class values are always rejected; allowed non-secret sensitive candidates enter `pending_review`.
@@ -158,7 +165,7 @@ Wave 1 and Phases 1–6 shipped in 1.3.0–1.3.5, and five Wave 4.3 items are no
 
 ## IM channel parity follow-ups
 
-1.4.0 retains the IM capabilities above; the remaining follow-ups are:
+1.4.1 retains the IM capabilities above; the remaining follow-ups are:
 
 - **Matrix encryption UX**: interactive device verification, key backup/SSSS, and cross-signing management. Encrypted text, notice and media events shipped in 1.0.1 and remain active in 1.4.0.
 - **Real-account acceptance**: automated tests use `httptest`/mock transports; real-tenant acceptance for each platform remains a deployment step.
@@ -168,7 +175,7 @@ Wave 1 and Phases 1–6 shipped in 1.3.0–1.3.5, and five Wave 4.3 items are no
 
 ## Reserved but not wired
 
-The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.4.0**:
+The following exist as configuration fields, tables or APIs, but are not active production capabilities in **1.4.1**:
 
 - Reference-audio voice cloning inside PicoClaw (Voice Studio clones are created in its console and referenced by voice ID), Qwen3-TTS and Qwen inline voice design.
 - Automatic voice conversion of every assistant reply and automatic long-audio splitting.

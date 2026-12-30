@@ -5,7 +5,17 @@ title: Changelog
 
 # Changelog
 
-## 1.4.0 — current stable
+## 1.4.1 — current stable
+
+1.4.1 unifies mandatory encryption across remote backup syncs with private-network-only `http://` restrictions, refines `/knowledge` FTS tokenizer status to three clear states, and fully wires `memory_actor_bindings` and `memory_processing_grants` (zero schema/migration changes, opt-in default `off`).
+
+- **Unified remote backup encryption & HTTP restrictions (`72d4cd3e`)**: both `backup.remote.sync_memory` and `backup.remote.sync_full` require encryption enabled with a passphrase; legacy plaintext `.tar.gz` files are skipped (`skipped_plaintext`), encrypted container headers are verified before upload, and plain `http://` endpoints are restricted to private/internal networks (requiring both `allow_insecure_http` and `allow_private_network`) with HTTPS-to-HTTP redirect downgrades blocked.
+- **3-state `/knowledge` FTS tokenizer indicator (`72d4cd3e`)**: shows **Not initialized**, **Degraded (LIKE)**, or the active tokenizer (`trigram` / `unicode61`), removing false warnings on empty databases.
+- **Actor bindings & processing grants wired (`60e21359`, `e0863e46`, `75adb20a`)**: both tables join `nonRepairableV4Tables`; adds conflict refusal (`ErrActorBindingConflict` / `409`), channel-scoped owner resolution, unique-domain fallback, purpose/scope validation, `memory_operations` audit, default-off `memory.actor_binding_mode` / `memory.actor_binding_domain_fallback` / `memory.processing_grants_mode`, live SQLite WAL enforcement across all 6 send points (`chat`, `tool_forward` per decision 1A, `summary`, `llm_extraction`, `embedding`, `proactive` per decision 2A), 7 owner-only REST APIs (with `/simulate`), `picoclaw memory actor-bindings|grants` CLI, and 5-locale `/memory` Governance/Settings UI.
+- **Docs sync (`36297e4a`)**: brings `chat-apps` reply-reference coverage (11 channels) and backup encryption docs in line with implementation.
+- **Upgrade & known boundaries**: zero migrations; existing configs load unchanged with the three new governance switches disabled by default. Public `http://` remote backup endpoints and unencrypted `sync_memory` are now rejected.
+
+## 1.4.0
 
 1.4.0 adds memory sensitivity capture, manual Agent Self-Evolution runs and safe rollbacks, reply references for 4 more IM channels, streaming encrypted backups with WebDAV/S3 remote sync, a standalone SQLite RAG knowledge base, and graceful shutdown worker-drain fixes.
 

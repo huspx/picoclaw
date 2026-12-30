@@ -5,7 +5,17 @@ title: 更新日志
 
 # 更新日志
 
-## 1.4.0（当前稳定版）
+## 1.4.1（当前稳定版）
+
+1.4.1 统一收紧远端备份加密门禁与私网 HTTP 限制、优化 `/knowledge` FTS 分词模式三态提示，并完成 `memory_actor_bindings` 与 `memory_processing_grants` 全量生产接线（零数据库结构变更、零迁移、零新增依赖）。
+
+- **远端备份统一强制加密与私网 HTTP 限制（`72d4cd3e`）**：`backup.remote.sync_memory` 与 `backup.remote.sync_full` 均强制开启加密并配置口令；跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`）并在上传前校验加密容器头；明文 `http://` 锁定内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network`）且禁止 HTTPS 降级重定向。
+- **知识库 FTS 分词模式三态提示（`72d4cd3e`）**：`/knowledge` 区分「未初始化」「已降级 (LIKE)」「实际分词器就绪」三态，消除空库误报。
+- **长期记忆预留表全量接线（`60e21359`、`e0863e46`、`75adb20a`）**：两张表纳入 `nonRepairableV4Tables`，补齐防重叠静默转移（`409`）、`ResolveOwnerForChannel`、`ResolveUniqueDomainForOwner`、白名单与按 ID 撤销、`memory_operations` 审计；新增默认关闭的 `memory.actor_binding_mode`、`memory.actor_binding_domain_fallback`、`memory.processing_grants_mode`；覆盖全部 6 类真实发送点（`chat`、`tool_forward`（决策 1A）、`summary`、`llm_extraction`、`embedding`、`proactive`，决策 2A），直查 SQLite WAL 实时生效并与 `allowed_chat_recipients` 严格交集；新增 7 个 owner-only REST API（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 5 语言 `/memory` 治理/设置界面。
+- **文档同步（`36297e4a`）**：修正 `chat-apps` 双语 11 渠道引用消息覆盖与全仓备份加密描述。
+- **升级与已知边界**：零迁移，旧配置直接加载，3 个新增治理开关默认关闭；公网 `http://` 远端备份端点与未加密 `sync_memory` 现会被拒绝。
+
+## 1.4.0
 
 1.4.0 新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库，并修复优雅关停期间后台任务排空问题。
 

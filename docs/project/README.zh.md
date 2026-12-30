@@ -23,7 +23,7 @@
 
 > **Fork 声明：** 本仓库是 [`sipeed/picoclaw`](https://github.com/sipeed/picoclaw)
 > 的 `wenyinos/picoclaw` fork。Fork 创建于 2026 年 9 月，基线是上游 `main` 分支，
-> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.4.0）属于 fork 自己的发布线，
+> 当时上游最新 tag 为 v0.3.1。本仓库的版本号（0.7 到 1.4.1）属于 fork 自己的发布线，
 > 与上游 tag 不对应。Fork 保留上游 Go module 路径（`github.com/sipeed/picoclaw`）
 > 以兼容既有 import，因此不支持 `go install github.com/wenyinos/picoclaw/...@<版本>`；
 > 请使用 release 二进制，或在仓库内执行 `make build`。
@@ -32,7 +32,7 @@
 
 PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发板上的自托管 AI 助手。它接入你现有的聊天应用和模型服务，能执行工具，并把数据保存在你自己的 workspace 里。
 
-**1.4.0 是当前稳定版本。** 本版本基于 `v1.3.8`（`bedfb6a1`），新增记忆敏感捕获策略（`memory.sensitivity_capture`，默认 `explicit_only`）、Agent Self-Evolution 手动冷路径运行与安全回滚、OneBot/Matrix/Slack/钉钉 4 个 IM 渠道引用消息接入（总计 11 个渠道）、流式认证归档加密（`argon2id` `.tar.gz.enc`）与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库与只读 `knowledge_search` 工具（含 `/knowledge` 独立管理页与参数设置表单），并修复优雅关停期间后台任务排空问题。升级说明见 [1.4.0 发布说明](../releases/v1.4.0.md)、[1.3.8 发布说明](../releases/v1.3.8.md)、[1.3.7 发布说明](../releases/v1.3.7.md)、[1.3.6 发布说明](../releases/v1.3.6.md)、[1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md) 及更早版本发布说明。
+**1.4.1 是当前稳定版本。** 本版本基于 `v1.4.0`（`df2ddc5c`），统一收紧远端备份加密门禁（`sync_memory` 与 `sync_full` 均强制开启加密，明文 `http://` 锁定内网/私网地址并禁 HTTPS 降级重定向）、优化知识库 FTS 分词模式三态提示，并完成长期记忆最后两张预留表（`memory_actor_bindings` 与 `memory_processing_grants`）的全量生产接线（零数据库结构变更、默认全关闭、覆盖 6 类真实发送点与 5 语言 `/memory` 治理/设置界面）。升级说明见 [1.4.1 发布说明](../releases/v1.4.1.md)、[1.4.0 发布说明](../releases/v1.4.0.md)、[1.3.8 发布说明](../releases/v1.3.8.md)、[1.3.7 发布说明](../releases/v1.3.7.md)、[1.3.6 发布说明](../releases/v1.3.6.md)、[1.3.5 发布说明](../releases/v1.3.5.md)、[1.3.1 发布说明](../releases/v1.3.1.md)、[1.3.0 发布说明](../releases/v1.3.0.md) 及更早版本发布说明。
 
 ### 版本进度
 
@@ -41,7 +41,8 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 | 版本 | 状态 | 主要内容 |
 |---|---|---|
-| 1.4.0 | 当前稳定版 | `memory.sensitivity_capture` 敏感捕获策略；Agent Self-Evolution 手动冷路径运行、快照与安全回滚；OneBot/Matrix/Slack/钉钉引用消息接入（总计 11 渠道）；`argon2id` 流式加密归档（`.tar.gz.enc`）与 WebDAV/S3 远端同步；独立 SQLite RAG 知识库、`knowledge_search` 工具与 `/knowledge` 页面（含参数设置表单）；优雅关停排空修复 |
+| 1.4.1 | 当前稳定版 | 远端备份 `sync_memory`/`sync_full` 统一强制加密（`skipped_plaintext`、容器头校验、私网 `http://` 锁与禁 HTTPS 降级）；`/knowledge` FTS 分词模式三态提示；`memory_actor_bindings` 与 `memory_processing_grants` 全量接线（零 Schema 变更、默认 `off`、6 类发送点、REST API + `/simulate`、CLI、5 语言 `/memory` 治理/设置 UI）；引用消息文档同步 |
+| 1.4.0 | 上一稳定版 | `memory.sensitivity_capture` 敏感捕获策略；Agent Self-Evolution 手动冷路径运行、快照与安全回滚；OneBot/Matrix/Slack/钉钉引用消息接入（总计 11 渠道）；`argon2id` 流式加密归档（`.tar.gz.enc`）与 WebDAV/S3 远端同步；独立 SQLite RAG 知识库、`knowledge_search` 工具与 `/knowledge` 页面（含参数设置表单）；优雅关停排空修复 |
 | 1.3.8 | 上一稳定版 | OpenAI 兼容 `generate_image` Provider（文生图 `/images/generations` + 单参考图 `/images/edits`，支持 `image` 参数与后台配置）；Telegram Bot API 10.5 `bot_settings`（`setMySettings`）与 `ephemeral_approvals`（失败回退普通消息）；审计收口 C-3/C-5/G-6/A-1/F-6/X-1/X-2 |
 | 1.3.7 | 上一稳定版 | 修复群聊自动回复刷屏与假排队回执（强制 `mention_only`、轻量异步候选路径、会话级候选互斥、会话释放后排空队列、统一会话键、机器人/自身过滤、候选去重、全部群聊渠道）；恢复 Web 控制台 CSRF 与 Pico 同源防护并按 `trusted_proxy_cidrs` 兼容代理 |
 | 1.3.6 | 上一稳定版 | 补齐 1.3.5 Web 后台全量接线（`used_in`、事件时间编辑、账本来源撤回明细与密钥轮换、时间线/聚类/Capsule/多域关系 UI、SSE 事件面板、MCP 刷新、5 组核心配置表单）；交付 Wave 4.3 多 Agent 可视化编辑页（`/agent/agents`、`/api/agents`）与上下文感知群聊自动回复（`group_trigger.auto_reply`，三层限频退避、勿扰静音、轻量裁决、7 大主流渠道及多实例/Merge Patch `null` 清空修复） |
@@ -94,7 +95,7 @@ PicoClaw 是一个可以运行在笔记本、家庭服务器或十美元开发�
 
 </details>
 
-v4 之后没有主库 Schema 变更。1.4.0 新增 `memory.sensitivity_capture`、Evolution 手动冷路径与安全回滚、OneBot/Matrix/Slack/钉钉引用消息、归档加密与 WebDAV/S3 远端同步、独立 SQLite RAG 知识库及 `/knowledge` 页面（含参数设置表单）和优雅关停排空修复；1.3.8 新增 OpenAI 兼容生图/单参考图编辑与 Telegram Bot API 10.5 设置同步、临时审批，并收口 C-3/C-5/G-6/A-1/F-6/X-1/X-2；1.3.5 基于 1.3.1 完整交付 Phase 1–6（提交 `957b6645`，PR CI `51950761571` 6/6 全绿、`build` `51950761153` 与 `Deploy Pages` `51948965326` 通过），0 新增依赖，仅增加两处主库外独立存储扩展（`forget-ledger.db` 的 `ledger_keys`/`origin_retractions` 与独立 `token-usage.db`）；1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
+v4 之后没有主库 Schema 变更。1.4.1 统一收紧 `sync_memory`/`sync_full` 远端备份加密与私网 HTTP 限制、优化知识库 FTS 分词三态提示，并完成 `memory_actor_bindings` 与 `memory_processing_grants` 全量接线（零 Schema/迁移变更、默认 `off`）；1.4.0 新增 `memory.sensitivity_capture`、Evolution 手动冷路径与安全回滚、OneBot/Matrix/Slack/钉钉引用消息、归档加密与 WebDAV/S3 远端同步、独立 SQLite RAG 知识库及 `/knowledge` 页面（含参数设置表单）和优雅关停排空修复；1.3.8 新增 OpenAI 兼容生图/单参考图编辑与 Telegram Bot API 10.5 设置同步、临时审批，并收口 C-3/C-5/G-6/A-1/F-6/X-1/X-2；1.3.5 基于 1.3.1 完整交付 Phase 1–6（提交 `957b6645`，PR CI `51950761571` 6/6 全绿、`build` `51950761153` 与 `Deploy Pages` `51948965326` 通过），0 新增依赖，仅增加两处主库外独立存储扩展（`forget-ledger.db` 的 `ledger_keys`/`origin_retractions` 与独立 `token-usage.db`）；1.3.1 新增 `send_image` DeepSeek 图片搜索/以图搜图与统一引用消息（QQ 原生、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书；图片下载、文件/语音/视频仅摘要）；1.3.0 新增按渠道 DM 配对码（`dm_policy`）、14 个 `DirectOnly` 命令作用域、脱敏审批摘要与 Telegram/飞书/QQ 原生按钮、群历史早退归档与多 Bot 支持、企微多实例隔离、5 项并发审计收口（C-2/C-4/G-4/G-5/G-10）、WebP/BMP 解码及生图润色提示词先回发且不改主库/配置 Schema；1.2.7 新增 Agnes 图片渠道、提示词润色、图片缓存清理、短语音 ASR/MiMo ASR、审计整改与聊天虚拟化且不改主库/配置 Schema；1.2.6 新增可选图片生成与语音识别工具（`generate_image`、`transcribe_audio`）且不改主库/配置 Schema；1.2.5 新增可选本机 CLI 工具（`bilibili`、`xiaohongshu`）且不改主库/配置 Schema；1.2.0 完成 Phase 1–5 安全、并发、性能、重构与 CI 门禁全面整改，1.1.7 增加 boundary 提案审批，1.1.6 修复配置/Cron 跨进程并发，1.1.5 完成安全与可靠性整改，1.1.3 增加备份/整机迁移，1.1.2 删除 SILK 出站，1.0.1 新增 Matrix E2EE 加密媒体（AES-256-CTR、SHA-256 校验、拒绝明文媒体）。1.0.0 在不改动主库 Schema 的前提下补齐 IM 能力：企业微信应用、邮件、Matrix（goolm 文本 E2EE）、iMessage 附件、群历史与 `group_history`/`group_file` 工具、可选群上下文注入、排队/插话持久化与重启提示、主动投递与 `/delivery` 会话同步、上下文增强、入站图片限制、工具审批（Discord/Telegram/飞书/QQ 原生按钮）、多实例控制台，以及飞书/钉钉/QQ/Slack/Discord/WhatsApp/微信原生能力。保留 0.9.35 的检索证据门槛与 0.9.33 的分块语义索引、查询分流、MMR 与 realm/profile 配额。与 schema 相邻的新增仍是可选表 `entry_embeddings`、`entry_embedding_chunks`（显式 migrate 或设置页按钮创建，缺表不阻塞启动）与 required 修复列 `personas.domain_id`（旧 v4 库缺列时 fail-closed，显式迁移补列，旧行回填 `legacy_unassigned`）。
 
 明确边界：
 
@@ -133,7 +134,7 @@ v4 之后没有主库 Schema 变更。1.4.0 新增 `memory.sensitivity_capture`�
 - **真实预算记账**：固定块、边界块、检索块分别计数，`memory audit` 打印实测 token。
 - **Schema v4 迁移**：仅 v3 → v4 单段显式迁移，先 `VACUUM INTO` 备份主库与账本；v1/v2 必须先用 0.6.x 升到 v3。
 - **备份与整机迁移**：记忆页可创建经过回读校验的 `memory-backup-*.tar.gz`（主库 + 遗忘账本，保留数可配置、可选自动备份），还原由 owner 确认并在打开 Store 前应用。整机归档额外包含 `config.json`、`.security.yml`、launcher 登录库、workspace 会话、人格文件、cron 状态、知识库原文档（`knowledge/docs/` 与 `manifest.json`，排除可重建的 `rag.db*`）与一致的 SQLite 快照，用于跨机器迁移；logs、cache、media 被排除。未加密归档含明文密钥；开启 `backup.encryption` 后改为 `argon2id` 流式加密 `.tar.gz.enc`，并支持 WebDAV / S3 远端同步。开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制启用加密并配置口令，本地遗留明文 `.tar.gz` 安全跳过（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network`）且禁止 HTTPS 降级重定向。
-- **发送点门禁**：`memory.allowed_chat_recipients` 非空时，携带记忆或会话派生内容的主调用、fallback、重试、流式、`/btw`、子代理与后台摘要都必须匹配，否则返回不可重试的 `memory egress denied`；策略拒绝后不会静默改投。`1.4.0` 后 `main` 已同步接线 `memory_actor_bindings` 与 `memory_processing_grants`（默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制），覆盖 6 类真实发送点并提供 REST API、CLI 与 `/memory` 治理/设置界面。
+- **发送点门禁**：`memory.allowed_chat_recipients` 非空时，携带记忆或会话派生内容的主调用、fallback、重试、流式、`/btw`、子代理与后台摘要都必须匹配，否则返回不可重试的 `memory egress denied`；策略拒绝后不会静默改投。1.4.1 已同步接线 `memory_actor_bindings` 与 `memory_processing_grants`（默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制），覆盖 6 类真实发送点并提供 REST API、CLI 与 `/memory` 治理/设置界面。
 - **跨存储遗忘清理**：JSONL 与 Seahorse 都先验证完整来源根再删除，覆盖重复消息、工具调用文本和依赖被删消息的摘要；无法核验的片段保持 `partial/unavailable`，不猜测删除。
 - **渠道可见性（排除制）**：默认所有渠道可读私密记忆，在设置页排除个别渠道；群聊/公开会话在提示词和工具中始终不可见。
 

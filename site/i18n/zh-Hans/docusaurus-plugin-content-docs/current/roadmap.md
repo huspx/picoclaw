@@ -5,7 +5,13 @@ title: 路线图与边界
 
 # 路线图与边界
 
-本页区分 1.4.0 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+本页区分 1.4.1 已交付的能力与明确未接线的部分。配置字段或数据库表存在，不代表能力已经生效；0.9.15 起的记忆能力全部为 opt-in、默认关闭。`dsh-im` 指 DeepSeek Harness（DSH）的 IM 接入插件，是外部项目；其 5.13.0 渠道能力面是对齐目标，不是运行时依赖。
+
+## 1.4.1 已交付
+
+- **远端备份统一强制加密与私网 HTTP 限制（`72d4cd3e`）**：`backup.remote.sync_memory` 与 `backup.remote.sync_full` 统一强制开启加密并配置口令，跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`）并校验加密容器头；明文 `http://` 锁定内网/私网地址并禁止 HTTPS 降级重定向。
+- **知识库 FTS 分词模式三态提示（`72d4cd3e`）**：`/knowledge` 区分「未初始化」「已降级 (LIKE)」「实际分词器就绪」三态。
+- **长期记忆预留表全量接线（`60e21359`、`e0863e46`、`75adb20a`）**：零 Schema/迁移变更（两张表纳入 `nonRepairableV4Tables`），新增默认关闭的 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode`，在全部 6 类真实发送点（决策 1A/2A）直查 SQLite WAL 实时生效，补齐 7 个 owner-only REST API（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 5 语言 `/memory` 治理/设置界面。
 
 ## 1.4.0 已交付
 
@@ -241,12 +247,12 @@ title: 路线图与边界
 
 ## IM 渠道后续计划
 
-1.4.0 保留上述能力；以下为剩余后续项。
+1.4.1 保留上述能力；以下为剩余后续项。
 
 后续计划：
 
 - Matrix 加密 UX：设备验证、密钥备份/SSSS 与交叉签名 UI。1.0.1 已覆盖
-  text、notice 与媒体事件并延续至 1.4.0。
+  text、notice 与媒体事件并延续至 1.4.1。
 - 上述渠道的真实账号验收；当前测试均使用 mock 传输。
 - Discord/Telegram/飞书/QQ/Pico Web 之外渠道的原生审批按钮（其他 IM 渠道使用文字回退）。
 - 企业微信自建应用（`wecomapp`）、Email、LINE 的引用消息接入（见 `docs/design/im-reply-reference-followup.zh.md`）；Slack、OneBot、Matrix、钉钉已在 1.4.0 与原有 7 个渠道一同接入。
@@ -254,7 +260,7 @@ title: 路线图与边界
 
 ## 已预留但未接线
 
-以下内容以配置字段、表或 API 形式存在，但在 1.4.0 中不是生产可用能力：
+以下内容以配置字段、表或 API 形式存在，但在 1.4.1 中不是生产可用能力：
 
 - 在 PicoClaw 内上传参考音频做音色克隆（Voice Studio 克隆音色在平台控制台创建后用音色 ID 引用）、Qwen3-TTS 与 Qwen 内联音色设计。
 - 每条回复自动转语音，以及超长音频自动拆分。

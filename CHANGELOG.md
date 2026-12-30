@@ -1,5 +1,28 @@
 # 变更日志
 
+## v1.4.1
+
+1.4.1 基于 `v1.4.0`（`df2ddc5c`），统一收紧远端备份加密门禁与明文 HTTP 私网限制、优化知识库 FTS 分词模式三态提示，并完成长期记忆最后两张预留表（`memory_actor_bindings` 与 `memory_processing_grants`）的全量生产接线（零数据库结构变更、零迁移、零新增依赖）。完整说明见 [1.4.1 发布说明](docs/releases/v1.4.1.md)。
+
+### 新增
+
+- **长期记忆预留表全量接线（`60e21359`、`e0863e46`、`75adb20a`）**：
+  - Store 与审计：`memory_actor_bindings` / `memory_processing_grants` 纳入 `nonRepairableV4Tables`，补齐防重叠静默转移（`ErrActorBindingConflict` / `409`）、`ResolveOwnerForChannel`、`ResolveUniqueDomainForOwner`、6 用途与 `data_scope` 白名单、按 ID 撤销、`EvaluateProcessingGrant` 及 `memory_operations` 审计。
+  - 配置与运行时门禁：新增默认关闭的 `memory.actor_binding_mode`、`memory.actor_binding_domain_fallback`、`memory.processing_grants_mode`；接入宿主机主体归属校验及全部 6 类真实发送点（`chat`、`tool_forward`（决策 1A）、`summary`、`llm_extraction`、`embedding`、`proactive`，决策 2A），直查 SQLite WAL 实时生效并与 `allowed_chat_recipients` 严格交集，拒绝返回不可回退 `ErrMemoryEgressDenied`。
+  - API、CLI 与控制台 UI：新增 7 个 owner-only REST API（`/api/memory/actor-bindings*`、`/api/memory/processing-grants*` 含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI，以及 `/memory`「治理与运行」绑定/许可卡片、模拟探测条和「设置」模式选择器（含空表切 `enforced` 防误拦截警示，5 语言同步）。
+
+### 修复与安全加固
+
+- **远端备份统一强制加密与私网 HTTP 限制（`72d4cd3e`）**：`backup.remote.sync_memory` 与 `backup.remote.sync_full` 统一强制开启加密并配置口令；跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`）并在上传前校验加密容器头；明文 `http://` 锁定内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network`）且禁止 HTTPS 降级重定向。
+- **知识库 FTS 分词模式三态提示（`72d4cd3e`）**：`/knowledge` 区分「未初始化」「已降级 (LIKE)」「实际分词器就绪」三态，消除空库误报。
+- **文档一致性修正（`36297e4a`）**：修正 `chat-apps` 双语 11 渠道引用消息覆盖说明并同步全仓备份加密策略文档。
+
+### 升级与已知边界
+
+- 主库 Schema v4、配置 Schema v3 不变，无需数据库迁移；新增 3 个治理开关默认均为关闭状态。
+- 开启 `backup.remote.sync_memory` 前须先启用 `backup.encryption` 并配置口令；公网 `http://` 远端备份端点将被拒绝。
+- 剩余已知边界：`wecomapp` / Email / LINE 暂不支持入站引用消息；Wave 4.3 剩余 5 项待按需立项；Telegram Widgets/TON/支付未接线；macOS Developer ID/公证未启用。
+
 ## v1.4.0
 
 1.4.0 基于 `v1.3.8`（`bedfb6a1`），新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库与 `knowledge_search` 工具，并修复优雅关停期间后台任务排空问题。完整说明见 [1.4.0 发布说明](docs/releases/v1.4.0.md)。

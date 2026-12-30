@@ -1,7 +1,7 @@
 # PicoClaw 增强路线图与综合实施计划（Phase 1 → Phase 6）
 
 > 文档状态：Wave 1（1.0–1.4）已随 `v1.3.0` 发布；`v1.3.1` 已交付 DeepSeek 图片搜索/以图搜图与 IM 统一引用消息；**Phase 1 → Phase 6 全部 14 个子项已于 `v1.3.5` 完成并经 GitHub Actions CI 全绿验收（PR CI `51950761571` 6/6、`build` `51950761153`、`Deploy Pages` `51948965326`）**；**`v1.3.6` 已完成全部剩余 Web 后台接线补齐以及 Wave 4.3 的「多 Agent 可视化编辑页」与「上下文感知群聊自动回复」**；`v1.3.7` 修复群聊自动回复刷屏/假排队回执并恢复 Web 控制台 CSRF 与 Pico 同源防护；`v1.3.8` 完成 Wave 4.3 的「OpenAI 兼容生图 / 单参考图图生图编辑」并接入 Telegram Bot API 10.5 设置同步与临时审批，收口 7 项审计遗留；**`v1.4.0` 已落地 `memory.sensitivity_capture`、Agent Self-Evolution 手动冷路径运行与安全回滚、OneBot/Matrix/Slack/钉钉 4 渠道引用消息接入、Wave 4.3 的「流式归档加密与 WebDAV/S3 远端同步」及「独立 SQLite RAG 知识库与 `knowledge_search` 工具（含 `/knowledge` 设置表单与动态加密提醒）」，以及优雅关停排空修复**；Wave 4.3 其余长期扩展池仍按需单独立项
-> 代码基线：`v1.4.0`（基于 `v1.3.8` `bedfb6a1`，含 `46da61da`..`fe3bf6ed`），主库 Schema v4、配置 Schema v3 不变
+> 代码基线：`v1.4.1`（基于 `v1.4.0` `df2ddc5c`，含 `72d4cd3e`、`36297e4a`、`60e21359`、`e0863e46`、`75adb20a`），主库 Schema v4、配置 Schema v3 不变
 > Schema 约束：主库 `memory.db` 保持 Schema v4、配置保持 Schema v3（无迁移链）；仅允许两处主库外独立存储扩展（Phase 2C 独立遗忘账本 `forget-ledger.db` 多密钥环/撤回表、Phase 5A 独立 `token-usage.db`）
 > 关联文档：[code-audit-remediation-followup.zh.md](./code-audit-remediation-followup.zh.md)、[im-reply-reference-followup.zh.md](./im-reply-reference-followup.zh.md)、[memory-system-completeness-remediation-plan.zh.md](./memory-system-completeness-remediation-plan.zh.md)
 > 适用对象：开发、评审与发布人员
@@ -289,6 +289,12 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **Phase 5** | Wave 3.3 → 3.2 → 3.4 | **已完成（v1.3.5，CI 全绿）** | 仅 5A 预算配置 | 独立 `token-usage.db` / 0 新依赖 | v4 不变 | **5A**：Gateway SSE 鉴权；**5C**：Pico 协议改造（`77f028f4`/`23c64fc7`/`212ed6cd`） |
 | **Phase 6** | Wave 4.1 + Wave 4.2 | **已完成（v1.3.5，CI 全绿）** | 少量勿扰/路由字段 | 0 新依赖 | v4 不变 | 普通评估（`39b3fdd9`/`28f27636`） |
 | **Wave 4.3** | 长期扩展池 | 已交付 5 项（多 Agent 编辑页、群聊自动回复、OpenAI 生图/图生图、独立 RAG 知识库、S3/WebDAV 加密异地备份），其余按需单独立项（RSS、视频抽帧转写、PDF/无头浏览器、CalDAV、Matrix E2EE 验证 UX） | 按子项立项 | 按子项评估 | v4 不变 | 每项单独立项评估 |
+
+### v1.4.1：远端备份统一加密、知识库 FTS 三态提示与长期记忆预留表全量接线（`72d4cd3e`..`75adb20a`）
+
+- **远端备份安全加固**（`72d4cd3e`）：`backup.remote.sync_memory` 与 `backup.remote.sync_full` 统一强制开启加密并配置口令，跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`）并校验加密容器头；明文 `http://` 锁定内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network`）且禁止 HTTPS 降级重定向。
+- **知识库 FTS 三态提示**（`72d4cd3e`）：`/knowledge` 区分「未初始化」「已降级 (LIKE)」「实际 tokenizer 就绪」三态，消除空库误报。
+- **长期记忆预留表全量接线**（`60e21359`、`e0863e46`、`75adb20a`）：零 Schema/迁移变更，`memory_actor_bindings` 与 `memory_processing_grants` 纳入 `nonRepairableV4Tables`，补齐默认关闭的 3 个开关、`MemoryService` 审计、6 用途真实发送点门禁（决策 1A/2A）、7 个 REST API（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 5 语言 `/memory` 治理/设置界面。
 
 ### v1.4.0：敏感捕获、Evolution 手动运行/回滚、4 渠道引用消息、归档加密与远端同步、独立 RAG 知识库（`46da61da`..`fe3bf6ed`）
 

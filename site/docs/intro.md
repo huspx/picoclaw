@@ -36,6 +36,14 @@ system and add the dsh-im IM capability surface:
 | 📦 **Portable workspace** | Relative paths, `memory.db` + `forget-ledger.db` as a pair, no machine-specific absolute paths. |
 | 💾 **Backup and migration** | Verified memory archives and full-installation archives with queued restores, rollback copies and post-restore health. |
 
+## What's new in 1.4.1
+
+1.4.1 unifies mandatory encryption for remote backup syncs (`sync_memory` + `sync_full`, private-network-only `http://`), refines `/knowledge` FTS tokenizer status to three clear states, and fully wires `memory_actor_bindings` and `memory_processing_grants` (zero schema/migration changes, opt-in default `off`).
+
+- **Unified remote backup encryption & HTTP restrictions** — both `backup.remote.sync_memory` and `backup.remote.sync_full` require encryption with a passphrase, legacy plaintext `.tar.gz` files are safely skipped (`skipped_plaintext`), encrypted container headers are verified before upload, and plain `http://` is restricted to private/internal networks with redirect-downgrade blocking.
+- **3-state `/knowledge` FTS tokenizer indicator** — clearly distinguishes **Not initialized**, **Degraded (LIKE)** and active tokenizer (`trigram` / `unicode61`), removing false warnings on empty databases.
+- **Actor bindings & processing grants wired** — `memory_actor_bindings` and `memory_processing_grants` join `nonRepairableV4Tables` with default-off `actor_binding_mode`, `actor_binding_domain_fallback` and `processing_grants_mode`; enforces all 6 real send points (`chat`, `tool_forward` per decision 1A, `summary`, `llm_extraction`, `embedding`, `proactive` per decision 2A) directly against SQLite WAL, with 7 owner-only REST APIs (`/simulate` dry-run), `picoclaw memory actor-bindings|grants` CLI and 5-locale `/memory` Governance/Settings UI.
+
 ## What's new in 1.4.0
 
 1.4.0 adds memory sensitivity capture, manual Agent Self-Evolution runs and safe rollbacks, reply references for four more IM channels, encrypted WebDAV/S3 backups, a standalone SQLite RAG knowledge base, and graceful shutdown worker-drain fixes.

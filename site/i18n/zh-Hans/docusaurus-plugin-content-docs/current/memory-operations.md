@@ -8,11 +8,14 @@ sidebar_label: 运维与恢复
 
 长期记忆采用故障关闭策略。缺对象的数据库、身份损坏的账本、未解决的遗忘义务或不完整的清理，都会让长期记忆在 owner 处理前不可用。普通聊天可以在无记忆状态下继续，dashboard 与 CLI 仍可用于修复。
 
+## 1.4.1 行为说明
+
+- **身份主体绑定与处理用途许可（零 Schema 变更）**：`memory_actor_bindings` 与 `memory_processing_grants` 已完整接线（默认 `off`），通过 `memory.actor_binding_mode`、`memory.actor_binding_domain_fallback`、`memory.processing_grants_mode` 控制。许可在全部 6 类真实发送点（`chat`、`tool_forward`、`summary`、`llm_extraction`、`embedding`、`proactive`）直查 SQLite WAL，撤销即时生效；可在「记忆 → 治理与运行 / 设置」、`/api/memory/actor-bindings*` 与 `/api/memory/processing-grants*`（含 `/simulate` 模拟探测）或 `picoclaw memory actor-bindings|grants` CLI 管理。
+
 ## 1.4.0 行为说明
 
 - **敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入待审核队列。
 - **归档加密与远端同步**：新增顶层 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3`，开启 `sync_memory` 或 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且须同时开启 `allow_insecure_http` 与 `allow_private_network`、禁止 HTTPS 降级重定向）；口令与远端凭据仅存 `.security.yml`，整机备份提醒文案动态联动加密状态。
-- **身份主体绑定与处理用途许可（`1.4.0` 后 `main`，零 Schema 变更）**：`memory_actor_bindings` 与 `memory_processing_grants` 已完整接线（默认 `off`），通过 `memory.actor_binding_mode`、`memory.actor_binding_domain_fallback`、`memory.processing_grants_mode` 控制。许可在全部 6 类真实发送点（`chat`、`tool_forward`、`summary`、`llm_extraction`、`embedding`、`proactive`）直查 SQLite WAL，撤销即时生效；可在「记忆 → 治理与运行 / 设置」、`/api/memory/actor-bindings*` 与 `/api/memory/processing-grants*`（含 `/simulate` 模拟探测）或 `picoclaw memory actor-bindings|grants` CLI 管理。
 
 ## 1.3.8 行为说明
 

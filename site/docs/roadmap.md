@@ -5,11 +5,17 @@ title: Roadmap and boundaries
 
 # Roadmap and boundaries
 
-This page separates what is shipped in 1.4.0 from what is explicitly not wired. A
+This page separates what is shipped in 1.4.1 from what is explicitly not wired. A
 config field or database table is not proof that a capability is active; every memory
 capability added since 0.9.15 is opt-in and off by default. `dsh-im` is the IM channel
 plugin for DeepSeek Harness (DSH), an external project; its 5.13.0 channel surface is
 the parity target, not a runtime dependency.
+
+## Shipped in 1.4.1
+
+- **Unified remote backup encryption & HTTP restrictions (`72d4cd3e`)**: both `backup.remote.sync_memory` and `backup.remote.sync_full` enforce encryption with a passphrase, legacy plaintext `.tar.gz` files are skipped (`skipped_plaintext`), encrypted container headers are verified before upload, and plain `http://` endpoints are restricted to private/internal networks with HTTPS-to-HTTP redirect downgrades blocked.
+- **3-state `/knowledge` FTS tokenizer indicator (`72d4cd3e`)**: distinguishes **Not initialized**, **Degraded (LIKE)** and active tokenizer (`trigram` / `unicode61`).
+- **Actor bindings & processing grants wired (`60e21359`, `e0863e46`, `75adb20a`)**: zero schema/migration changes (both tables join `nonRepairableV4Tables`), default-off `memory.actor_binding_mode` / `memory.actor_binding_domain_fallback` / `memory.processing_grants_mode`, live SQLite WAL enforcement across all 6 send points (`chat`, `tool_forward` per decision 1A, `summary`, `llm_extraction`, `embedding`, `proactive` per decision 2A), 7 owner-only REST APIs (with `/simulate`), `picoclaw memory actor-bindings|grants` CLI and 5-locale `/memory` Governance/Settings UI.
 
 ## Shipped in 1.4.0
 

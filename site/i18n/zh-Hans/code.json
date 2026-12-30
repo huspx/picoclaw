@@ -1,6 +1,6 @@
 {
   "homepage.badge": {
-    "message": "v1.4.0 · 当前稳定版"
+    "message": "v1.4.1 · 当前稳定版"
   },
   "homepage.title": {
     "message": "PicoClaw"
@@ -30,10 +30,10 @@
     "message": "版本重点"
   },
   "release.title": {
-    "message": "1.4.0 新特性"
+    "message": "1.4.1 新特性"
   },
   "release.subtitle": {
-    "message": "1.4.0 新增记忆敏感捕获策略、Evolution 手动冷路径运行与安全回滚、OneBot/Matrix/Slack/钉钉引用消息、流式加密归档与 WebDAV/S3 远端同步、独立 SQLite RAG 本地知识库与 /knowledge 设置页，以及优雅关停排空修复。"
+    "message": "1.4.1 统一强制开启 sync_memory 与 sync_full 远端备份加密（明文 http:// 锁定内网/私网），优化 /knowledge FTS 分词模式三态提示，并完成 memory_actor_bindings 与 memory_processing_grants 全量生产接线（零 Schema 变更、默认关闭、覆盖 6 类发送点与 5 语言控制台 UI）。"
   },
   "release.matrix-media.title": {
     "message": "Matrix 加密媒体"
@@ -279,7 +279,7 @@
     "message": "项目链接"
   },
   "community.body": {
-    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.4.0 版本。上游项目为 sipeed/picoclaw。"
+    "message": "本站文档对应 wenyinos/picoclaw fork 的 1.4.1 版本。上游项目为 sipeed/picoclaw。"
   },
   "community.issues": {
     "message": "问题反馈"

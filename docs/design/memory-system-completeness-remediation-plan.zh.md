@@ -1,8 +1,8 @@
 # PicoClaw 记忆系统完整性修复实施计划
 
-> - 文档状态：本文主体为 `0.7.25–0.7.26` 阶段历史整改计划与验收设计；现行代码基线已推进至 `v1.4.0`，最新演进与全部 8 项完成验收状态见下方「v1.3.5 / v1.3.6 / v1.3.7 / v1.4.0 现状复核」
-> - 编制日期：2026-11-28（`v1.3.5` 复核更新于 2026-12-26；`v1.3.6` Web 后台接线补齐更新于 2026-12-27；`v1.3.7` 群聊自动回复与 CSRF 修复更新于 2026-12-27；`v1.3.8` 的 OpenAI 生图与 Telegram 能力扩展不影响记忆系统契约，更新于 2026-12-28；`v1.4.0` 落地 `memory.sensitivity_capture` 与备份加密/远端同步，更新于 2026-12-30）
-> - 代码基线：现行 `v1.4.0`（基于 `v1.3.8` `bedfb6a1`，含 `7481837d`、`73372b42`、`fe3bf6ed`；下文历史记录对应 `ad3b710f` / `0.7.26` 与 `b9249384` / `0.7.25`）
+> - 文档状态：本文主体为 `0.7.25–0.7.26` 阶段历史整改计划与验收设计；现行代码基线已推进至 `v1.4.1`，最新演进与全部 8 项完成验收状态见下方「v1.3.5 / v1.3.6 / v1.3.7 / v1.4.0 / v1.4.1 现状复核」
+> - 编制日期：2026-11-28（`v1.3.5` 复核更新于 2026-12-26；`v1.3.6` Web 后台接线补齐更新于 2026-12-27；`v1.3.7` 群聊自动回复与 CSRF 修复更新于 2026-12-27；`v1.3.8` 的 OpenAI 生图与 Telegram 能力扩展不影响记忆系统契约，更新于 2026-12-28；`v1.4.0` 落地 `memory.sensitivity_capture` 与备份加密/远端同步，`v1.4.1` 收紧远端备份加密与 HTTP 限制并全量接线两张预留表，更新于 2026-12-30）
+> - 代码基线：现行 `v1.4.1`（基于 `v1.4.0` `df2ddc5c`，含 `72d4cd3e`、`60e21359`、`e0863e46`、`75adb20a`；下文历史记录对应 `ad3b710f` / `0.7.26` 与 `b9249384` / `0.7.25`）
 > - Schema 基线：主库 Schema v4；不在 `Open` 中自动迁移或自愈业务数据
 > - 审计依据：当前源码、根 `AGENTS.md`、V4 实施计划 FR-01—FR-41、0.7.20 整改计划与发布说明、用户提供的只读参考快照
 > - 重要边界：计划正文仍是验收设计；已落地范围以 0.7.25/0.7.26 实施记录及下方 `v1.3.5` 现状复核（含 `v1.3.6`/`v1.3.7` 后续复核）为准。本文件不授权修改真实数据库、执行迁移、Replay、Cleanup、提交、打 tag、发布或线上部署
@@ -34,7 +34,7 @@
 
 - `memory.sensitivity_capture` 全链路接线：`off` / `explicit_only` / `on`（默认 `explicit_only`），覆盖自动记忆抽取、`memory` 工具与「记忆 → 设置」后台；密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入 `pending_review`。
 - 流式归档加密与远端同步：顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`，口令仅存 `.security.yml`）与 `backup.remote`（WebDAV / S3 同步与裁剪；`72d4cd3e` 安全加固后，开启 `sync_memory` 或 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且禁止 HTTPS 降级重定向）；整机备份提醒文案动态联动加密状态；主库 Schema v4 不变。
-- **预留表全量接线（`v1.4.0` 后 `main`：`60e21359`、`e0863e46`，零 Schema/迁移变更）**：`memory_actor_bindings` 与 `memory_processing_grants` 已纳入 `nonRepairableV4Tables` 并接入 `MemoryService` 审计、宿主机主体归属与 6 用途（`chat`/`tool_forward`/`summary`/`llm_extraction`/`embedding`/`proactive`）真实发送点门禁（配置 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 默认全部关闭），同步补齐 `/api/memory/actor-bindings*`、`/api/memory/processing-grants*`（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 `/memory` 治理/设置页面（5 语言）。
+- **预留表全量接线（`v1.4.1`：`60e21359`、`e0863e46`，零 Schema/迁移变更）**：`memory_actor_bindings` 与 `memory_processing_grants` 已纳入 `nonRepairableV4Tables` 并接入 `MemoryService` 审计、宿主机主体归属与 6 用途（`chat`/`tool_forward`/`summary`/`llm_extraction`/`embedding`/`proactive`）真实发送点门禁（配置 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 默认全部关闭），同步补齐 `/api/memory/actor-bindings*`、`/api/memory/processing-grants*`（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 `/memory` 治理/设置页面（5 语言）。
 
 **`v1.3.7` 群聊自动回复可靠性与 Web 控制台 CSRF/同源防护（`c887b30a`、`02801ec4`）**
 

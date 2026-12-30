@@ -9,7 +9,7 @@ slug: /memory
 
 PicoClaw 把长期事实保存在本地 SQLite 数据库，而不是自由格式的 `MEMORY.md`。数据库是唯一运行时来源。`MEMORY.md` 只是 `picoclaw memory render` 生成的可选导出，PicoClaw 运行时从不读取它，包括 `memory.enabled` 为 `false` 时。
 
-当前 Schema 为 **v4**。从 0.7.25 到 1.4.0 都不改变主库 Schema，只给独立遗忘账本增加表。1.4.0 将 `memory.sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）接入自动抽取、`memory` 工具与「记忆 → 设置」，并新增顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`）与 `backup.remote`（WebDAV/S3）及动态整机备份加密提示。1.3.5 新增 `/incognito` 临时无记忆会话、持久化 `MemoryUseManifest` 依赖、LLM 与确定性事件时间抽取、B 阶段主题建议与时间线、沟通偏好提案、零迁移多域关系状态与 capsules，以及已生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
+当前 Schema 为 **v4**。从 0.7.25 到 1.4.1 都不改变主库 Schema，只给独立遗忘账本增加表。1.4.0 将 `memory.sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）接入自动抽取、`memory` 工具与「记忆 → 设置」，并新增顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`）与 `backup.remote`（WebDAV/S3）及动态整机备份加密提示。1.3.5 新增 `/incognito` 临时无记忆会话、持久化 `MemoryUseManifest` 依赖、LLM 与确定性事件时间抽取、B 阶段主题建议与时间线、沟通偏好提案、零迁移多域关系状态与 capsules，以及已生效的 `summary_enabled` / `allow_tool_forwarding` 守卫。
 
 ## 目录结构
 
@@ -257,6 +257,6 @@ picoclaw memory render
 
 ## 明确边界
 
-自 1.3.5 起，持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、零迁移多域关系状态/胶囊，以及 `summary_enabled` / `allow_tool_forwarding` 守卫均已接线。`sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）也已在配置与记忆设置页生效。`1.4.0` 后 `main` 已完整接线 `memory_actor_bindings` 与 `memory_processing_grants`（零 Schema 变更，默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制，覆盖全部 6 类真实发送点并提供 `/memory` 治理/设置 UI、REST API 与 CLI）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
+自 1.3.5 起，持久化 `MemoryUseManifest`、`/incognito` 临时无记忆会话、LLM + 确定性事件时间抽取、零迁移多域关系状态/胶囊，以及 `summary_enabled` / `allow_tool_forwarding` 守卫均已接线。`sensitivity_capture`（`off` / `explicit_only` / `on`，默认 `explicit_only`）也已在配置与记忆设置页生效。1.4.1 已完整接线 `memory_actor_bindings` 与 `memory_processing_grants`（零 Schema 变更，默认 `off`，通过 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode` 控制，覆盖全部 6 类真实发送点并提供 `/memory` 治理/设置 UI、REST API 与 CLI）。MMR 与分块检索已接入。模型抽取、Embedding/向量检索、主动联系与域路由（含按域 persona）已实现，但均为 opt-in、默认关闭；字段存在不代表能力已启用。语义检索开启后扫描整条与分块向量：万级条目无感，十万级需评估主机内存。
 
 长期记忆本身不是安全边界：同 UID 且可访问文件系统的进程可以绕过应用层。宿主隔离与可信批准必须独立于 prompt 层控制。

@@ -32,6 +32,14 @@ IM 能力面：
 | 📦 **可迁移 workspace** | 相对路径、成对迁移 `memory.db` + `forget-ledger.db`，不写入机器相关绝对路径。 |
 | 💾 **备份与迁移** | 经过校验的记忆/整机归档，排队还原、回滚副本与恢复后健康检查。 |
 
+## 1.4.1 新特性
+
+1.4.1 统一收紧远端备份加密门禁（`sync_memory` 与 `sync_full` 均强制开启加密，明文 `http://` 锁定内网/私网地址）、优化 `/knowledge` FTS 分词模式三态提示，并完成 `memory_actor_bindings` 与 `memory_processing_grants` 全量生产接线（零数据库结构变更、零迁移、默认关闭）。
+
+- **远端备份统一强制加密与私网 HTTP 限制** — `backup.remote.sync_memory` 与 `backup.remote.sync_full` 均强制启用加密并配置口令，跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`）并在上传前校验加密容器头，明文 `http://` 仅限内网/私网且禁止 HTTPS 降级重定向。
+- **知识库 FTS 分词模式三态提示** — `/knowledge` 区分「未初始化」「已降级 (LIKE)」「实际分词器就绪」三态，消除空库误报。
+- **长期记忆预留表全量接线** — 两张表纳入 `nonRepairableV4Tables`，新增默认关闭的 `actor_binding_mode`、`actor_binding_domain_fallback`、`processing_grants_mode`，覆盖全部 6 类真实发送点（决策 1A/2A，直查 SQLite WAL 实时生效），提供 7 个 owner-only REST API（含 `/simulate`）、`picoclaw memory actor-bindings|grants` CLI 及 5 语言 `/memory` 治理/设置 UI。
+
 ## 1.4.0 新特性
 
 1.4.0 新增记忆敏感捕获策略、Agent Self-Evolution 手动冷路径运行与安全回滚、4 个 IM 渠道引用消息支持、流式归档加密与 WebDAV / S3 远端同步、独立 SQLite RAG 本地知识库，并修复优雅关停期间后台任务排空问题。

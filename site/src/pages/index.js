@@ -10,7 +10,7 @@ const REPO_URL = 'https://github.com/wenyinos/picoclaw';
 
 const stats = [
   {
-    value: '1.4.0',
+    value: '1.4.1',
     labelId: 'homepage.stat.version',
     label: 'Current stable',
   },
@@ -198,13 +198,13 @@ function Home() {
   return (
     <Layout
       title={siteConfig.title}
-      description="PicoClaw 1.4.0: memory sensitivity capture, manual Evolution runs and safe rollback, reply references for 4 more IM channels, encrypted WebDAV/S3 backups, standalone SQLite RAG knowledge base, and graceful shutdown fixes."
+      description="PicoClaw 1.4.1: unified remote backup encryption and private-network HTTP restrictions, 3-state /knowledge FTS status, and full production wiring of memory_actor_bindings and memory_processing_grants."
     >
       <header className={clsx('hero hero--primary', styles.heroBanner)}>
         <div className="container">
           <p className={styles.versionBadge}>
             <span className={styles.versionDot} aria-hidden="true" />
-            <Translate id="homepage.badge">v1.4.0 · Current stable</Translate>
+            <Translate id="homepage.badge">v1.4.1 · Current stable</Translate>
           </p>
           <h1 className={styles.heroTitle}>
             <Translate id="homepage.title">PicoClaw</Translate>
@@ -251,13 +251,13 @@ function Home() {
                 <Translate id="release.kicker">Release focus</Translate>
               </span>
               <h2>
-                <Translate id="release.title">New in 1.4.0</Translate>
+                <Translate id="release.title">New in 1.4.1</Translate>
               </h2>
               <p>
                 <Translate id="release.subtitle">
-                  1.4.0 adds memory sensitivity capture, manual Evolution cold-path runs and safe rollbacks,
-                  reply references for OneBot, Matrix, Slack and DingTalk, streaming encrypted WebDAV/S3 backups,
-                  a standalone SQLite RAG knowledge base with /knowledge settings, and graceful shutdown drain fixes.
+                  1.4.1 enforces encryption across both sync_memory and sync_full remote backups (private-network HTTP only),
+                  refines /knowledge FTS tokenizer status to three states, and wires memory_actor_bindings and
+                  memory_processing_grants across runtime send points, REST API, CLI and dashboard UI (zero schema change, opt-in default off).
                 </Translate>
               </p>
             </div>
@@ -365,7 +365,7 @@ picoclaw-launcher`}</code>
             <p className={styles.communityText}>
               <Translate id="community.body">
                 This documentation site follows the wenyinos/picoclaw fork and
-                the 1.4.0 release. The upstream project is sipeed/picoclaw.
+                the 1.4.1 release. The upstream project is sipeed/picoclaw.
               </Translate>
             </p>
             <div className={styles.communityLinks}>
