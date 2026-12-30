@@ -321,13 +321,6 @@ func (p *Pipeline) checkActiveCandidateEgressFor(exec *turnExecution, sessionDer
 	return p.checkMemoryEgressFor(primary.Provider, primary.Model, sessionDerived)
 }
 
-// checkSingleTargetEgressFor enforces egress policy for direct single-provider
-// calls (streaming and non-fallback Chat). It covers both activeCandidates[0]
-// and standalone activeModelConfig targets when no candidates are attached.
-func (p *Pipeline) checkSingleTargetEgressFor(exec *turnExecution, sessionDerived bool) error {
-	return p.checkSingleTargetEgressWithGrant(context.Background(), exec, sessionDerived)
-}
-
 func (p *Pipeline) checkSingleTargetEgressWithGrant(
 	ctx context.Context,
 	exec *turnExecution,
