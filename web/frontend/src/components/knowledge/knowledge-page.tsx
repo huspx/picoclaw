@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { KnowledgeCollectionsPanel } from "./knowledge-collections-panel"
 import { KnowledgeDocumentsPanel } from "./knowledge-documents-panel"
 import { KnowledgeSearchPanel } from "./knowledge-search-panel"
+import { KnowledgeSettingsPanel } from "./knowledge-settings-panel"
 import { KnowledgeStatsBar } from "./knowledge-stats-bar"
 
 export function KnowledgePage() {
@@ -296,6 +297,8 @@ export function KnowledgePage() {
               void handleRebuild()
             }}
           />
+
+          <KnowledgeSettingsPanel onSaved={handleRefresh} />
 
           <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
             <KnowledgeCollectionsPanel

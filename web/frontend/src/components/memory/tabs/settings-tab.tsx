@@ -67,6 +67,7 @@ export function SettingsTab({
   const [backupBusy, setBackupBusy] = useState(false)
   const [restoreMigrate, setRestoreMigrate] = useState(false)
   const [backupScope, setBackupScope] = useState<"memory" | "full">("memory")
+  const [backupEncryptionActive, setBackupEncryptionActive] = useState(false)
   const [pendingRestoreEncrypted, setPendingRestoreEncrypted] = useState<{
     name: string
     scope: "memory" | "full"
@@ -1117,11 +1118,16 @@ export function SettingsTab({
             className="h-8 text-xs"
           />
         </div>
-        {backupScope === "full" && (
-          <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-            {mt("settings.fullBackupWarning")}
-          </div>
-        )}
+        {backupScope === "full" &&
+          (backupEncryptionActive ? (
+            <div className="mt-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-200">
+              {mt("settings.fullBackupEncryptedNotice")}
+            </div>
+          ) : (
+            <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+              {mt("settings.fullBackupWarning")}
+            </div>
+          ))}
         {activeRestore?.pending && (
           <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
@@ -1249,6 +1255,7 @@ export function SettingsTab({
         onError={onError}
         onNotice={onNotice}
         onPulled={reloadBackups}
+        onEncryptionChange={setBackupEncryptionActive}
       />
 
       <div className="mt-4 rounded-lg border p-4">

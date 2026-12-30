@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,9 @@ const (
 	knowledgeBackfillTimeout              = 15 * time.Minute
 	knowledgeRebuildTimeout               = 10 * time.Minute
 	knowledgeMaxSearchTopK                = 50
+	knowledgeMaxFileSizeMBLimit           = 512
+	knowledgeMaxTotalSizeMBLimit          = 102400
+	knowledgeMinScoreFloor                = 0.01
 )
 
 type knowledgeStatsResponse struct {
@@ -69,7 +73,30 @@ type knowledgeBackfillResponse struct {
 	Remaining int    `json:"remaining"`
 }
 
+type knowledgeSettingsResponse struct {
+	Enabled                 bool    `json:"enabled"`
+	DBPath                  string  `json:"db_path"`
+	EmbeddingModel          string  `json:"embedding_model"`
+	InheritedEmbeddingModel string  `json:"inherited_embedding_model"`
+	EffectiveEmbeddingModel string  `json:"effective_embedding_model"`
+	MaxFileSizeMB           int     `json:"max_file_size_mb"`
+	MaxTotalSizeMB          int     `json:"max_total_size_mb"`
+	TopK                    int     `json:"top_k"`
+	MinScore                float64 `json:"min_score"`
+}
+
+type knowledgeUpdateSettingsRequest struct {
+	DBPath         *string  `json:"db_path"`
+	EmbeddingModel *string  `json:"embedding_model"`
+	MaxFileSizeMB  *int     `json:"max_file_size_mb"`
+	MaxTotalSizeMB *int     `json:"max_total_size_mb"`
+	TopK           *int     `json:"top_k"`
+	MinScore       *float64 `json:"min_score"`
+}
+
 func (h *Handler) registerKnowledgeRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/knowledge/settings", h.handleKnowledgeGetSettings)
+	mux.HandleFunc("PUT /api/knowledge/settings", h.handleKnowledgeUpdateSettings)
 	mux.HandleFunc("GET /api/knowledge/stats", h.handleKnowledgeStats)
 	mux.HandleFunc("GET /api/knowledge/collections", h.handleKnowledgeListCollections)
 	mux.HandleFunc("POST /api/knowledge/collections", h.handleKnowledgeCreateCollection)
@@ -141,6 +168,149 @@ func sanitizeKnowledgeDisplayPath(raw string) string {
 		return filepath.Base(p)
 	}
 	return p
+}
+
+func validateKnowledgeDBPath(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return config.DefaultKnowledgeDBPath, nil
+	}
+	if strings.ContainsRune(p, '\x00') {
+		return "", errors.New("db_path must not contain null bytes")
+	}
+	if strings.Contains(p, `\`) {
+		return "", errors.New("db_path must not contain backslashes")
+	}
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
+		return "", errors.New("db_path must be a relative path inside the workspace")
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return "", errors.New("db_path must not contain '..' path segments")
+		}
+	}
+	if strings.HasSuffix(p, "/") {
+		return "", errors.New("db_path must not end with '/'")
+	}
+	cleaned := filepath.ToSlash(filepath.Clean(p))
+	if cleaned == "." || cleaned == ".." ||
+		strings.HasPrefix(cleaned, "../") ||
+		strings.HasPrefix(cleaned, "/") ||
+		strings.HasSuffix(cleaned, "/") {
+		return "", errors.New("db_path must be a relative path inside the workspace")
+	}
+	lower := strings.ToLower(cleaned)
+	if lower == ".db" || !strings.HasSuffix(lower, ".db") {
+		return "", errors.New("db_path must end with .db")
+	}
+	return cleaned, nil
+}
+
+func buildKnowledgeSettingsResponse(cfg *config.Config) knowledgeSettingsResponse {
+	kCfg := cfg.Tools.Knowledge
+	return knowledgeSettingsResponse{
+		Enabled:                 kCfg.Enabled,
+		DBPath:                  sanitizeKnowledgeDisplayPath(kCfg.EffectiveDBPath()),
+		EmbeddingModel:          strings.TrimSpace(kCfg.EmbeddingModel),
+		InheritedEmbeddingModel: strings.TrimSpace(cfg.Memory.EmbeddingModel),
+		EffectiveEmbeddingModel: effectiveKnowledgeEmbeddingModel(cfg),
+		MaxFileSizeMB:           kCfg.EffectiveMaxFileSizeMB(),
+		MaxTotalSizeMB:          kCfg.EffectiveMaxTotalSizeMB(),
+		TopK:                    kCfg.EffectiveTopK(),
+		MinScore:                kCfg.EffectiveMinScore(),
+	}
+}
+
+func (h *Handler) handleKnowledgeGetSettings(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, buildKnowledgeSettingsResponse(cfg))
+}
+
+func (h *Handler) handleKnowledgeUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeBody[knowledgeUpdateSettingsRequest](w, r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if isBodyTooLarge(err) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+
+	var normalizedDBPath *string
+	if body.DBPath != nil {
+		p, pathErr := validateKnowledgeDBPath(*body.DBPath)
+		if pathErr != nil {
+			writeError(w, http.StatusBadRequest, pathErr.Error())
+			return
+		}
+		normalizedDBPath = &p
+	}
+	if body.MaxFileSizeMB != nil && (*body.MaxFileSizeMB < 1 || *body.MaxFileSizeMB > knowledgeMaxFileSizeMBLimit) {
+		writeError(w, http.StatusBadRequest, "max_file_size_mb must be between 1 and 512")
+		return
+	}
+	if body.MaxTotalSizeMB != nil && (*body.MaxTotalSizeMB < 1 || *body.MaxTotalSizeMB > knowledgeMaxTotalSizeMBLimit) {
+		writeError(w, http.StatusBadRequest, "max_total_size_mb must be between 1 and 102400")
+		return
+	}
+	if body.TopK != nil && (*body.TopK < 1 || *body.TopK > knowledgeMaxSearchTopK) {
+		writeError(w, http.StatusBadRequest, "top_k must be between 1 and 50")
+		return
+	}
+	if body.MinScore != nil {
+		v := *body.MinScore
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < knowledgeMinScoreFloor || v > 1.0 {
+			writeError(w, http.StatusBadRequest, "min_score must be between 0.01 and 1.0")
+			return
+		}
+	}
+
+	var validationErr error
+	var updated knowledgeSettingsResponse
+	err = h.updateConfigLocked(r.Context(), func(current *config.Config) error {
+		next := current.Tools.Knowledge
+		if normalizedDBPath != nil {
+			next.DBPath = *normalizedDBPath
+		}
+		if body.EmbeddingModel != nil {
+			next.EmbeddingModel = strings.TrimSpace(*body.EmbeddingModel)
+		}
+		if body.MaxFileSizeMB != nil {
+			next.MaxFileSizeMB = *body.MaxFileSizeMB
+		}
+		if body.MaxTotalSizeMB != nil {
+			next.MaxTotalSizeMB = *body.MaxTotalSizeMB
+		}
+		if body.TopK != nil {
+			next.TopK = *body.TopK
+		}
+		if body.MinScore != nil {
+			next.MinScore = *body.MinScore
+		}
+
+		if next.EffectiveMaxTotalSizeMB() < next.EffectiveMaxFileSizeMB() {
+			validationErr = errors.New("max_total_size_mb must be greater than or equal to max_file_size_mb")
+			return validationErr
+		}
+
+		current.Tools.Knowledge = next
+		updated = buildKnowledgeSettingsResponse(current)
+		return nil
+	})
+	if validationErr != nil {
+		writeError(w, http.StatusBadRequest, validationErr.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func countManifestDocs(workspace string) (int, error) {

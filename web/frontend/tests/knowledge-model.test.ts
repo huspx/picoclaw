@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, it } from "node:test"
 import { knowledgeApi } from "@/api/knowledge"
 import {
   buildKnowledgeSearchPayload,
+  buildKnowledgeSettingsPayload,
   formatBytes,
   formatScore,
   getFileExtension,
+  knowledgeSettingsToDraft,
   shouldShowRebuildBanner,
   validateCollectionName,
   validateKnowledgeFile,
+  validateKnowledgeSettingsForm,
 } from "@/components/knowledge/knowledge-model"
 
 type RecordedRequest = {
@@ -160,6 +163,152 @@ describe("knowledge-model", () => {
       true,
     )
   })
+
+  it("converts knowledge settings to form draft and back to payload", () => {
+    const draft = knowledgeSettingsToDraft({
+      db_path: "knowledge/rag.db",
+      embedding_model: "text-embedding-3-small",
+      max_file_size_mb: 25,
+      max_total_size_mb: 1024,
+      top_k: 8,
+      min_score: 0.2,
+    })
+
+    assert.deepEqual(draft, {
+      db_path: "knowledge/rag.db",
+      embedding_model: "text-embedding-3-small",
+      max_file_size_mb: "25",
+      max_total_size_mb: "1024",
+      top_k: "8",
+      min_score: "0.2",
+    })
+
+    assert.deepEqual(
+      buildKnowledgeSettingsPayload({
+        db_path: "  knowledge/custom.db  ",
+        embedding_model: "  bge-m3  ",
+        max_file_size_mb: "32",
+        max_total_size_mb: "2048",
+        top_k: "10",
+        min_score: "0.35",
+      }),
+      {
+        db_path: "knowledge/custom.db",
+        embedding_model: "bge-m3",
+        max_file_size_mb: 32,
+        max_total_size_mb: 2048,
+        top_k: 10,
+        min_score: 0.35,
+      },
+    )
+  })
+
+  it("validates knowledge settings form fields strictly", () => {
+    const validDraft = {
+      db_path: "knowledge/rag.db",
+      embedding_model: "",
+      max_file_size_mb: "20",
+      max_total_size_mb: "512",
+      top_k: "5",
+      min_score: "0.15",
+    }
+
+    assert.deepEqual(validateKnowledgeSettingsForm(validDraft), [])
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "   " }),
+      [],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        max_file_size_mb: "512",
+        max_total_size_mb: "512",
+        top_k: "50",
+        min_score: "1",
+      }),
+      [],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        max_file_size_mb: "1",
+        max_total_size_mb: "1",
+        top_k: "1",
+        min_score: "0.01",
+      }),
+      [],
+    )
+
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "/abs/rag.db" }),
+      ["db_path_must_be_relative_db"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "../rag.db" }),
+      ["db_path_must_be_relative_db"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        db_path: "knowledge\\rag.db",
+      }),
+      ["db_path_must_be_relative_db"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        db_path: "C:/data/rag.db",
+      }),
+      ["db_path_must_be_relative_db"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "bad\0.db" }),
+      ["db_path_invalid"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "rag.sqlite" }),
+      ["db_path_must_be_relative_db"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({ ...validDraft, db_path: "dir/.db" }),
+      ["db_path_must_be_relative_db"],
+    )
+
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        max_file_size_mb: "0",
+        max_total_size_mb: "102401",
+        top_k: "51",
+        min_score: "0.009",
+      }),
+      [
+        "max_file_size_invalid",
+        "max_total_size_invalid",
+        "top_k_invalid",
+        "min_score_invalid",
+      ],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        max_file_size_mb: "10.5",
+        max_total_size_mb: "512",
+        top_k: "5.2",
+        min_score: "abc",
+      }),
+      ["max_file_size_invalid", "top_k_invalid", "min_score_invalid"],
+    )
+    assert.deepEqual(
+      validateKnowledgeSettingsForm({
+        ...validDraft,
+        max_file_size_mb: "100",
+        max_total_size_mb: "50",
+        min_score: "1.01",
+      }),
+      ["max_total_size_lt_file_size", "min_score_invalid"],
+    )
+  })
 })
 
 describe("knowledgeApi", () => {
@@ -232,5 +381,33 @@ describe("knowledgeApi", () => {
     assert.equal(body.get("visibility"), "private")
     const uploadedFile = body.get("file")
     assert.ok(uploadedFile instanceof Blob)
+  })
+
+  it("loads and updates knowledge settings via JSON endpoints", async () => {
+    const controller = new AbortController()
+    await knowledgeApi.getSettings(controller.signal)
+    await knowledgeApi.updateSettings({
+      db_path: "knowledge/rag.db",
+      embedding_model: "",
+      max_file_size_mb: 30,
+      max_total_size_mb: 1024,
+      top_k: 6,
+      min_score: 0.25,
+    })
+
+    assert.equal(requests.length, 2)
+    assert.equal(requests[0].url, "/api/knowledge/settings")
+    assert.equal(requests[0].init?.method, undefined)
+    assert.equal(requests[0].init?.signal, controller.signal)
+    assert.equal(requests[1].url, "/api/knowledge/settings")
+    assert.equal(requests[1].init?.method, "PUT")
+    assert.deepEqual(JSON.parse(String(requests[1].init?.body)), {
+      db_path: "knowledge/rag.db",
+      embedding_model: "",
+      max_file_size_mb: 30,
+      max_total_size_mb: 1024,
+      top_k: 6,
+      min_score: 0.25,
+    })
   })
 })

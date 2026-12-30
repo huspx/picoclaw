@@ -117,9 +117,39 @@ export interface KnowledgeRebuildReport {
   errors?: string[]
 }
 
+export interface KnowledgeSettings {
+  enabled: boolean
+  db_path: string
+  embedding_model: string
+  inherited_embedding_model: string
+  effective_embedding_model: string
+  max_file_size_mb: number
+  max_total_size_mb: number
+  top_k: number
+  min_score: number
+}
+
+export interface UpdateKnowledgeSettingsPayload {
+  db_path?: string
+  embedding_model?: string
+  max_file_size_mb?: number
+  max_total_size_mb?: number
+  top_k?: number
+  min_score?: number
+}
+
 export const knowledgeApi = {
   getStats: (signal?: AbortSignal) =>
     requestJson<KnowledgeStats>("/api/knowledge/stats", { signal }),
+
+  getSettings: (signal?: AbortSignal) =>
+    requestJson<KnowledgeSettings>("/api/knowledge/settings", { signal }),
+
+  updateSettings: (payload: UpdateKnowledgeSettingsPayload) =>
+    requestJson<KnowledgeSettings>("/api/knowledge/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   listCollections: (signal?: AbortSignal) =>
     requestJson<KnowledgeCollectionsResponse>("/api/knowledge/collections", {

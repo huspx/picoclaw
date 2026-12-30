@@ -59,10 +59,12 @@ export function BackupRemoteSection({
   onError,
   onNotice,
   onPulled,
+  onEncryptionChange,
 }: {
   onError: (v: string) => void
   onNotice: (v: string) => void
   onPulled?: () => void | Promise<void>
+  onEncryptionChange?: (active: boolean) => void
 }) {
   const mt = useMemoryT()
   const { t } = useTranslation()
@@ -96,6 +98,9 @@ export function BackupRemoteSection({
         setDraft(backupSettingsToDraft(res))
         setSyncState(res.sync_state)
         setSavedRemoteEnabled(res.remote.enabled)
+        onEncryptionChange?.(
+          res.encryption.enabled && res.encryption.has_passphrase,
+        )
       })
       .catch((e: unknown) => {
         if (
@@ -112,7 +117,7 @@ export function BackupRemoteSection({
           setLoading(false)
         }
       })
-  }, [onError])
+  }, [onEncryptionChange, onError])
 
   useEffect(() => {
     void loadSettings()
@@ -237,6 +242,9 @@ export function BackupRemoteSection({
         setDraft(backupSettingsToDraft(res))
         setSyncState(res.sync_state)
         setSavedRemoteEnabled(res.remote.enabled)
+        onEncryptionChange?.(
+          res.encryption.enabled && res.encryption.has_passphrase,
+        )
         const gateway = await refreshGatewayState({ force: true })
         showSaveSuccessOrRestartToast(
           t,
