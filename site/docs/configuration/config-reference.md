@@ -18,7 +18,7 @@ For day-to-day model management, Web UI is recommended. Use manual JSON editing 
 Config schema remains **`"version": 3`**; existing `config.json` files load directly. 1.4.0 adds optional configuration fields:
 
 - `memory.sensitivity_capture`: `"off"` / `"explicit_only"` / `"on"` (default `"explicit_only"`), wired across extraction, the `memory` tool and **Memory → Settings**.
-- `backup`: top-level optional object for `backup.encryption` (`argon2id` streaming `.tar.gz.enc`) and `backup.remote` (`webdav` / `s3` sync and retention); passphrase and remote credentials live only in `.security.yml`. `backup.remote.sync_full=true` requires encryption enabled.
+- `backup`: top-level optional object for `backup.encryption` (`argon2id` streaming `.tar.gz.enc`) and `backup.remote` (`webdav` / `s3` sync and retention); passphrase and remote credentials live only in `.security.yml`. Enabling `backup.remote.sync_memory` or `backup.remote.sync_full` requires encryption enabled; plain `http://` endpoints are restricted to private/internal hosts with both `allow_insecure_http` and `allow_private_network` enabled.
 - `tools.knowledge`: optional standalone SQLite RAG knowledge base settings (disabled by default; excluded from `.security.yml`), also editable directly on `/knowledge`.
 
 ## 1.3.8 behavior notes
@@ -433,12 +433,14 @@ Optional top-level archive encryption and remote sync settings. Secrets (`backup
 | `encryption.passphrase` | SecureString | `""` | Minimum 8 characters when encryption is enabled (`.security.yml` only) |
 | `remote.enabled` | bool | `false` | Enable remote backup synchronization |
 | `remote.provider` | string | `""` | `webdav` or `s3` |
-| `remote.sync_memory` | bool | `false` | Synchronize memory backup archives |
+| `remote.sync_memory` | bool | `false` | Synchronize memory backup archives (requires `encryption.enabled=true` and passphrase) |
 | `remote.sync_full` | bool | `false` | Synchronize full-installation archives (requires `encryption.enabled=true` and passphrase) |
 | `remote.retention` | int | `5` | Remote archives retained per scope (`1–100`) |
 | `remote.auto_sync` | bool | `false` | Automatically sync newly created backups |
 | `remote.webdav.*` | object | `{}` | `url`, `username`, `password`, `prefix`, `allow_insecure_http`, `allow_private_network` |
 | `remote.s3.*` | object | `{}` | `endpoint`, `region`, `bucket`, `prefix`, `access_key_id`, `secret_access_key`, `use_path_style`, `allow_insecure_http`, `allow_private_network` |
+
+Legacy plaintext `.tar.gz` archives are safely skipped (never uploaded), recorded in `skipped_plaintext`, and surfaced in sync status and the dashboard without blocking uploads or pruning of `.tar.gz.enc` archives; encrypted container headers are verified before upload. Using `http://` for WebDAV URLs or S3 endpoints requires both `allow_insecure_http=true` and `allow_private_network=true`, and the host must not be or resolve to a public IP (only private/internal addresses such as LAN NAS, loopback, link-local, IPv6 ULA, or Tailscale/CGNAT). HTTPS redirects are never downgraded to HTTP.
 
 See [Long-term memory](../memory.md#backup-and-restore) for CLI commands (`memory remote test|list|sync|pull`) and sync state details.
 

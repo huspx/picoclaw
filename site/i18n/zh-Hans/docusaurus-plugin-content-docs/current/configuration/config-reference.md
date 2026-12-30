@@ -18,7 +18,7 @@ title: 完整配置参考
 配置 Schema 仍为 **`"version": 3`**，现有 `config.json` 可直接加载。1.4.0 新增可选配置字段：
 
 - `memory.sensitivity_capture`：`"off"` / `"explicit_only"` / `"on"`（默认 `"explicit_only"`），接入自动抽取、`memory` 工具与「记忆 → 设置」。
-- `backup`：顶层可选对象，包含 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3` 同步与保留裁剪）；口令与远端凭据仅保存在 `.security.yml`，开启 `backup.remote.sync_full` 强制要求开启加密。
+- `backup`：顶层可选对象，包含 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3` 同步与保留裁剪）；口令与远端凭据仅保存在 `.security.yml`，开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制要求开启加密，明文 `http://` 地址仅限私网/内网且须同时开启 `allow_insecure_http` 与 `allow_private_network`。
 - `tools.knowledge`：可选的独立 SQLite RAG 知识库配置（默认关闭，已从 `.security.yml` 排除），亦可在 `/knowledge` 页面直接编辑。
 
 ## 1.3.8 行为说明
@@ -433,12 +433,14 @@ Dashboard 会把没有匹配预设的自定义 `dimensions` 视为“自定义�
 | `encryption.passphrase` | SecureString | `""` | 开启加密时至少 8 个字符（仅存于 `.security.yml`） |
 | `remote.enabled` | bool | `false` | 启用远端备份同步 |
 | `remote.provider` | string | `""` | `webdav` 或 `s3` |
-| `remote.sync_memory` | bool | `false` | 同步记忆备份归档 |
+| `remote.sync_memory` | bool | `false` | 同步记忆备份归档（强制要求 `encryption.enabled=true` 且已配置口令） |
 | `remote.sync_full` | bool | `false` | 同步整机备份归档（强制要求 `encryption.enabled=true` 且已配置口令） |
 | `remote.retention` | int | `5` | 远端按类型保留份数（`1–100`） |
 | `remote.auto_sync` | bool | `false` | 新备份创建后自动同步 |
 | `remote.webdav.*` | object | `{}` | `url`、`username`、`password`、`prefix`、`allow_insecure_http`、`allow_private_network` |
 | `remote.s3.*` | object | `{}` | `endpoint`、`region`、`bucket`、`prefix`、`access_key_id`、`secret_access_key`、`use_path_style`、`allow_insecure_http`、`allow_private_network` |
+
+本地遗留的明文 `.tar.gz` 会被安全跳过（绝不上传），记录到 `skipped_plaintext` 并在同步状态与控制台提示，不影响新生成的 `.tar.gz.enc` 正常上传与远端裁剪；上传前还会校验加密容器文件头以防改名伪装。WebDAV URL 或 S3 Endpoint 使用 `http://` 时，必须同时开启 `allow_insecure_http` 与 `allow_private_network`，且目标主机禁止为公网 IP 或解析出公网 IP（仅限局域网 NAS、回环、链路本地、IPv6 ULA、Tailscale/CGNAT 等私网地址）；HTTPS 重定向禁止降级为 HTTP。
 
 CLI 命令（`memory remote test|list|sync|pull`）与同步状态详见[长期记忆](../memory.md#备份与还原)。
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/resourcelock"
 	"github.com/sipeed/picoclaw/pkg/statebackup"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -34,27 +36,32 @@ const (
 // ErrSyncInProgress indicates another process currently holds the remote sync lock.
 var ErrSyncInProgress = errors.New("backupsync: another remote sync is already running")
 
-// ErrPlaintextFullSyncDenied indicates a plaintext full backup was rejected for remote sync.
-var ErrPlaintextFullSyncDenied = errors.New("backupsync: refusing to upload unencrypted full backup archive")
+// ErrPlaintextSyncDenied indicates an unencrypted backup archive was rejected for remote sync.
+var ErrPlaintextSyncDenied = errors.New("backupsync: refusing to upload unencrypted backup archive")
+
+// ErrPlaintextFullSyncDenied is kept for backward compatibility.
+var ErrPlaintextFullSyncDenied = ErrPlaintextSyncDenied
 
 // SyncState records the last remote backup synchronization outcome.
 type SyncState struct {
-	LastSyncAt   string   `json:"last_sync_at,omitempty"`
-	LastStatus   string   `json:"last_status,omitempty"`
-	LastError    string   `json:"last_error,omitempty"`
-	LastUploaded []string `json:"last_uploaded,omitempty"`
-	Provider     string   `json:"provider,omitempty"`
-	SyncedFiles  []string `json:"synced_files,omitempty"`
-	LastPruned   []string `json:"last_pruned,omitempty"`
+	LastSyncAt       string   `json:"last_sync_at,omitempty"`
+	LastStatus       string   `json:"last_status,omitempty"`
+	LastError        string   `json:"last_error,omitempty"`
+	LastUploaded     []string `json:"last_uploaded,omitempty"`
+	Provider         string   `json:"provider,omitempty"`
+	SyncedFiles      []string `json:"synced_files,omitempty"`
+	LastPruned       []string `json:"last_pruned,omitempty"`
+	SkippedPlaintext []string `json:"skipped_plaintext,omitempty"`
 }
 
 // SyncResult summarizes one remote backup synchronization run.
 type SyncResult struct {
-	Provider string    `json:"provider"`
-	Uploaded []string  `json:"uploaded"`
-	Skipped  []string  `json:"skipped"`
-	Pruned   []string  `json:"pruned"`
-	State    SyncState `json:"state"`
+	Provider         string    `json:"provider"`
+	Uploaded         []string  `json:"uploaded"`
+	Skipped          []string  `json:"skipped"`
+	SkippedPlaintext []string  `json:"skipped_plaintext,omitempty"`
+	Pruned           []string  `json:"pruned"`
+	State            SyncState `json:"state"`
 }
 
 // StatePath returns the atomic state file path under <PICOCLAW_HOME>/state/.
@@ -112,20 +119,25 @@ func ScopeForArchiveName(name string) (string, bool) {
 	return "", false
 }
 
-// ValidateFullSyncPolicy enforces that full-installation remote sync is only
-// allowed when backup encryption is enabled with a non-empty passphrase.
-func ValidateFullSyncPolicy(cfg *config.Config) error {
+// ValidateRemoteSyncPolicy enforces that remote backup sync (memory or full)
+// is only allowed when backup encryption is enabled with a non-empty passphrase.
+func ValidateRemoteSyncPolicy(cfg *config.Config) error {
 	if cfg == nil {
 		return errors.New("backupsync: config is nil")
 	}
-	if cfg.Backup.Remote.Enabled && cfg.Backup.Remote.SyncFull {
+	if cfg.Backup.Remote.Enabled && (cfg.Backup.Remote.SyncMemory || cfg.Backup.Remote.SyncFull) {
 		if !cfg.Backup.Encryption.Enabled || strings.TrimSpace(cfg.Backup.Encryption.Passphrase.String()) == "" {
 			return errors.New(
-				"backupsync: remote full sync requires backup.encryption.enabled with a non-empty passphrase",
+				"backupsync: remote sync (sync_memory / sync_full) requires backup.encryption.enabled with a non-empty passphrase",
 			)
 		}
 	}
 	return nil
+}
+
+// ValidateFullSyncPolicy is kept for backward compatibility and delegates to ValidateRemoteSyncPolicy.
+func ValidateFullSyncPolicy(cfg *config.Config) error {
+	return ValidateRemoteSyncPolicy(cfg)
 }
 
 // NewTargetFromConfig constructs a RemoteTarget from the configured provider.
@@ -137,7 +149,12 @@ func NewTargetFromConfig(cfg *config.Config) (RemoteTarget, error) {
 	switch provider {
 	case "webdav":
 		dav := cfg.Backup.Remote.WebDAV
-		if err := ensureHTTPAllowed("backup.remote.webdav.url", dav.URL, dav.AllowInsecureHTTP); err != nil {
+		if err := ensureHTTPAllowed(
+			"backup.remote.webdav.url",
+			dav.URL,
+			dav.AllowInsecureHTTP,
+			dav.AllowPrivateNetwork,
+		); err != nil {
 			return nil, err
 		}
 		return NewWebDAVTarget(WebDAVOptions{
@@ -150,7 +167,12 @@ func NewTargetFromConfig(cfg *config.Config) (RemoteTarget, error) {
 	case "s3":
 		s3 := cfg.Backup.Remote.S3
 		if strings.TrimSpace(s3.Endpoint) != "" {
-			if err := ensureHTTPAllowed("backup.remote.s3.endpoint", s3.Endpoint, s3.AllowInsecureHTTP); err != nil {
+			if err := ensureHTTPAllowed(
+				"backup.remote.s3.endpoint",
+				s3.Endpoint,
+				s3.AllowInsecureHTTP,
+				s3.AllowPrivateNetwork,
+			); err != nil {
 				return nil, err
 			}
 		}
@@ -172,7 +194,7 @@ func NewTargetFromConfig(cfg *config.Config) (RemoteTarget, error) {
 	}
 }
 
-func ensureHTTPAllowed(field, rawURL string, allowInsecureHTTP bool) error {
+func ensureHTTPAllowed(field, rawURL string, allowInsecureHTTP, allowPrivateNetwork bool) error {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return fmt.Errorf("backupsync: %s is required", field)
@@ -181,8 +203,23 @@ func ensureHTTPAllowed(field, rawURL string, allowInsecureHTTP bool) error {
 	if err != nil {
 		return fmt.Errorf("backupsync: %s is invalid: %w", field, err)
 	}
-	if strings.EqualFold(parsed.Scheme, "http") && !allowInsecureHTTP {
-		return fmt.Errorf("backupsync: %s uses http; enable allow_insecure_http to proceed", field)
+	if strings.EqualFold(parsed.Scheme, "http") {
+		if !allowInsecureHTTP {
+			return fmt.Errorf("backupsync: %s uses http; enable allow_insecure_http to proceed", field)
+		}
+		if !allowPrivateNetwork {
+			return fmt.Errorf(
+				"backupsync: %s uses http; enable allow_private_network to proceed (plaintext HTTP is restricted to private/local networks)",
+				field,
+			)
+		}
+		if ip := net.ParseIP(parsed.Hostname()); ip != nil && !utils.IsPrivateOrRestrictedIP(ip) {
+			return fmt.Errorf(
+				"backupsync: %s uses plaintext http with public IP %s, which is not allowed",
+				field,
+				ip.String(),
+			)
+		}
 	}
 	return nil
 }
@@ -238,7 +275,7 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 	if cfg == nil || !cfg.Backup.Remote.Enabled {
 		return SyncResult{}, errors.New("backupsync: remote backup sync is disabled")
 	}
-	if err := ValidateFullSyncPolicy(cfg); err != nil {
+	if err := ValidateRemoteSyncPolicy(cfg); err != nil {
 		m.recordErrorState(cfg.Backup.Remote.Provider, err)
 		return SyncResult{}, err
 	}
@@ -296,9 +333,46 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 	}
 	queue := make([]uploadItem, 0)
 	skipped := make([]string, 0)
+	skippedPlaintext := make([]string, 0)
 	var syncErrs []string
 	memoryUploadFailed := false
 	fullUploadFailed := false
+
+	enqueueLocal := func(scope, dir, name, listErrMsg string, failed *bool) {
+		if !backupcrypto.IsEncryptedName(name) {
+			skipped = append(skipped, name)
+			skippedPlaintext = append(skippedPlaintext, name)
+			logger.WarnCF("backupsync", "skipping legacy plaintext backup archive", map[string]any{
+				"scope": scope,
+				"file":  name,
+			})
+			return
+		}
+		fullPath := filepath.Join(dir, name)
+		okEnc, encErr := backupcrypto.IsEncryptedFile(fullPath)
+		if encErr != nil || !okEnc {
+			*failed = true
+			if encErr != nil {
+				syncErrs = append(syncErrs, fmt.Sprintf("%s: %s (%v)", name, ErrPlaintextSyncDenied.Error(), encErr))
+			} else {
+				syncErrs = append(syncErrs, fmt.Sprintf("%s: %s", name, ErrPlaintextSyncDenied.Error()))
+			}
+			return
+		}
+		if listErrMsg != "" {
+			skipped = append(skipped, name)
+			return
+		}
+		if _, exists := remoteSet[name]; exists {
+			skipped = append(skipped, name)
+			return
+		}
+		queue = append(queue, uploadItem{
+			scope: scope,
+			name:  name,
+			path:  fullPath,
+		})
+	}
 
 	if cfg.Backup.Remote.SyncMemory {
 		memDir := memstore.BackupDirFor(memstore.ResolveDBPath(cfg.Agents.Defaults.Workspace, cfg.Memory.DBPath))
@@ -308,19 +382,7 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 			syncErrs = append(syncErrs, fmt.Sprintf("list memory backups: %v", listErr))
 		} else {
 			for _, b := range localMem {
-				if b.Error != "" {
-					skipped = append(skipped, b.Name)
-					continue
-				}
-				if _, exists := remoteSet[b.Name]; exists {
-					skipped = append(skipped, b.Name)
-					continue
-				}
-				queue = append(queue, uploadItem{
-					scope: "memory",
-					name:  b.Name,
-					path:  filepath.Join(memDir, b.Name),
-				})
+				enqueueLocal("memory", memDir, b.Name, b.Error, &memoryUploadFailed)
 			}
 		}
 	}
@@ -333,34 +395,37 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 			syncErrs = append(syncErrs, fmt.Sprintf("list full backups: %v", listErr))
 		} else {
 			for _, b := range localFull {
-				if !backupcrypto.IsEncryptedName(b.Name) {
-					fullUploadFailed = true
-					skipped = append(skipped, b.Name)
-					syncErrs = append(syncErrs, fmt.Sprintf("%s: %s", b.Name, ErrPlaintextFullSyncDenied.Error()))
-					continue
-				}
-				if b.Error != "" {
-					skipped = append(skipped, b.Name)
-					continue
-				}
-				if _, exists := remoteSet[b.Name]; exists {
-					skipped = append(skipped, b.Name)
-					continue
-				}
-				queue = append(queue, uploadItem{
-					scope: "full",
-					name:  b.Name,
-					path:  filepath.Join(fullDir, b.Name),
-				})
+				enqueueLocal("full", fullDir, b.Name, b.Error, &fullUploadFailed)
 			}
 		}
 	}
 
 	uploaded := make([]string, 0)
 	for _, item := range queue {
-		if item.scope == "full" && !backupcrypto.IsEncryptedName(item.name) {
-			fullUploadFailed = true
-			syncErrs = append(syncErrs, fmt.Sprintf("%s: %s", item.name, ErrPlaintextFullSyncDenied.Error()))
+		if !backupcrypto.IsEncryptedName(item.name) {
+			if item.scope == "memory" {
+				memoryUploadFailed = true
+			} else {
+				fullUploadFailed = true
+			}
+			syncErrs = append(syncErrs, fmt.Sprintf("%s: %s", item.name, ErrPlaintextSyncDenied.Error()))
+			continue
+		}
+		okEnc, encErr := backupcrypto.IsEncryptedFile(item.path)
+		if encErr != nil || !okEnc {
+			if item.scope == "memory" {
+				memoryUploadFailed = true
+			} else {
+				fullUploadFailed = true
+			}
+			if encErr != nil {
+				syncErrs = append(
+					syncErrs,
+					fmt.Sprintf("%s: %s (%v)", item.name, ErrPlaintextSyncDenied.Error(), encErr),
+				)
+			} else {
+				syncErrs = append(syncErrs, fmt.Sprintf("%s: %s", item.name, ErrPlaintextSyncDenied.Error()))
+			}
 			continue
 		}
 		if err := target.Upload(ctx, item.path, item.name); err != nil {
@@ -411,13 +476,16 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 	}
 	sort.Strings(syncedFiles)
 
+	skippedPlaintext = sortAndDedupeStrings(skippedPlaintext)
+
 	state := SyncState{
-		LastSyncAt:   nowStr,
-		LastStatus:   "ok",
-		LastUploaded: uploaded,
-		Provider:     provider,
-		SyncedFiles:  syncedFiles,
-		LastPruned:   pruned,
+		LastSyncAt:       nowStr,
+		LastStatus:       "ok",
+		LastUploaded:     uploaded,
+		Provider:         provider,
+		SyncedFiles:      syncedFiles,
+		LastPruned:       pruned,
+		SkippedPlaintext: skippedPlaintext,
 	}
 	if len(syncErrs) > 0 {
 		state.LastStatus = "error"
@@ -430,16 +498,34 @@ func (m *Manager) SyncNow(ctx context.Context, cfg *config.Config) (SyncResult, 
 	}
 
 	result := SyncResult{
-		Provider: provider,
-		Uploaded: uploaded,
-		Skipped:  skipped,
-		Pruned:   pruned,
-		State:    state,
+		Provider:         provider,
+		Uploaded:         uploaded,
+		Skipped:          skipped,
+		SkippedPlaintext: skippedPlaintext,
+		Pruned:           pruned,
+		State:            state,
 	}
 	if len(syncErrs) > 0 {
 		return result, errors.New(state.LastError)
 	}
 	return result, nil
+}
+
+func sortAndDedupeStrings(items []string) []string {
+	if len(items) == 0 {
+		return []string{}
+	}
+	out := make([]string, len(items))
+	copy(out, items)
+	sort.Strings(out)
+	n := 0
+	for _, s := range out {
+		if n == 0 || out[n-1] != s {
+			out[n] = s
+			n++
+		}
+	}
+	return out[:n]
 }
 
 func pruneRemoteScope(

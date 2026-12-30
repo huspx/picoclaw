@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -94,10 +95,49 @@ func ValidateRemoteName(name string) error {
 	return nil
 }
 
+type plaintextDirectHTTPKey struct{}
+
 type httpGuard struct {
 	client            *http.Client
 	whitelist         *utils.PrivateHostWhitelist
 	allowPrivateHosts func() bool
+	isCustomClient    bool
+	proxyURL          string
+}
+
+type plaintextHTTPGuardRoundTripper struct {
+	base  http.RoundTripper
+	guard *httpGuard
+}
+
+func (rt *plaintextHTTPGuardRoundTripper) Unwrap() http.RoundTripper {
+	if rt == nil {
+		return nil
+	}
+	return rt.base
+}
+
+func (rt *plaintextHTTPGuardRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if rt == nil || rt.base == nil {
+		return nil, errors.New("nil base round tripper")
+	}
+	if req == nil || req.URL == nil {
+		return rt.base.RoundTrip(req)
+	}
+	if strings.EqualFold(req.URL.Scheme, "http") {
+		if rt.guard != nil && rt.guard.usesProxy(req.URL) {
+			if err := rt.guard.validatePlaintextHTTPURL(req.Context(), req.URL); err != nil {
+				return nil, err
+			}
+			// Mark false so the proxy first-hop dial is not rejected as a direct plaintext dial.
+			req = req.WithContext(context.WithValue(req.Context(), plaintextDirectHTTPKey{}, false))
+			return rt.base.RoundTrip(req)
+		}
+		req = req.WithContext(context.WithValue(req.Context(), plaintextDirectHTTPKey{}, true))
+		return rt.base.RoundTrip(req)
+	}
+	req = req.WithContext(context.WithValue(req.Context(), plaintextDirectHTTPKey{}, false))
+	return rt.base.RoundTrip(req)
 }
 
 func newHTTPGuard(
@@ -111,60 +151,269 @@ func newHTTPGuard(
 		return nil, fmt.Errorf("invalid private host whitelist: %w", err)
 	}
 
+	var guard *httpGuard
 	if customClient != nil {
-		return &httpGuard{
-			client:    customClient,
+		// Shallow-copy the client so wrapping CheckRedirect never mutates the caller's instance.
+		cp := *customClient
+		guard = &httpGuard{
+			client:    &cp,
 			whitelist: whitelist,
 			allowPrivateHosts: func() bool {
 				return true
 			},
-		}, nil
+			isCustomClient: true,
+			proxyURL:       strings.TrimSpace(proxyURL),
+		}
+	} else {
+		allowFn := func() bool {
+			return allowPrivateHosts
+		}
+		trimmedProxy := strings.TrimSpace(proxyURL)
+		client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
+			ProxyURL:             trimmedProxy,
+			Timeout:              0,
+			PrivateHostWhitelist: privateHostWhitelist,
+			AllowPrivateHosts:    allowFn,
+			MaxRedirects:         defaultMaxRedirects,
+		})
+		if err != nil {
+			return nil, err
+		}
+		setResponseHeaderTimeout(client.Transport, defaultResponseHeaderTimeout)
+		guard = &httpGuard{
+			client:            client,
+			whitelist:         whitelist,
+			allowPrivateHosts: allowFn,
+			isCustomClient:    false,
+			proxyURL:          trimmedProxy,
+		}
+		if tr := unwrapTransport(client.Transport); tr != nil {
+			baseDial := tr.DialContext
+			if baseDial == nil {
+				dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+				baseDial = dialer.DialContext
+			}
+			tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				if isPlaintextDirectHTTP(ctx) {
+					return dialPrivateOnly(ctx, baseDial, network, address)
+				}
+				return baseDial(ctx, network, address)
+			}
+		}
+		client.Transport = &plaintextHTTPGuardRoundTripper{
+			base:  client.Transport,
+			guard: guard,
+		}
 	}
 
-	allowFn := func() bool {
-		return allowPrivateHosts
+	prevCheckRedirect := guard.client.CheckRedirect
+	guard.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req != nil && req.URL != nil {
+			if strings.EqualFold(req.URL.Scheme, "http") {
+				for _, prev := range via {
+					if prev != nil && prev.URL != nil && strings.EqualFold(prev.URL.Scheme, "https") {
+						return errors.New("refusing redirect downgrade from https to http")
+					}
+				}
+				if err := guard.validatePlaintextHTTPURL(req.Context(), req.URL); err != nil {
+					return fmt.Errorf("redirect target rejected: %w", err)
+				}
+			}
+		}
+		if prevCheckRedirect != nil {
+			return prevCheckRedirect(req, via)
+		}
+		if len(via) >= defaultMaxRedirects {
+			return fmt.Errorf("stopped after %d redirects", defaultMaxRedirects)
+		}
+		return nil
 	}
-	client, err := utils.CreateSafeHTTPClient(utils.SafeHTTPClientOptions{
-		ProxyURL:             strings.TrimSpace(proxyURL),
-		Timeout:              0,
-		PrivateHostWhitelist: privateHostWhitelist,
-		AllowPrivateHosts:    allowFn,
-		MaxRedirects:         defaultMaxRedirects,
-	})
-	if err != nil {
-		return nil, err
-	}
-	setResponseHeaderTimeout(client.Transport, defaultResponseHeaderTimeout)
 
-	return &httpGuard{
-		client:            client,
-		whitelist:         whitelist,
-		allowPrivateHosts: allowFn,
-	}, nil
+	return guard, nil
 }
 
-func setResponseHeaderTimeout(rt http.RoundTripper, timeout time.Duration) {
+func unwrapTransport(rt http.RoundTripper) *http.Transport {
 	for rt != nil {
 		if tr, ok := rt.(*http.Transport); ok {
-			tr.ResponseHeaderTimeout = timeout
-			return
+			return tr
 		}
 		u, ok := rt.(interface{ Unwrap() http.RoundTripper })
 		if !ok {
-			return
+			return nil
 		}
 		next := u.Unwrap()
 		if next == rt {
-			return
+			return nil
 		}
 		rt = next
 	}
+	return nil
+}
+
+func setResponseHeaderTimeout(rt http.RoundTripper, timeout time.Duration) {
+	if tr := unwrapTransport(rt); tr != nil {
+		tr.ResponseHeaderTimeout = timeout
+	}
+}
+
+func isPlaintextDirectHTTP(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, ok := ctx.Value(plaintextDirectHTTPKey{}).(bool)
+	return ok && v
+}
+
+func normalizeHost(host string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return strings.TrimSuffix(h, ".")
+}
+
+func isExplicitPrivateDomain(host string) bool {
+	h := normalizeHost(host)
+	if h == "localhost" {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".lan", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(h, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *httpGuard) usesProxy(parsed *url.URL) bool {
+	if g == nil || parsed == nil {
+		return false
+	}
+	if strings.TrimSpace(g.proxyURL) != "" {
+		return true
+	}
+	if g.client == nil {
+		return false
+	}
+	tr := unwrapTransport(g.client.Transport)
+	if tr == nil || tr.Proxy == nil {
+		return false
+	}
+	proxyURL, err := tr.Proxy(&http.Request{URL: parsed})
+	if err != nil {
+		// Fail closed when proxy resolution fails.
+		return true
+	}
+	return proxyURL != nil
+}
+
+func (g *httpGuard) validatePlaintextHTTPURL(ctx context.Context, parsed *url.URL) error {
+	if parsed == nil || !strings.EqualFold(parsed.Scheme, "http") {
+		return nil
+	}
+	host := normalizeHost(parsed.Hostname())
+	if host == "" {
+		return errors.New("remote URL is missing host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !utils.IsPrivateOrRestrictedIP(ip) {
+			return fmt.Errorf("refusing plaintext HTTP to public IP %s", ip.String())
+		}
+		return nil
+	}
+	if g.isCustomClient {
+		return nil
+	}
+	if g.usesProxy(parsed) {
+		if isExplicitPrivateDomain(host) {
+			return nil
+		}
+		return fmt.Errorf(
+			"refusing plaintext HTTP to %q via proxy: only private IPs or local domains are allowed",
+			host,
+		)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ipAddrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return fmt.Errorf("resolve plaintext HTTP host %s: %w", host, err)
+	}
+	if len(ipAddrs) == 0 {
+		return fmt.Errorf("resolve plaintext HTTP host %s: no addresses returned", host)
+	}
+	for _, ipAddr := range ipAddrs {
+		if !utils.IsPrivateOrRestrictedIP(ipAddr.IP) {
+			return fmt.Errorf(
+				"refusing plaintext HTTP to %s: resolved to public IP %s",
+				host,
+				ipAddr.IP.String(),
+			)
+		}
+	}
+	return nil
+}
+
+func dialPrivateOnly(
+	ctx context.Context,
+	baseDial func(context.Context, string, string) (net.Conn, error),
+	network, address string,
+) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("invalid target address %q: %w", address, err)
+	}
+	host = normalizeHost(host)
+	if host == "" {
+		return nil, errors.New("empty target host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !utils.IsPrivateOrRestrictedIP(ip) {
+			return nil, fmt.Errorf("refusing plaintext HTTP to public IP %s", ip.String())
+		}
+		return baseDial(ctx, network, net.JoinHostPort(ip.String(), port))
+	}
+	ipAddrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("resolve plaintext HTTP host %s: %w", host, err)
+	}
+	if len(ipAddrs) == 0 {
+		return nil, fmt.Errorf("resolve plaintext HTTP host %s: no addresses returned", host)
+	}
+	for _, ipAddr := range ipAddrs {
+		if !utils.IsPrivateOrRestrictedIP(ipAddr.IP) {
+			return nil, fmt.Errorf(
+				"refusing plaintext HTTP to %s: resolved to public IP %s",
+				host,
+				ipAddr.IP.String(),
+			)
+		}
+	}
+	var lastErr error
+	for _, ipAddr := range ipAddrs {
+		conn, dialErr := baseDial(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("failed connecting to private addresses for %s", host)
 }
 
 func (g *httpGuard) validateURL(rawURL string) error {
+	return g.validateURLWithContext(context.Background(), rawURL)
+}
+
+func (g *httpGuard) validateURLWithContext(ctx context.Context, rawURL string) error {
 	parsed, err := validateRemoteHTTPURL(rawURL)
 	if err != nil {
 		return err
+	}
+	if strings.EqualFold(parsed.Scheme, "http") {
+		if err := g.validatePlaintextHTTPURL(ctx, parsed); err != nil {
+			return err
+		}
 	}
 	return utils.ValidateSafeHTTPURL(parsed.String(), g.whitelist, g.allowPrivateHosts)
 }
@@ -173,7 +422,7 @@ func (g *httpGuard) do(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil {
 		return nil, errors.New("request or URL is nil")
 	}
-	if err := g.validateURL(req.URL.String()); err != nil {
+	if err := g.validateURLWithContext(req.Context(), req.URL.String()); err != nil {
 		return nil, err
 	}
 	utils.AllowConfiguredProxyFirstHop(req, g.client.Transport)

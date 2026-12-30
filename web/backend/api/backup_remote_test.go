@@ -30,6 +30,19 @@ func TestBackupSettingsAPI_RedactionPreserveAndClear(t *testing.T) {
 		t.Fatalf("expected 400 for unencrypted full sync, got %d: %s", rec.Code, rec.Body.String())
 	}
 
+	// Reject sync_memory without encryption.
+	rec = doJSON(t, mux, http.MethodPut, "/api/backup/settings", map[string]any{
+		"remote": map[string]any{
+			"enabled":     true,
+			"provider":    "webdav",
+			"sync_memory": true,
+			"webdav":      map[string]any{"url": "https://dav.example.com"},
+		},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unencrypted memory sync, got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	// Save valid encrypted webdav + s3 settings.
 	rec = doJSON(t, mux, http.MethodPut, "/api/backup/settings", map[string]any{
 		"encryption": map[string]any{
@@ -77,6 +90,10 @@ func TestBackupSettingsAPI_RedactionPreserveAndClear(t *testing.T) {
 	}
 	if !got.Encryption.HasPassphrase || !got.Remote.WebDAV.HasPassword || !got.Remote.S3.HasSecretAccessKey {
 		t.Fatalf("expected all has_* flags true: %+v", got)
+	}
+	defaultResp := buildBackupSettingsResponse(config.DefaultConfig())
+	if defaultResp.SyncState.SkippedPlaintext == nil || len(defaultResp.SyncState.SkippedPlaintext) != 0 {
+		t.Fatalf("expected non-nil empty skipped_plaintext slice, got: %#v", defaultResp.SyncState.SkippedPlaintext)
 	}
 
 	// Verify config.json does not contain plaintext secrets.

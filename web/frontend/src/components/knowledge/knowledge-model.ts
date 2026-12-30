@@ -192,6 +192,26 @@ export function shouldShowRebuildBanner(
   return Boolean(stats.needs_rebuild || stats.pending_rebuild_count > 0)
 }
 
+export type KnowledgeFTSDisplay =
+  | { status: "uninitialized" }
+  | { status: "degraded" }
+  | { status: "ready"; tokenizer: string }
+
+export function resolveKnowledgeFTSDisplay(
+  stats: KnowledgeStats | null,
+): KnowledgeFTSDisplay {
+  if (!stats || !stats.db_exists) {
+    return { status: "uninitialized" }
+  }
+  const mode = (stats.fts_mode || stats.fts_tokenizer || "")
+    .trim()
+    .toLowerCase()
+  if (!mode || mode === "none") {
+    return { status: "degraded" }
+  }
+  return { status: "ready", tokenizer: mode }
+}
+
 export interface KnowledgeSettingsFormDraft {
   db_path: string
   embedding_model: string

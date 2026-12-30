@@ -110,6 +110,62 @@ func TestSSRFAndURLGuard(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected S3 endpoint with embedded credentials to be rejected even with custom HTTPClient")
 	}
+
+	if _, err := NewWebDAVTarget(WebDAVOptions{
+		URL:               "http://8.8.8.8/dav",
+		AllowPrivateHosts: true,
+	}); err == nil {
+		t.Fatal("expected plaintext HTTP WebDAV to public IP 8.8.8.8 to be rejected")
+	}
+	if _, err := NewWebDAVTarget(WebDAVOptions{
+		URL:        "http://8.8.8.8/dav",
+		HTTPClient: srv.Client(),
+	}); err == nil {
+		t.Fatal("expected plaintext HTTP WebDAV to public IP 8.8.8.8 to be rejected even with custom HTTPClient")
+	}
+	if _, err := NewS3Target(S3Options{
+		Endpoint:          "http://8.8.8.8",
+		Bucket:            "backups",
+		AccessKeyID:       "ak",
+		SecretAccessKey:   "sk",
+		AllowPrivateHosts: true,
+	}); err == nil {
+		t.Fatal("expected plaintext HTTP S3 to public IP 8.8.8.8 to be rejected")
+	}
+}
+
+func TestBlocksHTTPSDowngradeRedirect(t *testing.T) {
+	httpHit := false
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer httpSrv.Close()
+
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, httpSrv.URL+"/downgraded", http.StatusFound)
+	}))
+	defer tlsSrv.Close()
+
+	tlsClient := tlsSrv.Client()
+	target, err := NewWebDAVTarget(WebDAVOptions{
+		URL:        tlsSrv.URL + "/dav",
+		HTTPClient: tlsClient,
+	})
+	if err != nil {
+		t.Fatalf("NewWebDAVTarget error: %v", err)
+	}
+	if tlsClient.CheckRedirect != nil {
+		t.Fatal("newHTTPGuard must not mutate caller's http.Client")
+	}
+
+	err = target.TestConnection(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "downgrade") {
+		t.Fatalf("expected https->http downgrade rejection, got: %v", err)
+	}
+	if httpHit {
+		t.Fatal("downgraded plaintext HTTP target must not be contacted")
+	}
 }
 
 func TestWebDAVTargetOperations(t *testing.T) {

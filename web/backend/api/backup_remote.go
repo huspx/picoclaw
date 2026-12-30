@@ -143,6 +143,9 @@ func buildBackupSettingsResponse(cfg *config.Config) backupSettingsResponse {
 	if state.LastPruned == nil {
 		state.LastPruned = []string{}
 	}
+	if state.SkippedPlaintext == nil {
+		state.SkippedPlaintext = []string{}
+	}
 	b := cfg.Backup
 	return backupSettingsResponse{
 		Encryption: backupEncryptionSettingsResponse{
@@ -379,7 +382,7 @@ func (h *Handler) handleBackupRemoteSync(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusBadRequest, "remote backup sync is disabled")
 		return
 	}
-	if err := backupsync.ValidateFullSyncPolicy(cfg); err != nil {
+	if err := backupsync.ValidateRemoteSyncPolicy(cfg); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -393,6 +396,12 @@ func (h *Handler) handleBackupRemoteSync(w http.ResponseWriter, r *http.Request)
 		}
 		writeAPIError(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	if result.SkippedPlaintext == nil {
+		result.SkippedPlaintext = []string{}
+	}
+	if result.State.SkippedPlaintext == nil {
+		result.State.SkippedPlaintext = []string{}
 	}
 	writeJSON(w, http.StatusOK, result)
 }

@@ -8,7 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { formatBytes, shouldShowRebuildBanner } from "./knowledge-model"
+import {
+  formatBytes,
+  resolveKnowledgeFTSDisplay,
+  shouldShowRebuildBanner,
+} from "./knowledge-model"
 
 interface KnowledgeStatsBarProps {
   stats: KnowledgeStats | null
@@ -38,8 +42,19 @@ export function KnowledgeStatsBar({
   }
 
   const showRebuild = shouldShowRebuildBanner(stats)
+  const ftsDisplay = resolveKnowledgeFTSDisplay(stats)
   const ftsModeLabel =
-    stats?.fts_mode || stats?.fts_tokenizer || t("knowledge.stats.fts_none")
+    ftsDisplay.status === "uninitialized"
+      ? t("knowledge.stats.fts_uninitialized")
+      : ftsDisplay.status === "degraded"
+        ? t("knowledge.stats.fts_degraded")
+        : ftsDisplay.tokenizer
+  const ftsModeHint =
+    ftsDisplay.status === "uninitialized"
+      ? t("knowledge.stats.fts_uninitialized_hint")
+      : ftsDisplay.status === "degraded"
+        ? t("knowledge.stats.fts_degraded_hint")
+        : t("knowledge.stats.fts_ready_hint")
   const totalLimitLabel =
     stats && stats.max_total_size_mb > 0
       ? t("knowledge.stats.quota_limit", { maxMB: stats.max_total_size_mb })
@@ -152,6 +167,12 @@ export function KnowledgeStatsBar({
             </span>
             <span className="text-foreground truncate font-mono text-sm font-semibold">
               {ftsModeLabel}
+            </span>
+            <span
+              className="text-muted-foreground truncate text-xs"
+              title={ftsModeHint}
+            >
+              {ftsModeHint}
             </span>
             <div>
               <Badge variant={stats?.enabled ? "default" : "secondary"}>

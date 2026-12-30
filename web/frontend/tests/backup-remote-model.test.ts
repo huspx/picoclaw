@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, describe, it } from "node:test"
 
-import { type BackupSettingsResponse, backupApi } from "@/api/backup"
+import {
+  type BackupRemoteSyncResponse,
+  type BackupSettingsResponse,
+  backupApi,
+} from "@/api/backup"
 import {
   DEFAULT_BACKUP_KDF,
   DEFAULT_BACKUP_REMOTE_RETENTION,
@@ -11,6 +15,8 @@ import {
   formatBackupSize,
   fullSyncBlockedByEncryption,
   isEncryptedBackupName,
+  isPrivateOrRestrictedIP,
+  remoteSyncBlockedByEncryption,
   validateBackupSettingsForm,
 } from "@/components/memory/backup-remote-model"
 import { memoryApi } from "@/lib/memory-api"
@@ -115,22 +121,35 @@ describe("backup-remote-model", () => {
     assert.equal(draft.remote.s3.hasSecretAccessKey, true)
   })
 
-  it("enforces full-backup encryption policy (口径 1)", () => {
+  it("enforces unified encryption policy for memory and full remote sync", () => {
     const base = backupSettingsToDraft(makeSettingsResponse())
     base.remote.enabled = true
     base.remote.provider = "webdav"
     base.remote.webdav.url = "https://dav.example.com/backups"
-    base.remote.syncFull = true
+    base.remote.syncMemory = true
+    base.remote.syncFull = false
 
-    assert.equal(fullSyncBlockedByEncryption(base), true)
+    assert.equal(fullSyncBlockedByEncryption(base), false)
+    assert.equal(remoteSyncBlockedByEncryption(base), true)
     assert.ok(
       validateBackupSettingsForm(base).includes(
-        "full_sync_requires_encryption",
+        "remote_sync_requires_encryption",
+      ),
+    )
+
+    base.remote.syncMemory = false
+    base.remote.syncFull = true
+    assert.equal(fullSyncBlockedByEncryption(base), true)
+    assert.equal(remoteSyncBlockedByEncryption(base), true)
+    assert.ok(
+      validateBackupSettingsForm(base).includes(
+        "remote_sync_requires_encryption",
       ),
     )
 
     base.encryption.enabled = true
     assert.equal(fullSyncBlockedByEncryption(base), true)
+    assert.equal(remoteSyncBlockedByEncryption(base), true)
     assert.ok(
       validateBackupSettingsForm(base).includes(
         "encryption_passphrase_required",
@@ -139,6 +158,7 @@ describe("backup-remote-model", () => {
 
     base.encryption.passphrase = "1234567"
     assert.equal(fullSyncBlockedByEncryption(base), false)
+    assert.equal(remoteSyncBlockedByEncryption(base), false)
     assert.ok(
       validateBackupSettingsForm(base).includes(
         "encryption_passphrase_too_short",
@@ -149,20 +169,45 @@ describe("backup-remote-model", () => {
     base.encryption.passphrase = "安全的备份口令！"
     assert.deepEqual(validateBackupSettingsForm(base), [])
 
-    // Clearing the configured passphrase blocks full sync again.
+    // Clearing the configured passphrase blocks remote sync again.
     base.encryption.hasPassphrase = true
     base.encryption.passphrase = ""
     base.encryption.clearPassphrase = true
     assert.equal(fullSyncBlockedByEncryption(base), true)
+    assert.equal(remoteSyncBlockedByEncryption(base), true)
     assert.ok(
       validateBackupSettingsForm(base).includes(
-        "full_sync_requires_encryption",
+        "remote_sync_requires_encryption",
       ),
     )
   })
 
-  it("validates retention, WebDAV URLs, and S3 required fields", () => {
+  it("classifies private/restricted vs public IP literals accurately", () => {
+    assert.equal(isPrivateOrRestrictedIP("192.168.1.10"), true)
+    assert.equal(isPrivateOrRestrictedIP("10.0.0.1"), true)
+    assert.equal(isPrivateOrRestrictedIP("172.16.0.1"), true)
+    assert.equal(isPrivateOrRestrictedIP("127.0.0.1"), true)
+    assert.equal(isPrivateOrRestrictedIP("169.254.1.1"), true)
+    assert.equal(isPrivateOrRestrictedIP("100.64.0.1"), true)
+    assert.equal(isPrivateOrRestrictedIP("[::1]"), true)
+    assert.equal(isPrivateOrRestrictedIP("::1"), true)
+    assert.equal(isPrivateOrRestrictedIP("[fc00::1]"), true)
+    assert.equal(isPrivateOrRestrictedIP("[fd12:3456::1]"), true)
+    assert.equal(isPrivateOrRestrictedIP("[fe80::1]"), true)
+    assert.equal(isPrivateOrRestrictedIP("[::ffff:192.168.1.1]"), true)
+
+    assert.equal(isPrivateOrRestrictedIP("8.8.8.8"), false)
+    assert.equal(isPrivateOrRestrictedIP("100.128.0.1"), false)
+    assert.equal(isPrivateOrRestrictedIP("172.32.0.1"), false)
+    assert.equal(isPrivateOrRestrictedIP("[2001:4860:4860::8888]"), false)
+    assert.equal(isPrivateOrRestrictedIP("[::ffff:8.8.8.8]"), false)
+    assert.equal(isPrivateOrRestrictedIP("nas.local"), false)
+  })
+
+  it("validates retention, WebDAV URLs, HTTP private-network lock, and S3 required fields", () => {
     const webdavDraft = backupSettingsToDraft(makeSettingsResponse())
+    webdavDraft.encryption.enabled = true
+    webdavDraft.encryption.hasPassphrase = true
     webdavDraft.remote.enabled = true
     webdavDraft.remote.provider = "webdav"
     webdavDraft.remote.retention = 101
@@ -177,9 +222,39 @@ describe("backup-remote-model", () => {
       "webdav_url_insecure_http",
     ])
     webdavDraft.remote.webdav.allowInsecureHttp = true
+    assert.deepEqual(validateBackupSettingsForm(webdavDraft), [
+      "webdav_url_http_requires_private",
+    ])
+    webdavDraft.remote.webdav.allowPrivateNetwork = true
     assert.deepEqual(validateBackupSettingsForm(webdavDraft), [])
 
+    for (const url of [
+      "http://192.168.1.10/dav",
+      "http://127.0.0.1:8080/dav",
+      "http://100.64.0.1/dav",
+      "http://[::1]:8080/dav",
+    ]) {
+      webdavDraft.remote.webdav.url = url
+      assert.deepEqual(validateBackupSettingsForm(webdavDraft), [], url)
+    }
+
+    for (const url of [
+      "http://8.8.8.8/dav",
+      "http://100.128.0.1/dav",
+      "http://[2001:4860:4860::8888]/dav",
+      "http://[::ffff:8.8.8.8]/dav",
+    ]) {
+      webdavDraft.remote.webdav.url = url
+      assert.deepEqual(
+        validateBackupSettingsForm(webdavDraft),
+        ["webdav_url_http_public_ip"],
+        url,
+      )
+    }
+
     const s3Draft = backupSettingsToDraft(makeSettingsResponse())
+    s3Draft.encryption.enabled = true
+    s3Draft.encryption.hasPassphrase = true
     s3Draft.remote.enabled = true
     s3Draft.remote.provider = "s3"
     s3Draft.remote.s3.endpoint = "http://minio.local:9000"
@@ -193,11 +268,56 @@ describe("backup-remote-model", () => {
     s3Draft.remote.s3.accessKeyId = "ak"
     s3Draft.remote.s3.hasSecretAccessKey = true
     s3Draft.remote.s3.allowInsecureHttp = true
+    assert.deepEqual(validateBackupSettingsForm(s3Draft), [
+      "s3_endpoint_http_requires_private",
+    ])
+
+    s3Draft.remote.s3.allowPrivateNetwork = true
+    s3Draft.remote.s3.endpoint = "http://192.168.1.10:9000"
+    assert.deepEqual(validateBackupSettingsForm(s3Draft), [])
+
+    s3Draft.remote.s3.endpoint = "http://8.8.8.8:9000"
+    assert.deepEqual(validateBackupSettingsForm(s3Draft), [
+      "s3_endpoint_http_public_ip",
+    ])
+
+    s3Draft.remote.s3.endpoint = "http://[2001:4860:4860::8888]:9000"
+    assert.deepEqual(validateBackupSettingsForm(s3Draft), [
+      "s3_endpoint_http_public_ip",
+    ])
+
+    s3Draft.remote.s3.endpoint = "http://[::1]:9000"
     assert.deepEqual(validateBackupSettingsForm(s3Draft), [])
 
     s3Draft.remote.s3.clearSecretAccessKey = true
     assert.deepEqual(validateBackupSettingsForm(s3Draft), [
       "s3_secret_key_required",
+    ])
+  })
+
+  it("supports optional skipped_plaintext on sync state and sync response", () => {
+    const settings = makeSettingsResponse({
+      sync_state: {
+        last_uploaded: [],
+        synced_files: [],
+        last_pruned: [],
+        skipped_plaintext: ["memory-backup-legacy.tar.gz"],
+      },
+    })
+    assert.deepEqual(settings.sync_state.skipped_plaintext, [
+      "memory-backup-legacy.tar.gz",
+    ])
+
+    const response: BackupRemoteSyncResponse = {
+      provider: "webdav",
+      uploaded: ["memory-backup-20260101.tar.gz.enc"],
+      skipped: [],
+      skipped_plaintext: ["memory-backup-legacy.tar.gz"],
+      pruned: [],
+      state: settings.sync_state,
+    }
+    assert.deepEqual(response.skipped_plaintext, [
+      "memory-backup-legacy.tar.gz",
     ])
   })
 

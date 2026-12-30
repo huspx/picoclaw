@@ -21,9 +21,9 @@ import {
   buildBackupRemotePayload,
   buildBackupSettingsPayload,
   formatBackupSize,
-  fullSyncBlockedByEncryption,
   isEncryptedBackupName,
   normalizeBackupProvider,
+  remoteSyncBlockedByEncryption,
   validateBackupSettingsForm,
 } from "./backup-remote-model"
 import { isAbortError, useMemoryT } from "./memory-shared"
@@ -33,6 +33,8 @@ const VALIDATION_KEY_MAP: Record<BackupValidationCode, string> = {
   encryption_passphrase_required: "backupRemote.errors.passphraseRequired",
   encryption_passphrase_too_short: "backupRemote.errors.passphraseTooShort",
   retention_out_of_range: "backupRemote.errors.retentionOutOfRange",
+  remote_sync_requires_encryption:
+    "backupRemote.errors.remoteSyncRequiresEncryption",
   full_sync_requires_encryption:
     "backupRemote.errors.fullSyncRequiresEncryption",
   provider_required: "backupRemote.errors.providerRequired",
@@ -40,12 +42,18 @@ const VALIDATION_KEY_MAP: Record<BackupValidationCode, string> = {
   webdav_url_invalid: "backupRemote.errors.webdavUrlInvalid",
   webdav_url_credentials: "backupRemote.errors.webdavUrlCredentials",
   webdav_url_insecure_http: "backupRemote.errors.webdavUrlInsecureHttp",
+  webdav_url_http_requires_private:
+    "backupRemote.errors.webdavUrlHttpRequiresPrivate",
+  webdav_url_http_public_ip: "backupRemote.errors.webdavUrlHttpPublicIp",
   s3_bucket_required: "backupRemote.errors.s3BucketRequired",
   s3_access_key_required: "backupRemote.errors.s3AccessKeyRequired",
   s3_secret_key_required: "backupRemote.errors.s3SecretKeyRequired",
   s3_endpoint_invalid: "backupRemote.errors.s3EndpointInvalid",
   s3_endpoint_credentials: "backupRemote.errors.s3EndpointCredentials",
   s3_endpoint_insecure_http: "backupRemote.errors.s3EndpointInsecureHttp",
+  s3_endpoint_http_requires_private:
+    "backupRemote.errors.s3EndpointHttpRequiresPrivate",
+  s3_endpoint_http_public_ip: "backupRemote.errors.s3EndpointHttpPublicIp",
 }
 
 function formatIsoTime(raw?: string): string {
@@ -183,7 +191,8 @@ export function BackupRemoteSection({
   }
 
   const validationIssues = validateBackupSettingsForm(draft)
-  const fullSyncBlocked = fullSyncBlockedByEncryption(draft)
+  const remoteSyncBlocked = remoteSyncBlockedByEncryption(draft)
+  const skippedPlaintext = syncState?.skipped_plaintext ?? []
   const hasValidationErrors = validationIssues.length > 0
   const provider = normalizeBackupProvider(draft.remote.provider)
   const remoteBusy =
@@ -473,9 +482,9 @@ export function BackupRemoteSection({
           </label>
         </div>
 
-        {fullSyncBlocked && (
+        {remoteSyncBlocked && (
           <div className="rounded-md border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-700 dark:text-red-300">
-            {mt("backupRemote.fullSyncEncryptionWarning")}
+            {mt("backupRemote.remoteSyncEncryptionWarning")}
           </div>
         )}
 
@@ -585,6 +594,9 @@ export function BackupRemoteSection({
                 />
               </label>
             </div>
+            <p className="text-muted-foreground text-xs">
+              {mt("backupRemote.allowInsecureHttpHint")}
+            </p>
           </div>
         )}
 
@@ -719,6 +731,9 @@ export function BackupRemoteSection({
                 />
               </label>
             </div>
+            <p className="text-muted-foreground text-xs">
+              {mt("backupRemote.allowInsecureHttpHint")}
+            </p>
           </div>
         )}
 
@@ -793,6 +808,20 @@ export function BackupRemoteSection({
             </div>
           )}
         </div>
+        {skippedPlaintext.length > 0 && (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">
+            <div className="font-medium">
+              {mt("backupRemote.skippedPlaintextWarning", {
+                count: skippedPlaintext.length,
+              })}
+            </div>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono break-all">
+              {skippedPlaintext.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"

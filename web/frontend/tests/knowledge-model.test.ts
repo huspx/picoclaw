@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, describe, it } from "node:test"
 
-import { knowledgeApi } from "@/api/knowledge"
+import { type KnowledgeStats, knowledgeApi } from "@/api/knowledge"
 import {
   buildKnowledgeSearchPayload,
   buildKnowledgeSettingsPayload,
@@ -9,6 +9,7 @@ import {
   formatScore,
   getFileExtension,
   knowledgeSettingsToDraft,
+  resolveKnowledgeFTSDisplay,
   shouldShowRebuildBanner,
   validateCollectionName,
   validateKnowledgeFile,
@@ -161,6 +162,73 @@ describe("knowledge-model", () => {
         pending_rebuild_count: 3,
       }),
       true,
+    )
+  })
+
+  it("resolves three-state knowledge FTS display status", () => {
+    const makeStats = (
+      overrides?: Partial<KnowledgeStats>,
+    ): KnowledgeStats => ({
+      collections: 0,
+      documents: 0,
+      chunks: 0,
+      embeddings: 0,
+      total_bytes: 0,
+      fts_tokenizer: "",
+      fts_mode: "",
+      needs_rebuild: false,
+      pending_rebuild_count: 0,
+      db_exists: true,
+      enabled: true,
+      db_path: "knowledge/rag.db",
+      embedding_model: "",
+      max_file_size_mb: 20,
+      max_total_size_mb: 512,
+      top_k: 5,
+      min_score: 0.15,
+      ...overrides,
+    })
+
+    assert.deepEqual(resolveKnowledgeFTSDisplay(null), {
+      status: "uninitialized",
+    })
+    assert.deepEqual(
+      resolveKnowledgeFTSDisplay(makeStats({ db_exists: false })),
+      {
+        status: "uninitialized",
+      },
+    )
+    assert.deepEqual(
+      resolveKnowledgeFTSDisplay(
+        makeStats({ db_exists: true, fts_mode: "", fts_tokenizer: "" }),
+      ),
+      { status: "degraded" },
+    )
+    assert.deepEqual(
+      resolveKnowledgeFTSDisplay(
+        makeStats({ db_exists: true, fts_mode: "  NONE  ", fts_tokenizer: "" }),
+      ),
+      { status: "degraded" },
+    )
+    assert.deepEqual(
+      resolveKnowledgeFTSDisplay(
+        makeStats({
+          db_exists: true,
+          fts_mode: "trigram",
+          fts_tokenizer: "unicode61",
+        }),
+      ),
+      { status: "ready", tokenizer: "trigram" },
+    )
+    assert.deepEqual(
+      resolveKnowledgeFTSDisplay(
+        makeStats({
+          db_exists: true,
+          fts_mode: "",
+          fts_tokenizer: "Unicode61",
+        }),
+      ),
+      { status: "ready", tokenizer: "unicode61" },
     )
   })
 

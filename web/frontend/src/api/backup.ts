@@ -48,6 +48,7 @@ export interface BackupSyncState {
   provider?: string
   synced_files: string[]
   last_pruned: string[]
+  skipped_plaintext?: string[]
 }
 
 export interface BackupSettingsResponse {
@@ -125,6 +126,7 @@ export interface BackupRemoteSyncResponse {
   provider: string
   uploaded: string[]
   skipped: string[]
+  skipped_plaintext?: string[]
   pruned: string[]
   state: BackupSyncState
 }

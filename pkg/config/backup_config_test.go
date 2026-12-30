@@ -112,8 +112,23 @@ func TestBackupConfigValidate(t *testing.T) {
 		}
 		errs := cfg.Backup.Validate()
 		if len(errs) == 0 ||
-			!strings.Contains(strings.Join(errs, "; "), "sync_full requires backup.encryption.enabled") {
+			!strings.Contains(strings.Join(errs, "; "), "requires backup.encryption.enabled") {
 			t.Fatalf("expected sync_full encryption error, got %v", errs)
+		}
+	})
+
+	t.Run("memory sync requires encryption enabled", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Backup.Remote = BackupRemoteConfig{
+			Enabled:    true,
+			Provider:   "webdav",
+			SyncMemory: true,
+			WebDAV:     BackupWebDAVConfig{URL: "https://dav.example.com"},
+		}
+		errs := cfg.Backup.Validate()
+		if len(errs) == 0 ||
+			!strings.Contains(strings.Join(errs, "; "), "requires backup.encryption.enabled") {
+			t.Fatalf("expected sync_memory encryption error, got %v", errs)
 		}
 	})
 
@@ -128,8 +143,66 @@ func TestBackupConfigValidate(t *testing.T) {
 		}
 		errs := cfg.Backup.Validate()
 		joined := strings.Join(errs, "; ")
-		if !strings.Contains(joined, "sync_full requires backup.encryption.enabled") {
+		if !strings.Contains(joined, "requires backup.encryption.enabled") {
 			t.Fatalf("expected sync_full passphrase error, got %v", errs)
+		}
+	})
+
+	t.Run("http requires allow_private_network", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Backup.Encryption.Enabled = true
+		cfg.Backup.Encryption.Passphrase.Set("strong-passphrase")
+		cfg.Backup.Remote = BackupRemoteConfig{
+			Enabled:    true,
+			Provider:   "webdav",
+			SyncMemory: true,
+			WebDAV: BackupWebDAVConfig{
+				URL:               "http://192.168.1.10/dav",
+				AllowInsecureHTTP: true,
+			},
+		}
+		errs := strings.Join(cfg.Backup.Validate(), "; ")
+		if !strings.Contains(errs, "allow_private_network") {
+			t.Fatalf("expected allow_private_network error, got %s", errs)
+		}
+	})
+
+	t.Run("http rejects public literal IP", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Backup.Encryption.Enabled = true
+		cfg.Backup.Encryption.Passphrase.Set("strong-passphrase")
+		cfg.Backup.Remote = BackupRemoteConfig{
+			Enabled:    true,
+			Provider:   "webdav",
+			SyncMemory: true,
+			WebDAV: BackupWebDAVConfig{
+				URL:                 "http://8.8.8.8/dav",
+				AllowInsecureHTTP:   true,
+				AllowPrivateNetwork: true,
+			},
+		}
+		errs := strings.Join(cfg.Backup.Validate(), "; ")
+		if !strings.Contains(errs, "public IP") {
+			t.Fatalf("expected public IP rejection, got %s", errs)
+		}
+	})
+
+	t.Run("http allows private IP with both flags", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Backup.Encryption.Enabled = true
+		cfg.Backup.Encryption.Passphrase.Set("strong-passphrase")
+		cfg.Backup.Remote = BackupRemoteConfig{
+			Enabled:    true,
+			Provider:   "webdav",
+			SyncMemory: true,
+			WebDAV: BackupWebDAVConfig{
+				URL:                 "http://192.168.1.10/dav",
+				AllowInsecureHTTP:   true,
+				AllowPrivateNetwork: true,
+			},
+		}
+		if errs := cfg.Backup.Validate(); len(errs) != 0 {
+			t.Fatalf("expected private HTTP with both flags to be valid, got %v", errs)
 		}
 	})
 

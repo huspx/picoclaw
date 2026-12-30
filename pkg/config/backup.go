@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -198,10 +199,13 @@ func (c BackupConfig) Validate() []string {
 		return errs
 	}
 
-	// Hard policy: full backups contain .security.yml and launcher-auth.db and
-	// must never be synced to remote storage without encryption enabled.
-	if c.Remote.SyncFull && (!c.Encryption.Enabled || passphrase == "") {
-		errs = append(errs, "backup.remote.sync_full requires backup.encryption.enabled with a non-empty passphrase")
+	// Hard policy: remote backup sync (memory or full) must never upload to
+	// remote storage without encryption enabled and a non-empty passphrase.
+	if (c.Remote.SyncMemory || c.Remote.SyncFull) && (!c.Encryption.Enabled || passphrase == "") {
+		errs = append(
+			errs,
+			"backup.remote sync (sync_memory / sync_full) requires backup.encryption.enabled with a non-empty passphrase",
+		)
 	}
 
 	provider := strings.ToLower(strings.TrimSpace(c.Remote.Provider))
@@ -214,6 +218,7 @@ func (c BackupConfig) Validate() []string {
 				c.Remote.WebDAV.URL,
 				true,
 				c.Remote.WebDAV.AllowInsecureHTTP,
+				c.Remote.WebDAV.AllowPrivateNetwork,
 			)...)
 	case "s3":
 		if strings.TrimSpace(c.Remote.S3.Bucket) == "" {
@@ -232,6 +237,7 @@ func (c BackupConfig) Validate() []string {
 				c.Remote.S3.Endpoint,
 				false,
 				c.Remote.S3.AllowInsecureHTTP,
+				c.Remote.S3.AllowPrivateNetwork,
 			)...)
 	default:
 		errs = append(
@@ -243,7 +249,7 @@ func (c BackupConfig) Validate() []string {
 	return errs
 }
 
-func validateBackupRemoteURL(field, raw string, required, allowInsecureHTTP bool) []string {
+func validateBackupRemoteURL(field, raw string, required, allowInsecureHTTP, allowPrivateNetwork bool) []string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		if required {
@@ -265,8 +271,94 @@ func validateBackupRemoteURL(field, raw string, required, allowInsecureHTTP bool
 	if parsed.User != nil {
 		return []string{field + " must not contain embedded credentials"}
 	}
-	if scheme == "http" && !allowInsecureHTTP {
-		return []string{field + " uses http; set allow_insecure_http=true to allow plaintext transport"}
+	if scheme == "http" {
+		if !allowInsecureHTTP {
+			return []string{field + " uses http; set allow_insecure_http=true to allow plaintext transport"}
+		}
+		if !allowPrivateNetwork {
+			return []string{
+				field + " uses http; set allow_private_network=true (plaintext HTTP is restricted to private/local networks)",
+			}
+		}
+		if ip := net.ParseIP(parsed.Hostname()); ip != nil && !isPrivateOrRestrictedIP(ip) {
+			return []string{
+				fmt.Sprintf("%s uses plaintext http with public IP %s, which is not allowed", field, ip.String()),
+			}
+		}
 	}
 	return nil
+}
+
+// isPrivateOrRestrictedIP mirrors utils.IsPrivateOrRestrictedIP locally because
+// importing pkg/utils from pkg/config would introduce a cycle via pkg/providers.
+func isPrivateOrRestrictedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 10 ||
+			ip4[0] == 127 ||
+			ip4[0] == 0 ||
+			(ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31) ||
+			(ip4[0] == 192 && ip4[1] == 168) ||
+			(ip4[0] == 169 && ip4[1] == 254) ||
+			(ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127) ||
+			(ip4[0] == 198 && ip4[1] >= 18 && ip4[1] <= 19) ||
+			ip4[0] >= 240 {
+			return true
+		}
+		return false
+	}
+
+	if len(ip) == net.IPv6len {
+		if (ip[0] & 0xfe) == 0xfc {
+			return true
+		}
+		// Deprecated site-local fec0::/10.
+		if ip[0] == 0xfe && (ip[1]&0xc0) == 0xc0 {
+			return true
+		}
+		// Discard-only 100::/64 (RFC 6666).
+		if ip[0] == 0x01 && ip[1] == 0x00 && ip[2] == 0x00 && ip[3] == 0x00 &&
+			ip[4] == 0x00 && ip[5] == 0x00 && ip[6] == 0x00 && ip[7] == 0x00 {
+			return true
+		}
+		// NAT64 well-known prefix 64:ff9b::/96.
+		if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b &&
+			ip[4] == 0x00 && ip[5] == 0x00 && ip[6] == 0x00 && ip[7] == 0x00 &&
+			ip[8] == 0x00 && ip[9] == 0x00 && ip[10] == 0x00 && ip[11] == 0x00 {
+			embedded := net.IPv4(ip[12], ip[13], ip[14], ip[15])
+			return isPrivateOrRestrictedIP(embedded)
+		}
+		// Deprecated IPv4-compatible IPv6 ::/96 (excluding ::).
+		if ip[0] == 0x00 && ip[1] == 0x00 && ip[2] == 0x00 && ip[3] == 0x00 &&
+			ip[4] == 0x00 && ip[5] == 0x00 && ip[6] == 0x00 && ip[7] == 0x00 &&
+			ip[8] == 0x00 && ip[9] == 0x00 && ip[10] == 0x00 && ip[11] == 0x00 &&
+			(ip[12] != 0x00 || ip[13] != 0x00 || ip[14] != 0x00 || ip[15] != 0x00) {
+			return true
+		}
+		if ip[0] == 0x20 && ip[1] == 0x02 {
+			embedded := net.IPv4(ip[2], ip[3], ip[4], ip[5])
+			return isPrivateOrRestrictedIP(embedded)
+		}
+		if ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0x00 && ip[3] == 0x00 {
+			client := net.IPv4(ip[12]^0xff, ip[13]^0xff, ip[14]^0xff, ip[15]^0xff)
+			return isPrivateOrRestrictedIP(client)
+		}
+		// ISATAP interface identifiers embed an IPv4 address behind either
+		// 00:00:5e:fe or 02:00:5e:fe.
+		if ((ip[8] == 0x00 && ip[9] == 0x00) || (ip[8] == 0x02 && ip[9] == 0x00)) &&
+			ip[10] == 0x5e && ip[11] == 0xfe {
+			embedded := net.IPv4(ip[12], ip[13], ip[14], ip[15])
+			return isPrivateOrRestrictedIP(embedded)
+		}
+	}
+
+	return false
 }

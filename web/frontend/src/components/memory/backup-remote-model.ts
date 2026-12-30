@@ -58,18 +58,23 @@ export type BackupValidationCode =
   | "encryption_passphrase_required"
   | "encryption_passphrase_too_short"
   | "retention_out_of_range"
+  | "remote_sync_requires_encryption"
   | "full_sync_requires_encryption"
   | "provider_required"
   | "webdav_url_required"
   | "webdav_url_invalid"
   | "webdav_url_credentials"
   | "webdav_url_insecure_http"
+  | "webdav_url_http_requires_private"
+  | "webdav_url_http_public_ip"
   | "s3_bucket_required"
   | "s3_access_key_required"
   | "s3_secret_key_required"
   | "s3_endpoint_invalid"
   | "s3_endpoint_credentials"
   | "s3_endpoint_insecure_http"
+  | "s3_endpoint_http_requires_private"
+  | "s3_endpoint_http_public_ip"
 
 export function isEncryptedBackupName(name: string): boolean {
   return name.trim().toLowerCase().endsWith(".tar.gz.enc")
@@ -146,6 +151,23 @@ export function hasEffectivePassphrase(
   )
 }
 
+/**
+ * Returns true when remote sync (memory or full) is enabled without backup
+ * encryption and an effective passphrase.
+ */
+export function remoteSyncBlockedByEncryption(
+  draft: BackupSettingsFormDraft,
+): boolean {
+  return (
+    draft.remote.enabled &&
+    (draft.remote.syncMemory || draft.remote.syncFull) &&
+    (!draft.encryption.enabled || !hasEffectivePassphrase(draft))
+  )
+}
+
+/**
+ * Compatibility wrapper for callers checking only full-backup remote sync.
+ */
 export function fullSyncBlockedByEncryption(
   draft: BackupSettingsFormDraft,
 ): boolean {
@@ -156,15 +178,186 @@ export function fullSyncBlockedByEncryption(
   )
 }
 
+function parseIPv4Octets(raw: string): number[] | null {
+  const parts = raw.split(".")
+  if (parts.length !== 4) {
+    return null
+  }
+  const octets: number[] = []
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) {
+      return null
+    }
+    const value = Number(part)
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      return null
+    }
+    octets.push(value)
+  }
+  return octets
+}
+
+function isPrivateOrRestrictedIPv4Octets(octets: number[]): boolean {
+  const [a, b] = octets
+  if (a === 0 || a === 10 || a === 127) {
+    return true
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return true
+  }
+  if (a === 169 && b === 254) {
+    return true
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return true
+  }
+  if (a === 192 && b === 168) {
+    return true
+  }
+  return false
+}
+
+function parseIPv6Hextets(raw: string): number[] | null {
+  let addr = raw
+  if (addr.startsWith("[") && addr.endsWith("]")) {
+    addr = addr.slice(1, -1)
+  }
+  const zoneIdx = addr.indexOf("%")
+  if (zoneIdx >= 0) {
+    addr = addr.slice(0, zoneIdx)
+  }
+  if (!addr.includes(":")) {
+    return null
+  }
+
+  // Handle trailing dotted-quad IPv4 suffix (e.g. ::ffff:192.168.1.1).
+  const lastColon = addr.lastIndexOf(":")
+  const tail = addr.slice(lastColon + 1)
+  let embeddedIPv4Hextets: number[] | null = null
+  if (tail.includes(".")) {
+    const octets = parseIPv4Octets(tail)
+    if (!octets) {
+      return null
+    }
+    embeddedIPv4Hextets = [
+      (octets[0] << 8) | octets[1],
+      (octets[2] << 8) | octets[3],
+    ]
+    addr = addr.slice(0, lastColon + 1)
+    if (addr.endsWith(":") && !addr.endsWith("::")) {
+      addr = addr.slice(0, -1)
+    }
+  }
+
+  const doubleColonParts = addr.split("::")
+  if (doubleColonParts.length > 2) {
+    return null
+  }
+
+  const parseGroups = (segment: string): number[] | null => {
+    if (!segment) {
+      return []
+    }
+    const groups = segment.split(":")
+    const values: number[] = []
+    for (const group of groups) {
+      if (!/^[0-9a-fA-F]{1,4}$/.test(group)) {
+        return null
+      }
+      values.push(parseInt(group, 16))
+    }
+    return values
+  }
+
+  const left = parseGroups(doubleColonParts[0])
+  if (!left) {
+    return null
+  }
+  const right =
+    doubleColonParts.length === 2 ? parseGroups(doubleColonParts[1]) : []
+  if (!right) {
+    return null
+  }
+  const suffixLen = embeddedIPv4Hextets ? embeddedIPv4Hextets.length : 0
+  const totalFixed = left.length + right.length + suffixLen
+  if (doubleColonParts.length === 1) {
+    if (totalFixed !== 8) {
+      return null
+    }
+    return [...left, ...(embeddedIPv4Hextets ?? [])]
+  }
+  if (totalFixed > 7) {
+    return null
+  }
+  const zeros = new Array<number>(8 - totalFixed).fill(0)
+  return [...left, ...zeros, ...right, ...(embeddedIPv4Hextets ?? [])]
+}
+
+function classifyLiteralIP(hostname: string): "private" | "public" | null {
+  const trimmed = hostname.trim()
+  if (!trimmed) {
+    return null
+  }
+  const ipv4 = parseIPv4Octets(trimmed)
+  if (ipv4) {
+    return isPrivateOrRestrictedIPv4Octets(ipv4) ? "private" : "public"
+  }
+  const ipv6 = parseIPv6Hextets(trimmed)
+  if (!ipv6) {
+    return null
+  }
+  const isAllZeroPrefix =
+    ipv6[0] === 0 &&
+    ipv6[1] === 0 &&
+    ipv6[2] === 0 &&
+    ipv6[3] === 0 &&
+    ipv6[4] === 0
+  // :: (unspecified) and ::1 (loopback)
+  if (isAllZeroPrefix && ipv6[5] === 0 && ipv6[6] === 0 && ipv6[7] <= 1) {
+    return "private"
+  }
+  // ::ffff:0:0/96 (IPv4-mapped IPv6)
+  if (isAllZeroPrefix && ipv6[5] === 0xffff) {
+    const mapped = [
+      (ipv6[6] >> 8) & 0xff,
+      ipv6[6] & 0xff,
+      (ipv6[7] >> 8) & 0xff,
+      ipv6[7] & 0xff,
+    ]
+    return isPrivateOrRestrictedIPv4Octets(mapped) ? "private" : "public"
+  }
+  // fc00::/7 (unique local address)
+  if ((ipv6[0] & 0xfe00) === 0xfc00) {
+    return "private"
+  }
+  // fe80::/10 (link-local address)
+  if ((ipv6[0] & 0xffc0) === 0xfe80) {
+    return "private"
+  }
+  return "public"
+}
+
+/**
+ * Returns true when hostname is a literal private, loopback, link-local,
+ * unspecified, CGNAT (100.64.0.0/10), IPv6 ULA (fc00::/7), ::1, or fe80::/10
+ * address (supports bracketed IPv6 such as "[::1]").
+ */
+export function isPrivateOrRestrictedIP(hostname: string): boolean {
+  return classifyLiteralIP(hostname) === "private"
+}
+
 function validateRemoteUrl(
   raw: string,
   required: boolean,
   allowInsecureHttp: boolean,
+  allowPrivateNetwork: boolean,
   codes: {
     required?: BackupValidationCode
     invalid: BackupValidationCode
     credentials: BackupValidationCode
     insecure: BackupValidationCode
+    httpRequiresPrivate: BackupValidationCode
+    httpPublicIp: BackupValidationCode
   },
 ): BackupValidationCode | null {
   const trimmed = raw.trim()
@@ -186,8 +379,16 @@ function validateRemoteUrl(
   if (parsed.username || parsed.password) {
     return codes.credentials
   }
-  if (parsed.protocol === "http:" && !allowInsecureHttp) {
-    return codes.insecure
+  if (parsed.protocol === "http:") {
+    if (!allowInsecureHttp) {
+      return codes.insecure
+    }
+    if (!allowPrivateNetwork) {
+      return codes.httpRequiresPrivate
+    }
+    if (classifyLiteralIP(parsed.hostname) === "public") {
+      return codes.httpPublicIp
+    }
   }
   return null
 }
@@ -235,8 +436,8 @@ export function validateBackupSettingsForm(
     return issues
   }
 
-  if (fullSyncBlockedByEncryption(draft)) {
-    issues.push("full_sync_requires_encryption")
+  if (remoteSyncBlockedByEncryption(draft)) {
+    issues.push("remote_sync_requires_encryption")
   }
 
   const provider = normalizeBackupProvider(draft.remote.provider)
@@ -245,11 +446,14 @@ export function validateBackupSettingsForm(
       draft.remote.webdav.url,
       true,
       draft.remote.webdav.allowInsecureHttp,
+      draft.remote.webdav.allowPrivateNetwork,
       {
         required: "webdav_url_required",
         invalid: "webdav_url_invalid",
         credentials: "webdav_url_credentials",
         insecure: "webdav_url_insecure_http",
+        httpRequiresPrivate: "webdav_url_http_requires_private",
+        httpPublicIp: "webdav_url_http_public_ip",
       },
     )
     if (urlIssue) {
@@ -273,10 +477,13 @@ export function validateBackupSettingsForm(
       draft.remote.s3.endpoint,
       false,
       draft.remote.s3.allowInsecureHttp,
+      draft.remote.s3.allowPrivateNetwork,
       {
         invalid: "s3_endpoint_invalid",
         credentials: "s3_endpoint_credentials",
         insecure: "s3_endpoint_insecure_http",
+        httpRequiresPrivate: "s3_endpoint_http_requires_private",
+        httpPublicIp: "s3_endpoint_http_public_ip",
       },
     )
     if (endpointIssue) {

@@ -292,7 +292,7 @@ picoclaw memory migrate
 
 整机归档位于 `PICOCLAW_HOME/backups/full-backup-<时间>.tar.gz`（启用加密时为 `.tar.gz.enc`），包含 `config.json`、`.security.yml`、`launcher-auth.db`、`model_catalogs.json`、home 下的 `skills/` 与 `state/`，以及 workspace 中的会话历史、人格文件、cron 状态、`<workspace>/knowledge/docs/` 与 `manifest.json`（托管 RAG 原文档）和一致的 SQLite 快照。`workspace/memory/backups`、`workspace/media`、可重建的知识库索引（`knowledge/rag.db` 及 `-wal`/`-shm`）与 `knowledge/.locks/`、logs、cache、`runtime-user-env`、`.git`、`node_modules` 和嵌套备份会被排除。整机还原后可通过 `/knowledge` 页面横幅或 `picoclaw knowledge rebuild` 一键重建索引。每个文件都有校验和，内嵌 SQLite 都会做完整性检查。
 
-未开启加密时，归档包含 `.security.yml` 的明文密钥（文件权限 `0600`、目录 `0700`），请按敏感数据保管；开启 `backup.encryption` 后生成流式认证加密归档 `.tar.gz.enc`，且开启 `backup.remote.sync_full` 时强制要求启用加密并配置口令。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部绝对路径的记忆库请先移入 workspace，或改用记忆备份。
+未开启加密时，归档包含 `.security.yml` 的明文密钥（文件权限 `0600`、目录 `0700`），请按敏感数据保管；开启 `backup.encryption` 后生成流式认证加密归档 `.tar.gz.enc`，且所有远端备份同步（`backup.remote.sync_memory` 或 `backup.remote.sync_full`）均强制要求启用加密并配置口令。整机迁移要求 `memory.db_path` 解析后位于 workspace 内；外部绝对路径的记忆库请先移入 workspace，或改用记忆备份。
 
 整机还原会替换配置、密钥、home 状态和 workspace。它由 launcher 在**读取配置之前**应用，因此必须完全重启 PicoClaw；只重启网关不会生效。CLI 用户可在完全停止 gateway 后执行：
 
@@ -344,7 +344,8 @@ picoclaw memory restore --full --archive full-backup-....tar.gz --yes --apply
 
 - **凭据隔离**：`backup.encryption.passphrase`（开启时至少 8 个字符）、`backup.remote.webdav.password`、`backup.remote.s3.secret_access_key` 仅存于 `.security.yml`。
 - **加密归档**：扩展名为 `.tar.gz.enc`（默认 KDF `argon2id`）。列出归档无需口令；上传与排队还原支持可选口令输入。CLI 按 `--passphrase` → `PICOCLAW_BACKUP_PASSPHRASE` 环境变量 → 配置口令的顺序读取。
-- **整机远端同步安全策略**：开启 `backup.remote.sync_full` 时强制要求开启 `backup.encryption.enabled` 并配置非空口令，禁止明文上传含 `.security.yml` 与 `launcher-auth.db` 的整机备份；记忆备份远端同步可按需开启加密。
+- **远端同步加密策略**：开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制要求开启 `backup.encryption.enabled` 并配置非空口令。本地目录若存在遗留的明文 `.tar.gz`，同步器将安全跳过（绝不上传），记录到 `skipped_plaintext` 并在同步状态与控制台提示，不影响新生成的 `.tar.gz.enc` 正常上传与远端裁剪；上传前还会校验加密容器文件头以防改名伪装。
+- **明文 HTTP 传输限制**：WebDAV URL 或 S3 Endpoint 使用 `http://` 时，必须同时开启 `allow_insecure_http` 与 `allow_private_network`，且目标主机禁止为公网 IP 或解析出公网 IP（仅限局域网 NAS、回环、链路本地、IPv6 ULA、Tailscale/CGNAT 等私网地址）；HTTPS 重定向禁止降级为 HTTP。
 - **同步状态与保留策略**：使用独立跨进程锁，状态记录在 `<PICOCLAW_HOME>/state/backup-sync-state.json`，按备份类型精准裁剪远端过期归档（`retention` 默认 `5`，范围 `1–100`）。
 - **后台与 API**：「记忆 → 设置」提供备份加密与远端同步表单、测试连接、立即同步、远端列表与拉取到本地操作（`GET/PUT /api/backup/settings`、`POST /api/backup/remote/test`、`GET /api/backup/remote/list`、`POST /api/backup/remote/sync`、`POST /api/backup/remote/pull`）。
 
