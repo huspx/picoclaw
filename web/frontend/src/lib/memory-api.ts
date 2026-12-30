@@ -459,6 +459,55 @@ export interface MemoryRepairResult {
   backup: string
 }
 
+export type MemoryGovernanceMode = "off" | "audit" | "enforced"
+
+export type MemoryProcessingPurpose =
+  | "chat"
+  | "tool_forward"
+  | "summary"
+  | "llm_extraction"
+  | "embedding"
+  | "proactive"
+
+export type MemoryGrantDataScope = "long_term" | "session" | "all"
+
+export interface MemoryActorBinding {
+  id?: number
+  canonical_actor: string
+  owner_principal_id: string
+  channel_scope?: string
+  binding_revision: number
+  revoked: boolean
+  created_at: number
+  updated_at: number
+}
+
+export interface MemoryProcessingGrant {
+  id?: number
+  owner_principal_id?: string
+  domain_id?: string
+  purpose: MemoryProcessingPurpose | string
+  recipient_ref: string
+  data_scope?: MemoryGrantDataScope | string
+  policy_revision: number
+  revoked: boolean
+  created_at: number
+  updated_at: number
+}
+
+export interface MemoryProcessingGrantSimulation {
+  allowed: boolean
+  mode?: MemoryGovernanceMode | string
+  domain_id: string
+  purpose: string
+  recipient_ref: string
+  effective_owner: string
+  matched_grant_id?: number
+  matched_recipient?: string
+  policy_revision?: number
+  reason: string
+}
+
 export interface MemorySettings {
   enabled: boolean
   db_path?: string
@@ -474,6 +523,9 @@ export interface MemorySettings {
   review_required: boolean
   episodic_retention_days?: number
   sensitivity_capture?: string
+  actor_binding_mode?: "off" | "audit" | "enforced"
+  actor_binding_domain_fallback?: boolean
+  processing_grants_mode?: "off" | "audit" | "enforced"
   ledger_path?: string
   summary_enabled?: boolean
   llm_extraction_enabled?: boolean
@@ -1088,6 +1140,84 @@ export const memoryApi = {
       `/api/memory/plans/${encodeURIComponent(String(id))}/reject`,
       {
         method: "POST",
+      },
+    ),
+  actorBindings: (
+    opts?: { owner?: string; includeRevoked?: boolean },
+    signal?: AbortSignal,
+  ) => {
+    const q = new URLSearchParams()
+    if (opts?.owner) q.set("owner", opts.owner)
+    if (opts?.includeRevoked) q.set("include_revoked", "true")
+    const qs = q.toString()
+    return request<{ bindings: MemoryActorBinding[] }>(
+      `/api/memory/actor-bindings${qs ? `?${qs}` : ""}`,
+      { signal },
+    )
+  },
+  bindActor: (payload: {
+    canonical_actor: string
+    owner_principal_id: string
+    channel_scope?: string
+  }) =>
+    request<MemoryActorBinding>("/api/memory/actor-bindings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeActorBinding: (canonicalActor: string, ownerPrincipalId: string) =>
+    request<{ revoked: number }>("/api/memory/actor-bindings/revoke", {
+      method: "POST",
+      body: JSON.stringify({
+        canonical_actor: canonicalActor,
+        owner_principal_id: ownerPrincipalId,
+      }),
+    }),
+  processingGrants: (
+    opts?: {
+      owner?: string
+      purpose?: string
+      domainId?: string
+      includeRevoked?: boolean
+    },
+    signal?: AbortSignal,
+  ) => {
+    const q = new URLSearchParams()
+    if (opts?.owner) q.set("owner", opts.owner)
+    if (opts?.purpose) q.set("purpose", opts.purpose)
+    if (opts?.domainId) q.set("domain_id", opts.domainId)
+    if (opts?.includeRevoked) q.set("include_revoked", "true")
+    const qs = q.toString()
+    return request<{ grants: MemoryProcessingGrant[] }>(
+      `/api/memory/processing-grants${qs ? `?${qs}` : ""}`,
+      { signal },
+    )
+  },
+  grantProcessing: (payload: {
+    owner_principal_id?: string
+    domain_id?: string
+    purpose: string
+    recipient_ref: string
+    data_scope?: string
+  }) =>
+    request<MemoryProcessingGrant>("/api/memory/processing-grants", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeProcessingGrant: (id: number) =>
+    request<{ revoked: number }>(
+      `/api/memory/processing-grants/${encodeURIComponent(String(id))}/revoke`,
+      { method: "POST" },
+    ),
+  simulateProcessingGrant: (payload: {
+    domain_id?: string
+    purpose: string
+    recipient_ref: string
+  }) =>
+    request<MemoryProcessingGrantSimulation>(
+      "/api/memory/processing-grants/simulate",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
       },
     ),
 }

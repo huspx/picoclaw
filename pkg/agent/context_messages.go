@@ -202,20 +202,29 @@ func (cb *ContextBuilder) BuildMessagesFromPromptWithManifest(
 				logger.WarnCF("memory", "long-term memory disabled until recovery completes", map[string]any{
 					"reason": err.Error(),
 				})
-			} else if err := cb.longTerm.CheckActorDomainAccess(reqCtx, memstore.MemoryContext{
-				DomainID:         req.DomainID,
-				OwnerPrincipalID: toolshared.ToolOwnerPrincipalID(reqCtx),
-				ActorID:          toolshared.ToolActorID(reqCtx),
-				Channel:          req.Channel,
-				ChatKind:         req.ChatKind,
-				Purpose:          memstore.PurposeChat,
-			}); err != nil {
-				memoryEnabled = false
-				logger.WarnCF("memory", "long-term memory context blocked by actor binding policy", map[string]any{
-					"domain_id": req.DomainID,
-					"channel":   req.Channel,
-					"chat_kind": req.ChatKind,
-				})
+			} else {
+				mc := memstore.MemoryContext{
+					DomainID:         req.DomainID,
+					OwnerPrincipalID: toolshared.ToolOwnerPrincipalID(reqCtx),
+					ActorID:          toolshared.ToolActorID(reqCtx),
+					Channel:          req.Channel,
+					ChatKind:         req.ChatKind,
+					Purpose:          memstore.PurposeChat,
+				}
+				if mc.AllowsPrivate() {
+					if err := cb.longTerm.CheckActorDomainAccess(reqCtx, mc); err != nil {
+						memoryEnabled = false
+						logger.WarnCF(
+							"memory",
+							"long-term memory context blocked by actor binding policy",
+							map[string]any{
+								"domain_id": req.DomainID,
+								"channel":   req.Channel,
+								"chat_kind": req.ChatKind,
+							},
+						)
+					}
+				}
 			}
 		}
 		fixedUsage := memstore.FixedUsage{}

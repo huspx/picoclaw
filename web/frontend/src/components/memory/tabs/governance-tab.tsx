@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  type MemoryActorBinding,
   type MemoryCapsuleResult,
   type MemoryChangePlan,
   type MemoryCluster,
@@ -10,6 +11,7 @@ import {
   type MemoryDomain,
   type MemoryJob,
   type MemoryLedgerHealth,
+  type MemoryProcessingGrant,
   type MemoryRecoveryStatus,
   type MemorySummaryVersion,
   memoryApi,
@@ -23,6 +25,7 @@ import {
   useConfirmDialog,
   useMemoryT,
 } from "../memory-shared"
+import { GovernancePolicySections } from "./governance-policy-sections"
 
 export function GovernanceTab({
   onError,
@@ -42,6 +45,10 @@ export function GovernanceTab({
   >({})
   const [jobs, setJobs] = useState<MemoryJob[]>([])
   const [domains, setDomains] = useState<MemoryDomain[]>([])
+  const [actorBindings, setActorBindings] = useState<MemoryActorBinding[]>([])
+  const [processingGrants, setProcessingGrants] = useState<
+    MemoryProcessingGrant[]
+  >([])
   const [commitments, setCommitments] = useState<MemoryCommitment[]>([])
   const [clusters, setClusters] = useState<MemoryCluster[]>([])
   const [summaries, setSummaries] = useState<
@@ -65,7 +72,7 @@ export function GovernanceTab({
     const controller = new AbortController()
     loadAbortRef.current = controller
     const seq = ++loadSeqRef.current
-    const [h, r, p, j, d, c, cl] = await Promise.all([
+    const [h, r, p, j, d, c, cl, ab, pg] = await Promise.all([
       memoryApi.ledgerHealth(controller.signal),
       memoryApi.recovery(controller.signal),
       memoryApi.plans("pending", controller.signal),
@@ -73,6 +80,8 @@ export function GovernanceTab({
       memoryApi.domains(controller.signal),
       memoryApi.commitments(true, controller.signal),
       memoryApi.clusters(controller.signal),
+      memoryApi.actorBindings(undefined, controller.signal),
+      memoryApi.processingGrants(undefined, controller.signal),
     ])
     if (controller.signal.aborted || seq !== loadSeqRef.current) return
     setHealth(h)
@@ -82,6 +91,8 @@ export function GovernanceTab({
     setJobStats(j.stats)
     setJobReceipts(j.receipts ?? {})
     setDomains(d.domains)
+    setActorBindings(ab.bindings ?? [])
+    setProcessingGrants(pg.grants ?? [])
     setCommitments(c.commitments)
     setClusters(cl.clusters)
   }, [])
@@ -814,6 +825,15 @@ export function GovernanceTab({
           </div>
         )}
       </section>
+      <GovernancePolicySections
+        domains={domains}
+        bindings={actorBindings}
+        grants={processingGrants}
+        onReload={load}
+        onError={onError}
+        onNotice={onNotice}
+        confirm={confirm}
+      />
       {confirmDialog}
     </div>
   )

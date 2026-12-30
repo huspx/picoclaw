@@ -30,6 +30,11 @@ import { refreshGatewayState } from "@/store/gateway"
 
 import { isEncryptedBackupName } from "../backup-remote-model"
 import { BackupRemoteSection } from "../backup-remote-section"
+import {
+  countActiveBindings,
+  countActiveGrants,
+  shouldWarnEmptyEnforcedPolicy,
+} from "../governance-policy-sections-model"
 import { isAbortError, useConfirmDialog, useMemoryT } from "../memory-shared"
 
 export function SettingsTab({
@@ -45,6 +50,10 @@ export function SettingsTab({
   const [settings, setSettings] = useState<MemorySettings | null>(null)
   const [modelNames, setModelNames] = useState<string[]>([])
   const [domains, setDomains] = useState<MemoryDomain[]>([])
+  const [activeBindingCount, setActiveBindingCount] = useState<number | null>(
+    null,
+  )
+  const [activeGrantCount, setActiveGrantCount] = useState<number | null>(null)
   const [newDomain, setNewDomain] = useState("")
   const [exportQuery, setExportQuery] = useState("")
   const [exportRealm, setExportRealm] = useState("")
@@ -186,6 +195,20 @@ export function SettingsTab({
         if (isAbortError(e) || cancelled || controller.signal.aborted) return
         onError((e as Error).message)
       })
+    memoryApi
+      .actorBindings(undefined, controller.signal)
+      .then((res) => {
+        if (cancelled || controller.signal.aborted) return
+        setActiveBindingCount(countActiveBindings(res.bindings ?? []))
+      })
+      .catch(() => {})
+    memoryApi
+      .processingGrants(undefined, controller.signal)
+      .then((res) => {
+        if (cancelled || controller.signal.aborted) return
+        setActiveGrantCount(countActiveGrants(res.grants ?? []))
+      })
+      .catch(() => {})
     getModels()
       .then((res) => {
         if (cancelled) return
@@ -675,6 +698,84 @@ export function SettingsTab({
             <option value="on">{mt("settings.sensitivityCaptureOn")}</option>
           </select>
         </label>
+      </div>
+      <div className="rounded-lg border p-3 text-sm">
+        <div className="mb-1 font-medium">
+          {mt("settings.governancePolicyTitle")}
+        </div>
+        <p className="text-muted-foreground mb-2 text-xs">
+          {mt("settings.governancePolicyHint")}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            {mt("settings.actorBindingModeLabel")}
+            <select
+              className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+              value={settings.actor_binding_mode || "off"}
+              onChange={(e) =>
+                update(
+                  "actor_binding_mode",
+                  e.target.value as "off" | "audit" | "enforced",
+                )
+              }
+            >
+              <option value="off">{mt("settings.governanceModeOff")}</option>
+              <option value="audit">
+                {mt("settings.governanceModeAudit")}
+              </option>
+              <option value="enforced">
+                {mt("settings.governanceModeEnforced")}
+              </option>
+            </select>
+          </label>
+          <label className="block">
+            {mt("settings.processingGrantsModeLabel")}
+            <select
+              className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 text-sm"
+              value={settings.processing_grants_mode || "off"}
+              onChange={(e) =>
+                update(
+                  "processing_grants_mode",
+                  e.target.value as "off" | "audit" | "enforced",
+                )
+              }
+            >
+              <option value="off">{mt("settings.governanceModeOff")}</option>
+              <option value="audit">
+                {mt("settings.governanceModeAudit")}
+              </option>
+              <option value="enforced">
+                {mt("settings.governanceModeEnforced")}
+              </option>
+            </select>
+          </label>
+        </div>
+        <label className="mt-2 flex items-center justify-between gap-2 text-xs">
+          <span>{mt("settings.actorBindingDomainFallbackLabel")}</span>
+          <input
+            type="checkbox"
+            checked={settings.actor_binding_domain_fallback ?? false}
+            onChange={(e) =>
+              update("actor_binding_domain_fallback", e.target.checked)
+            }
+          />
+        </label>
+        {shouldWarnEmptyEnforcedPolicy(
+          settings.actor_binding_mode,
+          activeBindingCount,
+        ) && (
+          <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+            {mt("settings.emptyActorBindingsEnforcedWarning")}
+          </p>
+        )}
+        {shouldWarnEmptyEnforcedPolicy(
+          settings.processing_grants_mode,
+          activeGrantCount,
+        ) && (
+          <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+            {mt("settings.emptyProcessingGrantsEnforcedWarning")}
+          </p>
+        )}
       </div>
       <div className="rounded-lg border p-3 text-sm">
         <div className="mb-1 font-medium">

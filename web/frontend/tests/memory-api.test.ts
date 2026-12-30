@@ -166,4 +166,41 @@ describe("memoryApi", () => {
     assert.equal("available_web_channels" in savedSettings, false)
     assert.equal(savedSettings.proactive_anniversary_advance_days, 5)
   })
+
+  it("supports actor bindings and processing grants APIs", async () => {
+    await memoryApi.actorBindings({ owner: "alice", includeRevoked: true })
+    await memoryApi.bindActor({
+      canonical_actor: "telegram:1",
+      owner_principal_id: "alice",
+      channel_scope: "telegram",
+    })
+    await memoryApi.revokeActorBinding("telegram:1", "alice")
+    await memoryApi.processingGrants({ purpose: "chat", domainId: "dom_a" })
+    await memoryApi.grantProcessing({
+      purpose: "chat",
+      recipient_ref: "openai",
+      data_scope: "long_term",
+    })
+    await memoryApi.revokeProcessingGrant(42)
+    await memoryApi.simulateProcessingGrant({
+      domain_id: "dom_a",
+      purpose: "chat",
+      recipient_ref: "openai/gpt-4o",
+    })
+
+    assert.equal(
+      requests[0].url,
+      "/api/memory/actor-bindings?owner=alice&include_revoked=true",
+    )
+    assert.equal(requests[1].url, "/api/memory/actor-bindings")
+    assert.equal(requests[1].init?.method, "POST")
+    assert.equal(requests[2].url, "/api/memory/actor-bindings/revoke")
+    assert.equal(
+      requests[3].url,
+      "/api/memory/processing-grants?purpose=chat&domain_id=dom_a",
+    )
+    assert.equal(requests[4].url, "/api/memory/processing-grants")
+    assert.equal(requests[5].url, "/api/memory/processing-grants/42/revoke")
+    assert.equal(requests[6].url, "/api/memory/processing-grants/simulate")
+  })
 })

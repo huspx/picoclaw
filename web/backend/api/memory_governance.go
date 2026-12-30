@@ -400,6 +400,9 @@ func memoryConfigFrom(cfg *config.Config) memstore.Config {
 		SummaryEnabled:             cfg.Memory.SummaryEnabled,
 		AllowToolForwarding:        cfg.Memory.AllowToolForwarding,
 		SensitivityCapture:         cfg.Memory.SensitivityCapture,
+		ActorBindingMode:           cfg.Memory.ActorBindingMode,
+		ActorBindingDomainFallback: cfg.Memory.ActorBindingDomainFallback,
+		ProcessingGrantsMode:       cfg.Memory.ProcessingGrantsMode,
 	}
 }
 
@@ -743,6 +746,22 @@ func (h *Handler) handleMemoryUpdateSettings(w http.ResponseWriter, r *http.Requ
 			return errConfigValidationFailed
 		}
 		body.SensitivityCapture = memstore.NormalizeSensitivityCapture(body.SensitivityCapture)
+		if !memstore.IsValidGovernanceMode(body.ActorBindingMode) {
+			badRequestErr = fmt.Errorf(
+				"memory.actor_binding_mode %q is not supported (want off, audit or enforced)",
+				body.ActorBindingMode,
+			)
+			return errConfigValidationFailed
+		}
+		body.ActorBindingMode = memstore.NormalizeGovernanceMode(body.ActorBindingMode)
+		if !memstore.IsValidGovernanceMode(body.ProcessingGrantsMode) {
+			badRequestErr = fmt.Errorf(
+				"memory.processing_grants_mode %q is not supported (want off, audit or enforced)",
+				body.ProcessingGrantsMode,
+			)
+			return errConfigValidationFailed
+		}
+		body.ProcessingGrantsMode = memstore.NormalizeGovernanceMode(body.ProcessingGrantsMode)
 		cfg.Memory = body
 		return nil
 	})

@@ -81,6 +81,8 @@ func NewMemoryCommand() *cobra.Command {
 		newBackfillEmbeddingsCommand(),
 		newSearchCommand(),
 		newRemoteCommand(),
+		newActorBindingsCommand(),
+		newGrantsCommand(),
 	)
 	return cmd
 }

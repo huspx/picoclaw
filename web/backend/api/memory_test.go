@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -953,5 +954,103 @@ func TestMemoryAPI_SensitivityCaptureSettingsValidation(t *testing.T) {
 		if body.SensitivityCapture != tc.want {
 			t.Fatalf("sensitivity_capture=%q saved as %q, want %q", tc.input, body.SensitivityCapture, tc.want)
 		}
+	}
+}
+
+func TestMemoryAPI_ActorBindingsAndProcessingGrants(t *testing.T) {
+	h, _ := newMemoryTestHandler(t)
+	mux := http.NewServeMux()
+	h.registerMemoryRoutes(mux)
+
+	// Invalid governance modes rejected.
+	if rec := doJSON(t, mux, http.MethodPut, "/api/memory/settings", map[string]any{
+		"actor_binding_mode": "invalid",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid actor_binding_mode status=%d, want 400", rec.Code)
+	}
+	if rec := doJSON(t, mux, http.MethodPut, "/api/memory/settings", map[string]any{
+		"processing_grants_mode": "invalid",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid processing_grants_mode status=%d, want 400", rec.Code)
+	}
+
+	// Enable enforced modes for simulation testing.
+	if rec := doJSON(t, mux, http.MethodPut, "/api/memory/settings", map[string]any{
+		"actor_binding_mode":            "enforced",
+		"actor_binding_domain_fallback": true,
+		"processing_grants_mode":        "enforced",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("update governance settings status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Create actor binding and verify conflict returns 409.
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/actor-bindings", map[string]any{
+		"canonical_actor":    "telegram:123",
+		"owner_principal_id": "alice",
+		"channel_scope":      "telegram",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("bind actor status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/actor-bindings", map[string]any{
+		"canonical_actor":    "telegram:123",
+		"owner_principal_id": "bob",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("conflicting bind status=%d, want 409 body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Revoke actor binding.
+	if rec := doJSON(t, mux, http.MethodPost, "/api/memory/actor-bindings/revoke", map[string]any{
+		"canonical_actor":    "telegram:123",
+		"owner_principal_id": "alice",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("revoke actor status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Simulate before grant -> denied.
+	simRec := doJSON(t, mux, http.MethodPost, "/api/memory/processing-grants/simulate", map[string]any{
+		"domain_id":     memstore.DomainLegacyUnassigned,
+		"purpose":       memstore.PurposeChat,
+		"recipient_ref": "openai/gpt-4o",
+	})
+	if simRec.Code != http.StatusOK {
+		t.Fatalf("simulate status=%d body=%s", simRec.Code, simRec.Body.String())
+	}
+	var simResp memstore.ProcessingGrantCheckResult
+	if err := json.Unmarshal(simRec.Body.Bytes(), &simResp); err != nil {
+		t.Fatalf("decode simulate: %v", err)
+	}
+	if simResp.Allowed || simResp.Mode != memstore.GovernanceModeEnforced {
+		t.Fatalf("expected denied enforced simulation, got %+v", simResp)
+	}
+
+	// Create processing grant -> simulate allows.
+	grantRec := doJSON(t, mux, http.MethodPost, "/api/memory/processing-grants", map[string]any{
+		"purpose":       memstore.PurposeChat,
+		"recipient_ref": "openai",
+		"data_scope":    memstore.DataScopeLongTerm,
+	})
+	if grantRec.Code != http.StatusCreated {
+		t.Fatalf("create grant status=%d body=%s", grantRec.Code, grantRec.Body.String())
+	}
+	var created memstore.ProcessingGrant
+	if err := json.Unmarshal(grantRec.Body.Bytes(), &created); err != nil || created.ID <= 0 {
+		t.Fatalf("decode created grant: %v body=%s", err, grantRec.Body.String())
+	}
+
+	simRec2 := doJSON(t, mux, http.MethodPost, "/api/memory/processing-grants/simulate", map[string]any{
+		"domain_id":     memstore.DomainLegacyUnassigned,
+		"purpose":       memstore.PurposeChat,
+		"recipient_ref": "openai/gpt-4o",
+	})
+	_ = json.Unmarshal(simRec2.Body.Bytes(), &simResp)
+	if !simResp.Allowed || simResp.MatchedGrantID != created.ID {
+		t.Fatalf("expected allowed simulation matching grant %d, got %+v", created.ID, simResp)
+	}
+
+	// Revoke by ID -> simulate denies again.
+	revRec := doJSON(t, mux, http.MethodPost,
+		"/api/memory/processing-grants/"+strings.TrimSpace(strconv.FormatInt(created.ID, 10))+"/revoke", nil)
+	if revRec.Code != http.StatusOK {
+		t.Fatalf("revoke grant status=%d body=%s", revRec.Code, revRec.Body.String())
 	}
 }
