@@ -63,6 +63,12 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | 工具调用原文防护 | 无需配置 | 开启 | 最终回复、流式更新与 message 工具都会拦截 `<run_code>`、`<function_calls>`、`antml:` 等工具协议原文 |
 | 出站失败补发 | 无需配置 | 开启 | 最终发送失败写入 `<workspace>/state/outbound-failed.json`（0600）；每聊天最多 4 条、最多重试 3 次。只有确认成功才删除记录；`unknown` 与 `partial` 结果会保留，不自动重放 |
 
+### 1.4.0 新增 IM 能力
+
+| 能力 | 配置 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 统一引用消息上下文（新增 4 个渠道） | 无需配置 | 支持渠道默认开启 | OneBot、Matrix、Slack 与钉钉接入统一 `ReplyReference` 语义层（引用文字与引用图片下载、降级原因码，隔离在 `<im_reply_to>` 中，不参与命令、审批、问题回答或批量输入判定），总计覆盖 **11 个渠道**（仅剩企业微信自建应用 `wecomapp`、Email、LINE 暂不支持）。Slack 需为机器人补充 `channels:history`、`groups:history`、`mpim:history` 权限，缺失时平滑降级。 |
+
 ### 1.3.5 新增 IM 能力
 
 | 能力 | 配置 | 默认 | 说明 |
@@ -77,7 +83,7 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 
 | 能力 | 配置 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| 统一引用消息上下文 | 无需配置 | 支持渠道默认开启 | QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书会把一层引用消息快照附加到当前 turn。模型收到包含引用文字/作者的 `<im_reply_to>` 块；引用图片下载到 MediaStore 并沿用现有图片限制，引用文件/语音/视频只显示类型和文件名。引用内容不参与命令、审批、问题回答或批量输入判定。Slack、OneBot、Matrix、钉钉、企业微信自建应用、Email、LINE 暂不支持，见 `docs/design/im-reply-reference-followup.zh.md`。 |
+| 统一引用消息上下文 | 无需配置 | 支持渠道默认开启 | QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书会把一层引用消息快照附加到当前 turn。模型收到包含引用文字/作者的 `<im_reply_to>` 块；引用图片下载到 MediaStore 并沿用现有图片限制，引用文件/语音/视频只显示类型和文件名。引用内容不参与命令、审批、问题回答或批量输入判定。Slack、OneBot、Matrix、钉钉已于 1.4.0 接入（共 11 个渠道）；目前仅剩企业微信自建应用（`wecomapp`）、Email、LINE 暂不支持，见 `docs/design/im-reply-reference-followup.zh.md`。 |
 
 ### 1.3.0 新增 IM 能力
 

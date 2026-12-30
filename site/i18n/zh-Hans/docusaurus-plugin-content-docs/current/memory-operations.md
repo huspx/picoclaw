@@ -11,7 +11,7 @@ sidebar_label: 运维与恢复
 ## 1.4.0 行为说明
 
 - **敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入待审核队列。
-- **归档加密与远端同步**：新增顶层 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3`，开启 `sync_full` 时强制启用加密）；口令与远端凭据仅存 `.security.yml`，整机备份提醒文案动态联动加密状态。
+- **归档加密与远端同步**：新增顶层 `backup.encryption`（`argon2id` 流式加密 `.tar.gz.enc`）与 `backup.remote`（`webdav` / `s3`，开启 `sync_memory` 或 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且须同时开启 `allow_insecure_http` 与 `allow_private_network`、禁止 HTTPS 降级重定向）；口令与远端凭据仅存 `.security.yml`，整机备份提醒文案动态联动加密状态。
 
 ## 1.3.8 行为说明
 

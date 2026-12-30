@@ -33,7 +33,7 @@
 **`v1.4.0` 记忆与备份增强（`7481837d`、`73372b42`、`fe3bf6ed`）**
 
 - `memory.sensitivity_capture` 全链路接线：`off` / `explicit_only` / `on`（默认 `explicit_only`），覆盖自动记忆抽取、`memory` 工具与「记忆 → 设置」后台；密钥类敏感信息始终强拒绝，策略放行的非密钥敏感候选统一进入 `pending_review`。
-- 流式归档加密与远端同步：顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`，口令仅存 `.security.yml`）与 `backup.remote`（WebDAV / S3 同步与裁剪，开启 `sync_full` 强制要求启用加密）；整机备份提醒文案动态联动加密状态；主库 Schema v4 不变。
+- 流式归档加密与远端同步：顶层 `backup.encryption`（`argon2id` `.tar.gz.enc`，口令仅存 `.security.yml`）与 `backup.remote`（WebDAV / S3 同步与裁剪；`72d4cd3e` 安全加固后，开启 `sync_memory` 或 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且禁止 HTTPS 降级重定向）；整机备份提醒文案动态联动加密状态；主库 Schema v4 不变。
 
 **`v1.3.7` 群聊自动回复可靠性与 Web 控制台 CSRF/同源防护（`c887b30a`、`02801ec4`）**
 

@@ -797,7 +797,7 @@ Skills 工具管理通过注册表（如 ClawHub）发现和安装技能。
 - **备份与保护**：整机备份保留 `knowledge/docs/` 与 `manifest.json`，排除可重建的 `rag.db`（含 `-wal`/`-shm`）及 `.locks/`；整机还原后通过 `/knowledge` 页面横幅或 `picoclaw knowledge rebuild` 一键重建索引。文件与 Shell 防误删保护覆盖 `rag.db` 与知识库目录。
 - **工具行为**：默认关闭（`chat_scope.private=true`、`chat_scope.group=false`），提供只读动作 `search`、`get_chunk`、`list_collections`、`list_documents`，结果使用 `<knowledge_base_reference>` 边界标签包装。群聊场景强制仅访问 `shared` 集合，`private` 集合与分块仅限私聊访问。
 - **向量检索**：`tools.knowledge.embedding_model` 留空时回退 `memory.embedding_model`，均未配置时自动走纯关键词检索。
-- **CLI 与后台**：`picoclaw knowledge collection list|create|delete`、`ingest <file>`、`list`、`delete <doc-id>`、`search <query>`、`backfill`、`rebuild`、`stats`，以及 `/knowledge` 后台页面（含 `db_path`、`embedding_model`、`max_file_size_mb`、`max_total_size_mb`、`top_k`、`min_score` 参数设置表单）。
+- **CLI 与后台**：`picoclaw knowledge collection list|create|delete`、`ingest <file>`、`list`、`delete <doc-id>`、`search <query>`、`backfill`、`rebuild`、`stats`，以及 `/knowledge` 后台页面（含 `db_path`、`embedding_model`、`max_file_size_mb`、`max_total_size_mb`、`top_k`、`min_score` 参数设置表单）。`/knowledge` 状态栏的 **FTS 分词模式** 区分三种状态：索引库尚未创建时显示 **未初始化**（上传文档或新建集合后自动启用），环境不支持 FTS5 时显示 **已降级 (LIKE)**，就绪后显示实际分词器名称（如 `trigram` 或 `unicode61`）。
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |

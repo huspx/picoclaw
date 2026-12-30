@@ -39,7 +39,7 @@ IM 能力面：
 - **记忆敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），已接入自动抽取、`memory` 工具与「记忆 → 设置」后台。密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列。
 - **Agent Self-Evolution 手动运行与安全回滚**：支持手动触发单次冷路径运行并返回报告，技能应用自动快照，回滚支持差异预览与漂移检测（提供强制回滚选项）及 `pre-rollback` 备份；提供 `picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
 - **IM 4 渠道引用消息接入**：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference` 语义层（引用文本与引用图片下载、降级原因码，隔离在 `<im_reply_to>`），总计覆盖 11 个渠道。
-- **归档加密与 WebDAV / S3 远端同步**：顶层 `backup` 配置新增 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原及 WebDAV/S3 同步与按类型裁剪；口令与凭据仅存于 `.security.yml`，开启 `backup.remote.sync_full` 时强制启用加密，整机备份提醒文案动态联动加密状态。
+- **归档加密与 WebDAV / S3 远端同步**：顶层 `backup` 配置新增 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原及 WebDAV/S3 同步与按类型裁剪；口令与凭据仅存于 `.security.yml`，开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network` 并禁止 HTTPS 降级重定向），整机备份提醒文案动态联动加密状态。
 - **独立 SQLite RAG 本地知识库**：`<workspace>/knowledge/rag.db`（WAL、`trigram`/`unicode61`/`LIKE` 自动降级）与托管原文档，默认关闭的只读 `knowledge_search`（私聊/群聊双开关、群聊仅限 `shared` 集合、`<knowledge_base_reference>` 包装）、防误删保护、`picoclaw knowledge` CLI 及带参数设置表单的 `/knowledge` 独立管理页。
 - **优雅关停可靠性**：Agent 关停前排空已跟踪后台 worker，Gateway 在排空期间保持运行上下文存活。
 

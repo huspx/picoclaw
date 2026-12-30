@@ -270,7 +270,7 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 | **OpenAI 兼容生图 / 图生图编辑** | **已随 `v1.3.8` 交付**：新增 `openai` 图片 Provider（`/images/generations` 与 `/images/edits`），`edit_path` 配置、`generate_image` 的 `image` 单参考图编辑、编辑意图与后台/前端表单接线 | 凭据只写 `.security.yml`；默认模型名留空，仅支持单参考图；多图编辑、mask 等高级参数未纳入 |
 | **视频抽帧 + 音轨转写** | 复用本机 `ffmpeg`（零 Go 新依赖），需设体积与超时上限 | 输出限制在 workspace 内 |
 | **PDF 解析 / 无头浏览器** | 需引入新依赖或外部运行时 | 动工前单独评估镜像体积与安全边界 |
-| **CalDAV 日历 / S3 或 WebDAV 异地备份** | **S3 / WebDAV 异地备份与归档加密已随 `v1.4.0` 交付**（CalDAV 日历仍未立项）：新增顶层 `backup` 配置（`backup.encryption` 与 `backup.remote`） | 密钥仅写 `.security.yml`；加密归档为 `.tar.gz.enc`（默认 `argon2id`，至少 8 字符）；开启 `backup.remote.sync_full` 时强制要求开启加密并配置口令；独立锁与 `<PICOCLAW_HOME>/state/backup-sync-state.json`；整机备份提醒文案动态联动加密状态 |
+| **CalDAV 日历 / S3 或 WebDAV 异地备份** | **S3 / WebDAV 异地备份与归档加密已随 `v1.4.0` 交付**（CalDAV 日历仍未立项）：新增顶层 `backup` 配置（`backup.encryption` 与 `backup.remote`） | 密钥仅写 `.security.yml`；加密归档为 `.tar.gz.enc`（默认 `argon2id`，至少 8 字符）；`72d4cd3e` 加固后，开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制启用加密并配置口令（跳过本地遗留明文 `.tar.gz` 并记录 `skipped_plaintext`、上传前校验加密容器头），明文 `http://` 仅限内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network` 并禁止 HTTPS 降级重定向）；独立锁与 `<PICOCLAW_HOME>/state/backup-sync-state.json`；整机备份提醒文案动态联动加密状态 |
 | **上下文感知群聊自动回复** | **已随 `v1.3.6` 交付**（`e04f721f`、`7378caa1`、`44356c44`），**可靠性修复见 `v1.3.7`**（`c887b30a`） | 新增可选 `group_trigger.auto_reply`（`confidence_threshold` 0.78、`cooldown_seconds` 180、`max_replies_per_hour` 4、`min_messages_between_replies` 5、`min_message_chars` 8、`context_messages` 12、`judge_model`、`respect_quiet_hours` true、`allowed_groups`/`denied_groups`），三层限频退避 + 勿扰静音 + 轻量模型 JSON 置信度裁决；Telegram/Discord/Slack/飞书/钉钉/WhatsApp Native/QQ 旁路零副作用投递，共享 `GroupTriggerConfigField` 前端表单覆盖 7 个主流渠道与多实例机器人并修复 RFC 7396 `null` 清空语义 |
 | **多 Agent 可视化编辑页** | **已随 `v1.3.6` 交付**（`960aef9c`、`0c382f9a`） | 0 新依赖，补齐 `agents.list` / `agents.dispatch.rules` 校验、`/api/agents` API 与 Gateway 配置签名，新增 Dashboard `/agent/agents` 两 Tab 可视化编辑页，保存沿用配置写锁与校验 |
 | **Matrix E2EE 验证 UX** | 补设备验证、密钥备份/SSSS 与交叉签名交互 | 保留现有加密收发基线 |
@@ -295,7 +295,7 @@ Wave 1（1.0–1.4）已于 `v1.3.0` 交付；**本文第 3 节的 Phase 1 → P
 - **敏感捕获策略**（`7481837d`）：`memory.sensitivity_capture`（`off`/`explicit_only`/`on`，默认 `explicit_only`）全链路接线；密钥类强拒绝，非密钥敏感候选统一进 `pending_review`。
 - **Agent Self-Evolution**（`5645956e`、`3c8403cc`、`dfc6833a`）：手动单次冷路径运行报告、技能快照、差异预览与漂移检测/强制回滚、`pre-rollback` 备份、`picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
 - **IM 引用消息**（`009decbe`）：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference`，支持渠道增至 11 个（剩余 `wecomapp`、Email、LINE）。
-- **备份加密与远端同步**（`73372b42`、`fe3bf6ed`）：新增顶层 `backup` 配置（凭据仅存 `.security.yml`），`argon2id` 流式 `.tar.gz.enc` 加密、staged 解密还原、WebDAV/S3 同步与裁剪、`sync_full` 强制启用加密、动态加密提示。
+- **备份加密与远端同步**（`73372b42`、`fe3bf6ed`；后续安全加固见 `72d4cd3e`）：新增顶层 `backup` 配置（凭据仅存 `.security.yml`），`argon2id` 流式 `.tar.gz.enc` 加密、staged 解密还原、WebDAV/S3 同步与裁剪、动态加密提示；`72d4cd3e` 起 `sync_memory` 与 `sync_full` 均强制启用加密并跳过本地遗留明文 `.tar.gz`（记录 `skipped_plaintext`），明文 `http://` 仅限内网/私网地址且禁止 HTTPS 降级重定向。
 - **独立 SQLite RAG 知识库**（`5b58e26b`、`a1f93e24`、`add2cbab`、`fe3bf6ed`）：`<workspace>/knowledge/rag.db`（WAL、`trigram`/`unicode61`/`LIKE` 降级）+ `docs/`/`manifest.json`、只读 `knowledge_search`、`tools.knowledge` 排除出 `.security.yml`、`picoclaw knowledge` CLI 与 `/knowledge` 管理页（含 6 项参数设置表单）。
 - **优雅关停**（`46da61da`、`e0068d5d`）：Agent 关停前排空已跟踪后台 worker，Gateway 排空期间保持运行上下文存活。
 

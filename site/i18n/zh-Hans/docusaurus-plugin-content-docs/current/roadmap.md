@@ -12,7 +12,7 @@ title: 路线图与边界
 - **记忆敏感捕获策略（`memory.sensitivity_capture`）**：支持 `off` / `explicit_only` / `on`（默认 `explicit_only`），已接入自动抽取、`memory` 工具与「记忆 → 设置」。密钥类敏感信息始终拒绝写入，策略放行的非密钥敏感候选统一进入待审核队列。
 - **Agent Self-Evolution 手动冷路径运行与安全回滚**：支持手动触发单次冷路径并返回报告、技能应用自动快照、差异预览与漂移检测（含强制回滚选项）、回滚前 `pre-rollback` 备份、`picoclaw evolution` CLI、`/api/evolution/*` 与 `/config` 进化面板。
 - **IM 4 渠道引用消息接入**：OneBot、Matrix、Slack、钉钉接入统一 `ReplyReference` 语义层（共覆盖 11 个渠道；企业微信自建应用 `wecomapp`、Email、LINE 暂不支持）。
-- **流式归档加密与 WebDAV / S3 远端同步**：新增顶层 `backup` 配置（口令与远端凭据仅存 `.security.yml`），支持 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原、WebDAV/S3 同步与按类型裁剪、开启 `backup.remote.sync_full` 强制启用加密，整机备份提醒文案动态联动加密状态。
+- **流式归档加密与 WebDAV / S3 远端同步**：新增顶层 `backup` 配置（口令与远端凭据仅存 `.security.yml`），支持 `argon2id` 流式加密 `.tar.gz.enc`、启动前 staged 解密还原、WebDAV/S3 同步与按类型裁剪；开启 `backup.remote.sync_memory` 或 `backup.remote.sync_full` 均强制启用加密并配置口令（跳过本地遗留明文 `.tar.gz` 并记录 `skipped_plaintext`、上传前校验加密容器头），明文 `http://` 仅限内网/私网地址（须同时开启 `allow_insecure_http` 与 `allow_private_network` 并禁止 HTTPS 降级重定向），整机备份提醒文案动态联动加密状态。
 - **独立 SQLite RAG 本地知识库与 `knowledge_search`**：`<workspace>/knowledge/rag.db`（WAL、`trigram` / `unicode61` / `LIKE` 降级）与托管原文档/清单，默认关闭的只读 `knowledge_search`（群聊仅限 `shared` 集合），防误删保护、`tools.knowledge` 排除出 `.security.yml`、`picoclaw knowledge` CLI 及 `/knowledge` 独立管理页（含 6 项参数设置表单）。
 - **优雅关停可靠性**：Agent 关停前排空已跟踪后台 worker，Gateway 在排空期间保持运行上下文存活。
 
