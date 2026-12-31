@@ -86,7 +86,7 @@ func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopR
 	}
 
 	if err := al.HardAbort(sessionKey); err != nil {
-		if al.getActiveTurnState(sessionKey) == nil {
+		if al.getActiveTurnState(sessionKey) == nil || ts.snapshot().Phase == TurnPhaseCompleted {
 			result.Stopped = cleared > 0
 			return result, nil
 		}

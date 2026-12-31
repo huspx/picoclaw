@@ -86,6 +86,10 @@ func (p *Pipeline) Finalize(
 			streamContent = GuardAssistantText(finalContent, al.botLanguage())
 		}
 		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, streamContent, contextUsage)
+		if liveTurn && ts.hardAbortRequested() {
+			ts.setFinalContent("")
+			return al.abortTurn(ts)
+		}
 		ts.finalDelivered = hasStream && streamErr == nil && finalContent != ""
 		if ts.finalDelivered {
 			logger.InfoCF("agent", "Final response delivered by stream", map[string]any{
@@ -107,6 +111,11 @@ func (p *Pipeline) Finalize(
 			)
 			saveErr = err
 		}
+	}
+
+	if liveTurn && ts.hardAbortRequested() {
+		ts.setFinalContent("")
+		return al.abortTurn(ts)
 	}
 
 	if !ts.opts.NoHistory && ts.opts.EnableSummary {
@@ -147,6 +156,11 @@ func (p *Pipeline) Finalize(
 			Locator: ts.sessionKey, SessionKey: ts.sessionKey, MessageID: nativeMessageID,
 			Role: "user", EventAt: turnAt.UnixMilli(), DomainID: domainID,
 		}, ts.userMessage)
+	}
+
+	if liveTurn && !ts.commitStreamHandoff() {
+		ts.setFinalContent("")
+		return al.abortTurn(ts)
 	}
 
 	// Standalone turns have no outer publisher. Gateway and SendResponse turns

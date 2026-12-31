@@ -23,7 +23,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 ) (*providers.LLMResponse, bool, error) {
 	exec.streamingPublisher = nil
 	exec.streamingFallback = false
-	if !p.configuredStreamingEligible(ts, exec) {
+	if exec.ordinaryPlaceholder || !p.configuredStreamingEligible(ts, exec) {
 		return nil, false, nil
 	}
 	if p.Fallback != nil && len(exec.activeCandidates) > 0 &&
@@ -209,6 +209,25 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 
 	return response, true, nil
+}
+
+// Feishu defers the inbound placeholder until it knows whether a turn card
+// will own the reply. Keep the ordinary path through retries and tool rounds.
+func (p *Pipeline) sendDeferredPlaceholder(ctx context.Context, ts *turnState, exec *turnExecution) {
+	if exec.turnStream != nil || exec.ordinaryPlaceholder || p.al.channelManager == nil ||
+		(!ts.opts.SendResponse && !ts.opts.AllowInterimPicoPublish) {
+		return
+	}
+	in := ts.opts.Dispatch.InboundContext
+	if in == nil || in.MessageID == "" || in.ChatID != ts.chatID {
+		return
+	}
+	ch := p.Cfg.Channels[ts.channel]
+	if ch == nil || ch.Type != config.ChannelFeishu || !ch.Placeholder.Enabled {
+		return
+	}
+	exec.ordinaryPlaceholder = true
+	p.al.channelManager.SendPlaceholder(bus.WithStreamTarget(ctx, in), ts.channel, ts.chatID)
 }
 
 func (p *Pipeline) streamToolStage(

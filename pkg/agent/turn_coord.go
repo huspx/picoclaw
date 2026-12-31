@@ -47,6 +47,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		if isIncognito {
 			return
 		}
+		if ret.status == TurnEndStatusAborted {
+			turnStatus = TurnEndStatusAborted
+		}
 		attemptedSkills := ts.attemptedSkillsSnapshot()
 		skillContextSnapshots := ts.skillContextSnapshotsSnapshot()
 		finalSuccessfulPath := []string(nil)

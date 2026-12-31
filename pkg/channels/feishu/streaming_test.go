@@ -237,6 +237,48 @@ func TestCardStreamKeepsOneMessageAcrossSplitMarkers(t *testing.T) {
 	}
 }
 
+func TestFeishuDeferredPlaceholder(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, chatType           string
+		streaming, immediate, deferred bool
+	}{
+		{"card ordinary reply", "card", "direct", true, false, true},
+		{"live ordinary reply", "live", "direct", true, false, true},
+		{"threaded reply", "card", "group", true, false, false},
+		{"messages mode", "messages", "direct", true, true, false},
+		{"channel streaming off", "card", "direct", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newFeishuTestServer(t)
+			ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{
+				Streaming: config.StreamingConfig{Enabled: tc.streaming}, StepPushMode: tc.mode, ReplyInThread: true,
+			})
+			ch.bc = &config.Channel{
+				Placeholder: config.PlaceholderConfig{Enabled: true, Text: config.FlexibleStringSlice{"waiting"}},
+			}
+			in := bus.InboundContext{ChatID: "oc_chat", ChatType: tc.chatType, MessageID: "om_target"}
+			if id, err := ch.SendPlaceholder(t.Context(), in.ChatID); err != nil || (id != "") != tc.immediate {
+				t.Fatalf("inbound placeholder: id=%s, err=%v", id, err)
+			}
+			ctx := bus.WithStreamTarget(t.Context(), &in)
+			if id, err := ch.SendPlaceholder(ctx, in.ChatID); err != nil || (id != "") != tc.deferred {
+				t.Fatalf("ordinary reply placeholder: id=%s, err=%v", id, err)
+			}
+			if reqs := srv.creates(); tc.immediate || tc.deferred {
+				if len(reqs) != 1 {
+					t.Fatalf("got %d placeholders, want one", len(reqs))
+				}
+				content, _ := reqs[0].body["content"].(string)
+				if cardMarkdown(t, content) != "waiting" {
+					t.Fatal("missing configured placeholder text")
+				}
+			} else if len(reqs) != 0 {
+				t.Fatal("placeholder escaped the topic")
+			}
+		})
+	}
+}
+
 func TestStreamKeepsThreadedRepliesOnOrdinaryPath(t *testing.T) {
 	for _, mode := range []string{"card", "live"} {
 		srv := newFeishuTestServer(t)

@@ -17,6 +17,7 @@ import (
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -53,22 +54,26 @@ func (c *FeishuChannel) cotRequest(ctx context.Context, req *larkcore.ApiReq) (f
 	defer cancel()
 	req.SupportedAccessTokenTypes = []larkcore.AccessTokenType{larkcore.AccessTokenTypeTenant}
 	resp, err := c.client.Do(ctx, req)
-	if err != nil {
-		return feishuCotHandle{}, fmt.Errorf("feishu cot request: %w", err)
+	if err != nil || resp == nil {
+		return feishuCotHandle{}, feishuTransportError("cot request", err)
+	}
+	code, known := feishuAPIReceipt(resp)
+	if !known {
+		return feishuCotHandle{}, &cardKitDeliveryError{operation: "cot response", unknown: true}
 	}
 	var result cotResponse
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 || json.Unmarshal(resp.RawBody, &result) != nil ||
-		result.Code == nil {
-		return feishuCotHandle{}, fmt.Errorf("feishu cot response unknown (http=%d)", resp.StatusCode)
+	if json.Unmarshal(resp.RawBody, &result) != nil {
+		return feishuCotHandle{}, &cardKitDeliveryError{operation: "cot response", unknown: true}
 	}
-	if *result.Code != 0 {
+	if code != 0 {
 		// The client's native stop button may have closed this exact run first.
-		if strings.HasPrefix(req.ApiPath, feishuCotAPIPath+"/complete/") && *result.Code == 10001 &&
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+			strings.HasPrefix(req.ApiPath, feishuCotAPIPath+"/complete/") && code == 10001 &&
 			strings.HasSuffix(result.Msg, "ext=CompleteCOT: already in terminal status") {
 			return feishuCotHandle{}, nil
 		}
-		c.invalidateTokenOnAuthError(*result.Code)
-		return feishuCotHandle{}, &cotRejectedError{code: *result.Code}
+		c.invalidateTokenOnAuthError(code)
+		return feishuCotHandle{}, &cotRejectedError{code: code}
 	}
 	return result.Data, nil
 }
@@ -208,7 +213,8 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 	})
 	if err != nil || handle.CotID == "" || handle.MessageID == "" {
 		var rejection *cotRejectedError
-		if errors.As(err, &rejection) && !isMessagesOnlyPushMode(s.channel.config.LiveFallback) {
+		if (errors.As(err, &rejection) || errors.Is(err, channels.ErrTemporary)) &&
+			!isMessagesOnlyPushMode(s.channel.config.LiveFallback) {
 			s.mu.Lock()
 			if !s.discardFallback {
 				s.fallback = newCardKitStream(s.channel, s.chatID, feishuSendOptions{})
@@ -305,18 +311,28 @@ func (s *liveCotStreamer) finish(ctx context.Context, reason, content string) er
 		if started {
 			<-s.done
 		}
-		if s.fallback != nil {
-			if reason == "done" {
-				s.result = s.fallback.Finalize(ctx, content)
-			} else {
-				s.result = s.fallback.CloseTurn(ctx, reason)
-			}
+		finishing := reason == "done"
+		if finishing && ctx.Err() != nil {
+			reason = "stopped"
+		}
+		if s.fallback != nil && reason == "done" {
+			s.result = s.fallback.Finalize(ctx, content)
 			return
 		}
-		if s.handle.CotID != "" && !s.broken {
-			s.result = s.closeProgress(context.WithoutCancel(ctx), reason)
+		cleanup := ctx
+		if finishing {
+			var cancel context.CancelFunc
+			cleanup, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
 		}
-		if reason == "done" {
+		if s.fallback != nil {
+			s.result = s.fallback.CloseTurn(cleanup, reason)
+		} else if s.handle.CotID != "" && !s.broken {
+			s.result = s.closeProgress(cleanup, reason)
+		}
+		if finishing && ctx.Err() != nil {
+			s.result = errors.Join(s.result, ctx.Err())
+		} else if reason == "done" {
 			// No answer was submitted to COT, even if the progress receipt was
 			// lost. Let the Agent publish exactly one ordinary Feishu reply.
 			s.result = bus.ErrStreamFallback

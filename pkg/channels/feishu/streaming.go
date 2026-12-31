@@ -34,8 +34,7 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 	}
 	// Until both streaming protocols can guarantee thread delivery, use the
 	// ordinary reply path. Never infer a stream target from lastInbound.
-	if target.ChatType == "group" && (c.config.ReplyInThread ||
-		(c.config.AutoTopicOnMention && (target.Mentioned || target.TopicID != "" || target.Raw["thread_id"] != ""))) {
+	if c.requiresThreadReply(target) {
 		return nil, fmt.Errorf("feishu thread requires ordinary reply")
 	}
 	var stream bus.TurnStreamer
@@ -45,6 +44,11 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 		stream = newCardKitStream(c, chatID, feishuSendOptions{})
 	}
 	return &feishuTurnStream{TurnStreamer: stream}, nil
+}
+
+func (c *FeishuChannel) requiresThreadReply(target bus.InboundContext) bool {
+	return target.ChatType == "group" && (c.config.ReplyInThread ||
+		(c.config.AutoTopicOnMention && (target.Mentioned || target.TopicID != "" || target.Raw["thread_id"] != "")))
 }
 
 func isMessagesOnlyPushMode(mode string) bool {

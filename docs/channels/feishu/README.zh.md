@@ -59,6 +59,8 @@
 
 这些设置按渠道实例生效。`card`/`live` 需要 `streaming.enabled=true`、模型流式开关开启且 Provider 支持流式，否则走普通回复。已有的 `messages` 配置保持不变。`card` 需按 [CardKit 流式指南](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=zh-CN)开启 `cardkit:card:write`、`im:message:send_as_bot` 和 `im:message` 权限。原生 COT 接口所需权限请结合应用所在租户和平台最新文档核验。
 
+渠道开启流式后，`card` 和 `live` 自带进度展示。若模型未开启流式或 Provider 不支持流式，PicoClaw 会在普通模型请求前发送已启用的 `placeholder`。需要在话题内回复时跳过该占位，避免提示出现在群主会话。
+
 `live` 只展示本地生成的进度。开启工具反馈时会显示工具分类，原始推理、工具参数和工具结果不会写入过程气泡。飞书客户端控制气泡的展开和折叠。取消或失败时，PicoClaw 会尝试结束气泡。网络中断时可能暂时残留 Working。
 
 飞书明确拒绝创建原生过程时，`live_fallback` 可选择 `card`（默认）或 `messages`。如果创建结果未知或更新失败，PicoClaw 不再创建第二个过程气泡，仍通过普通回复发送最终答案。需要话题回复的群聊暂走普通话题回复。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。

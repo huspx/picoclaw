@@ -108,7 +108,7 @@ picoclaw gateway
 
 ### Placeholder
 
-When enabled, PicoClaw sends a placeholder message (e.g., "Thinking...") immediately when a user message is received, then replaces it with the actual response once the agent finishes processing.
+When enabled, PicoClaw sends a placeholder such as "Thinking..." and replaces it with the reply. With channel streaming enabled, `card` and `live` provide their own progress display. If the model or provider cannot stream, PicoClaw sends the placeholder before the ordinary model request. It skips this deferred placeholder for threaded replies to keep progress out of the main chat.
 
 ```json
 "placeholder": {

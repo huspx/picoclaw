@@ -207,6 +207,7 @@ func (p *Pipeline) CallLLM(
 		); handled {
 			return response, streamErr
 		}
+		p.sendDeferredPlaceholder(providerCtx, ts, exec)
 
 		runCandidate := func(
 			ctx context.Context,

@@ -64,6 +64,8 @@ Feishu (international name: Lark) is an enterprise collaboration platform by Byt
 
 These settings apply per channel instance. `card` and `live` require `streaming.enabled=true`, model streaming enabled, and a provider that supports streaming; otherwise the normal reply path is used. Existing `messages` configurations remain unchanged. For `card`, enable `cardkit:card:write`, `im:message:send_as_bot`, and `im:message` as described in the [CardKit streaming guide](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=en-US). The permissions required by the native COT API should be verified against the app's tenant and current platform documentation.
 
+With channel streaming enabled, `card` and `live` provide their own progress display. If the model or provider cannot stream, PicoClaw sends the configured `placeholder` before the ordinary model request. It skips this placeholder for threaded replies to keep progress out of the main chat.
+
 `live` shows locally generated progress. Enabling tool feedback adds tool categories. Raw reasoning, tool arguments and tool results stay out of the bubble. The Feishu client controls expansion and collapse. PicoClaw tries to close the bubble when a task stops or fails. A network outage may leave it showing Working.
 
 If Feishu explicitly rejects the creation of native progress, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and still sends the final answer as a normal reply. Group replies that require a topic use a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.

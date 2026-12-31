@@ -11,6 +11,11 @@ import (
 	larkcardkit "github.com/larksuite/oapi-sdk-go/v3/service/cardkit/v1"
 )
 
+func feishuTransportError(operation string, err error) error {
+	var dialErr *larkcore.DialFailedError
+	return &cardKitDeliveryError{operation: operation, unknown: !errors.As(err, &dialErr)}
+}
+
 // The SDK decodes a missing code into zero. Only an explicit success on a
 // successful HTTP request confirms delivery. A 4xx can carry a known refusal.
 func feishuAPIReceipt(resp *larkcore.ApiResp) (int, bool) {
@@ -35,13 +40,13 @@ func (s *cardKitStream) ensure(ctx context.Context) error {
 		Type("card_json").Data(encodeCardKit(cardKitSnapshot{}, false)).Build()).Build()
 	resp, err := s.c.client.Cardkit.V1.Card.Create(ctx, req)
 	if err != nil || resp == nil {
-		s.createErr = errors.New("card entity creation failed")
+		s.createErr = feishuTransportError("card create", err)
 	} else {
 		if s.createErr = s.checkReceipt("card create", resp.ApiResp); s.createErr != nil {
 			return s.createErr
 		}
 		if resp.Data == nil || resp.Data.CardId == nil || *resp.Data.CardId == "" {
-			s.createErr = errors.New("card entity ID missing")
+			s.createErr = &cardKitDeliveryError{operation: "card create", unknown: true}
 			return s.createErr
 		}
 		s.cardID = *resp.Data.CardId
@@ -69,7 +74,7 @@ func (s *cardKitStream) content(ctx context.Context, content string) error {
 		Body(larkcardkit.NewContentCardElementReqBodyBuilder().Content(content).Sequence(s.sequence).Build()).Build()
 	resp, err := s.c.client.Cardkit.V1.CardElement.Content(ctx, req)
 	if err != nil || resp == nil {
-		return &cardKitDeliveryError{operation: "card content", unknown: true}
+		return feishuTransportError("card content", err)
 	}
 	return s.checkReceipt("card content", resp.ApiResp)
 }
@@ -81,7 +86,7 @@ func (s *cardKitStream) updateCard(ctx context.Context, data string) error {
 		Body(larkcardkit.NewUpdateCardReqBodyBuilder().Card(card).Sequence(s.sequence).Build()).Build()
 	resp, err := s.c.client.Cardkit.V1.Card.Update(ctx, req)
 	if err != nil || resp == nil {
-		return &cardKitDeliveryError{operation: "card update", unknown: true}
+		return feishuTransportError("card update", err)
 	}
 	return s.checkReceipt("card update", resp.ApiResp)
 }
@@ -93,7 +98,7 @@ func (s *cardKitStream) settings(ctx context.Context, enabled bool) error {
 		Body(larkcardkit.NewSettingsCardReqBodyBuilder().Settings(string(data)).Sequence(s.sequence).Build()).Build()
 	resp, err := s.c.client.Cardkit.V1.Card.Settings(ctx, req)
 	if err != nil || resp == nil {
-		return &cardKitDeliveryError{operation: "card settings", unknown: true}
+		return feishuTransportError("card settings", err)
 	}
 	err = s.checkReceipt("card settings", resp.ApiResp)
 	var refusal *cardKitDeliveryError

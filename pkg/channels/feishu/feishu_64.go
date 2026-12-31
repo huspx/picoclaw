@@ -315,9 +315,15 @@ func (c *FeishuChannel) deleteMessageAPI(ctx context.Context, chatID, messageID 
 // SendPlaceholder implements channels.PlaceholderCapable.
 // Sends an interactive card with placeholder text and returns its message ID.
 func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (string, error) {
-	// The turn card owns its loading state. A second placeholder would need
-	// to be recalled and could land outside a group thread.
-	if c.config != nil && c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode) {
+	// An inbound call has no stream target. The Agent supplies it only if
+	// this turn resolves to an ordinary reply after streaming was considered.
+	target := bus.StreamTarget(ctx)
+	deferred := c.config != nil && c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode)
+	if target.ChatID == "" {
+		if deferred {
+			return "", nil
+		}
+	} else if !deferred || target.ChatID != chatID || c.requiresThreadReply(target) {
 		return "", nil
 	}
 	if !c.bc.Placeholder.Enabled {
@@ -333,29 +339,7 @@ func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (str
 	if err != nil {
 		return "", fmt.Errorf("feishu placeholder: card build failed: %w", err)
 	}
-
-	req := larkim.NewCreateMessageReqBuilder().
-		ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).
-		Body(larkim.NewCreateMessageReqBodyBuilder().
-			ReceiveId(chatID).
-			MsgType(larkim.MsgTypeInteractive).
-			Content(cardContent).
-			Build()).
-		Build()
-
-	resp, err := c.client.Im.V1.Message.Create(ctx, req)
-	if err != nil {
-		return "", fmt.Errorf("feishu placeholder send: %w", err)
-	}
-	if !resp.Success() {
-		c.invalidateTokenOnAuthError(resp.Code)
-		return "", fmt.Errorf("feishu placeholder api error (code=%d msg=%s)", resp.Code, resp.Msg)
-	}
-
-	if resp.Data != nil && resp.Data.MessageId != nil {
-		return *resp.Data.MessageId, nil
-	}
-	return "", nil
+	return c.sendCard(ctx, chatID, cardContent)
 }
 
 func outboundMessageIsToolFeedback(msg bus.OutboundMessage) bool {
@@ -1406,7 +1390,7 @@ func (c *FeishuChannel) createMessage(
 
 		resp, err := c.client.Im.V1.Message.Reply(ctx, req)
 		if err != nil || resp == nil {
-			return "", &cardKitDeliveryError{unknown: true, operation: "reply"}
+			return "", feishuTransportError("reply", err)
 		}
 		if err := c.messageReceipt(resp.ApiResp, resp.Msg, "reply"); err != nil {
 			return "", err
@@ -1431,7 +1415,7 @@ func (c *FeishuChannel) createMessage(
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
 	if err != nil || resp == nil {
-		return "", &cardKitDeliveryError{unknown: true, operation: "send"}
+		return "", feishuTransportError("send", err)
 	}
 	if err := c.messageReceipt(resp.ApiResp, resp.Msg, "send"); err != nil {
 		return "", err

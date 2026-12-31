@@ -4,31 +4,42 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/commands"
 	"github.com/sipeed/picoclaw/pkg/config"
+	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // Return a new handle on each open so a regression to per-request streams
 // cannot accidentally reuse the test double's state.
 type turnStreamRecorder struct {
-	opens    []*recordedTurnStream
-	visible  bool
-	finalErr error
+	opens           []*recordedTurnStream
+	visible         bool
+	finalErr        error
+	finalizeStarted chan struct{}
+	finalizeRelease <-chan struct{}
 }
 
 type recordedTurnStream struct {
 	recordingStreamer
-	stages   []bus.StreamStage
-	closed   []string
-	visible  bool
-	finalErr error
+	stages          []bus.StreamStage
+	closed          []string
+	visible         bool
+	finalErr        error
+	finalizeStarted chan struct{}
+	finalizeRelease <-chan struct{}
 }
 
 func (r *turnStreamRecorder) GetStreamer(context.Context, string, string, string) (bus.Streamer, bool) {
-	s := &recordedTurnStream{visible: r.visible, finalErr: r.finalErr}
+	s := &recordedTurnStream{
+		visible: r.visible, finalErr: r.finalErr,
+		finalizeStarted: r.finalizeStarted, finalizeRelease: r.finalizeRelease,
+	}
 	r.opens = append(r.opens, s)
 	return s, true
 }
@@ -51,6 +62,10 @@ func (s *recordedTurnStream) CloseTurn(ctx context.Context, reason string) error
 func (s *recordedTurnStream) Finalize(ctx context.Context, content string) error {
 	if err := s.recordingStreamer.Finalize(ctx, content); err != nil {
 		return err
+	}
+	if s.finalizeStarted != nil {
+		close(s.finalizeStarted)
+		<-s.finalizeRelease
 	}
 	return s.finalErr
 }
@@ -172,6 +187,115 @@ func TestTurnStreamDeliveryOutcomes(t *testing.T) {
 			}
 			if len(b.OutboundChan()) != 0 {
 				t.Fatal("additional ordinary answer after stream")
+			}
+		})
+	}
+}
+
+func TestTurnStreamStopAfterHandoff(t *testing.T) {
+	al, _ := newTurnStreamLoop(t, &turnStreamRecorder{}, &configuredStreamingProvider{})
+	ts := &turnState{turnID: "turn-handoff", sessionKey: "office:handoff", phase: TurnPhaseFinalizing}
+	al.registerActiveTurn(ts)
+	defer al.clearActiveTurn(ts)
+	if !ts.commitStreamHandoff() {
+		t.Fatal("unexpected cancellation before handoff")
+	}
+	result, err := al.stopActiveTurnForSession(ts.sessionKey)
+	if err != nil || result.Stopped || ts.hardAbortRequested() || ts.isFinished.Load() {
+		t.Fatalf("late stop reported success or rolled back a committed turn: %+v, %v", result, err)
+	}
+}
+
+func TestTurnStreamStopDuringFinalize(t *testing.T) {
+	for _, gateway := range []bool{true, false} {
+		name := "send response"
+		if gateway {
+			name = "gateway"
+		}
+		t.Run(name, func(t *testing.T) {
+			started := make(chan struct{})
+			release := make(chan struct{})
+			defer close(release)
+			recorder := &turnStreamRecorder{
+				finalErr: bus.ErrStreamFallback, finalizeStarted: started, finalizeRelease: release,
+			}
+			al, b := newTurnStreamLoop(t, recorder, &configuredStreamingProvider{})
+			agent := al.GetRegistry().GetDefaultAgent()
+			opts := configuredStreamingProcessOptions("office")
+			opts.NoHistory = false
+			var delivery turnDelivery
+			if gateway {
+				opts.delivery = &delivery
+			} else {
+				opts.SendResponse = true
+			}
+			agent.Sessions.SetHistory(opts.SessionKey, []providers.Message{
+				{Role: "user", Content: "before"},
+				{Role: "assistant", Content: "previous answer"},
+			})
+			originalHistory := agent.Sessions.GetHistory(opts.SessionKey)
+			events, closeEvents := subscribeRuntimeEventsForTest(t, al, 16, runtimeevents.KindAgentTurnEnd)
+			defer closeEvents()
+			type result struct {
+				response string
+				err      error
+			}
+			done := make(chan result, 1)
+			go func() {
+				response, err := al.runAgentLoop(t.Context(), agent, opts)
+				done <- result{response, err}
+			}()
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timeout waiting for stream finalization")
+			}
+			ts := al.getActiveTurnState(opts.SessionKey)
+			if ts == nil {
+				t.Fatal("missing active turn")
+			}
+			if !al.tryHandleStopCommand(t.Context(), testInboundMessage(bus.InboundMessage{
+				Channel: "office", ChatID: "session-1", SenderID: "ou_user", Content: "/stop",
+			}), opts.SessionKey) {
+				t.Fatal("stop command was not handled")
+			}
+			select {
+			case out := <-b.OutboundChan():
+				want := commands.FormatStopReplyForLanguage(commands.StopResult{
+					Stopped: true, TaskName: opts.UserMessage,
+				}, al.botLanguage())
+				if out.Content != want {
+					t.Fatalf("stop reply = %q, want %q", out.Content, want)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("missing successful stop reply")
+			}
+			release <- struct{}{}
+			select {
+			case got := <-done:
+				if got.err != nil || got.response != "" {
+					t.Fatalf("response=%q err=%v", got.response, got.err)
+				}
+				if gateway {
+					al.publishTurnReply(t.Context(), delivery, got.response)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timeout waiting for stopped turn")
+			}
+			if got := agent.Sessions.GetHistory(opts.SessionKey); !reflect.DeepEqual(got, originalHistory) {
+				t.Fatalf("history after stop = %#v, want %#v", got, originalHistory)
+			}
+			if len(b.OutboundChan()) != 0 {
+				t.Fatal("stopped turn queued an ordinary answer")
+			}
+			if got := ts.snapshot().Phase; got != TurnPhaseAborted {
+				t.Fatalf("turn phase = %v, want aborted", got)
+			}
+			evt := waitForRuntimeEvent(t, events, time.Second, func(runtimeevents.Event) bool { return true })
+			payload, ok := evt.Payload.(TurnEndPayload)
+			if !ok || payload.Status != TurnEndStatusAborted || payload.FinalContent != "" ||
+				payload.FinalContentLen != 0 {
+				t.Fatalf("turn end payload = %#v", evt.Payload)
 			}
 		})
 	}

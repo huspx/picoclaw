@@ -536,7 +536,9 @@ func (al *AgentLoop) HardAbort(sessionKey string) error {
 
 	// Cancel the active provider/tool turn contexts immediately so long-running
 	// execution stops as soon as possible on the root turn.
-	_ = ts.requestHardAbort()
+	if !ts.requestHardAbort() && !ts.hardAbortRequested() {
+		return fmt.Errorf("turn already completed for session %s", sessionKey)
+	}
 
 	// IMPORTANT: Trigger cascading cancellation FIRST to stop all child SubTurns
 	// from adding more messages to the session. This prevents race conditions
