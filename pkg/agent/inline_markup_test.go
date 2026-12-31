@@ -55,6 +55,24 @@ func TestInlineMalformedDestinationDegrades(t *testing.T) {
 	}
 }
 
+func TestInlineBrokenMarkerPreservesFollowingContent(t *testing.T) {
+	const broken = "上午\n![趋势](pico-inline:imgABC"
+	for _, tail := range []string{"\n\n下午恢复正常。\n继续观察。", "\r\n[详情](https://example.org)", " [详情](url)", "[详情](url)", "，下午恢复正常。"} {
+		for _, final := range []bool{false, true} {
+			if got := inlineCaptions(broken+tail, final); got != "上午\n趋势"+tail {
+				t.Fatalf("final=%v tail=%q: %q", final, tail, got)
+			}
+		}
+	}
+	text := broken + "\n下午\n![新图](pico-inline:img2)结论"
+	parts := inlineParts(text, map[string][]byte{"imgABC": {1}, "img2": {2}})
+	if len(parts) != 5 || parts[1].Data != nil || parts[1].Caption != "趋势" || parts[2].Markdown != "\n下午\n" ||
+		!reflect.DeepEqual(parts[3].Data, []byte{2}) ||
+		parts[4].Markdown != "结论" {
+		t.Fatalf("broken marker consumed a later image or text: %#v", parts)
+	}
+}
+
 func TestInlineCaptionsStreamingPrefixes(t *testing.T) {
 	marker := "![趋势](pico-inline:imgABC123)"
 	for i := 1; i < len(marker); i++ {

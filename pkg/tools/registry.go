@@ -466,7 +466,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 		// Inline data in a quoted document must not become a separate media attachment.
 		store = nil
 	}
-	result = normalizeToolResult(result, name, store, channel, chatID)
+	result = normalizeToolResult(result, name, store, channel, chatID, toolshared.InlineCapture(ctx))
 
 	duration := time.Since(start)
 

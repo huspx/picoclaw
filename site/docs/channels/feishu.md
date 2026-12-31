@@ -185,6 +185,8 @@ Enable **Inline images** for the Feishu bot (`channels.<id>.settings.inline_imag
 Ask the assistant to place a chart after each section of an analysis. A permitted synchronous `exec` script can write new images directly into `$PICOCLAW_INLINE_DIR`. The tool reports workspace-relative paths. For a verified output from this turn, the assistant calls `message` with `purpose=inline` and `media` containing the returned path or media reference. It leaves out message text and destination. Registration sends nothing. The assistant places the returned Markdown marker in the answer and can edit its caption.
 
 - Up to five static PNG or JPEG images per turn, 10 MiB each and 20 MiB total. Lower configured limits apply. Arbitrary paths, URLs and markers from earlier turns cannot load images.
+- MCP images and Base64 image data URLs returned by tools can be registered using the `media://` reference reported for this turn. The assistant uses the captured image, without reading a temporary path. Previously sent attachments are excluded.
+- Keep each script output directory to 128 entries or fewer. Only valid images use the five slots. Larger directories are skipped with a notice. If no directory is available or the quota is exhausted, scripts that require the inline directory receive an error before launch.
 - Only referenced images are uploaded. Reusing a marker repeats the image without another upload. Previews and history show captions. A failed upload leaves the caption and a notice in place. Long answers continue in the same conversation.
 - Use an ordinary `message` attachment or `send_file` for a separate message. Temporary script output is removed when the turn ends.
 

@@ -131,7 +131,7 @@ func scanInline(text string, final bool, emit func(markdown, id, caption string)
 			// A recognized but unfinished destination must not persist an ID.
 			if caption != "" {
 				emit(text[start:i], "", "")
-				emit(caption, "", "")
+				emit("", "invalid", caption)
 				return
 			}
 			emit(text[start:], "", "")
@@ -201,13 +201,18 @@ func inlineMarker(text string, start int) (end int, id, caption string, pending 
 		return 0, "", caption, true
 	}
 	if i == idStart || text[i] != ')' {
-		// A malformed destination is never a path. Keep its caption and
-		// request the same missing-image treatment as an expired identifier.
-		closeAt := strings.IndexByte(text[i:], ')')
-		if closeAt < 0 {
-			return 0, "", caption, true
+		// Only consume a malformed token if it closes locally. Never borrow
+		// a closing parenthesis from the next sentence, link or image.
+		for j := i; j < len(text); j++ {
+			c := text[j]
+			if c == ')' {
+				return j + 1, "invalid", caption, false
+			}
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				break
+			}
 		}
-		return i + closeAt + 1, "invalid", caption, false
+		return i, "invalid", caption, false
 	}
 	return i + 1, text[idStart:i], caption, false
 }

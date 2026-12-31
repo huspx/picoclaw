@@ -83,6 +83,8 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 
 为对应机器人打开 `channels.<id>.settings.inline_images`（默认关闭），启用模型和渠道流式、`tools.message.media_enabled`，并允许当前会话使用 `message`。实际使用 CardKit 时，`message` 的 `purpose=inline` 只登记本轮生成的 PNG 或 JPEG，由终稿决定展示位置。原生 `live`、`messages` 和非流式回复需显式发送附件。普通 `message` 附件和 `send_file` 仍独立发送。
 
+可使用同步 `exec` 返回的图片路径，或本轮工具返回的可登记 MCP、Base64 图片引用。只有校验通过的图片占用 5 张配额。每次脚本输出目录最多放 128 个目录项。
+
 ### 1.3.1 新增 IM 能力
 
 | 能力 | 配置 | 默认 | 说明 |

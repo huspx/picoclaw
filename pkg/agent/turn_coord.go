@@ -31,7 +31,8 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	isIncognito := al.isIncognitoSession(ts.sessionKey)
 	turnCtx = toolshared.WithReplyAttachments(turnCtx, nil)
 	turnCtx = toolshared.WithInlineImages(turnCtx, nil)
-	turnCtx = toolshared.WithInlineOutput(turnCtx, "", nil)
+	turnCtx = toolshared.WithInlineOutput(turnCtx, toolshared.InlineOutput{})
+	turnCtx = toolshared.WithInlineCapture(turnCtx, nil)
 	turnCtx = withTurnState(turnCtx, ts)
 	turnCtx = WithAgentLoop(turnCtx, al)
 	if isIncognito {

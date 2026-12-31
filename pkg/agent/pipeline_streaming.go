@@ -86,6 +86,10 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		return nil, false, nil
 	}
 
+	if ts.inline != nil && inlineStream(exec.turnStream) != nil {
+		toolDefsForCall = ts.inline.toolDefinitions(toolDefsForCall)
+	}
+
 	publisher := &streamingChunkPublisher{
 		streamer:  streamer,
 		channel:   ts.channel,

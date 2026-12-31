@@ -577,8 +577,11 @@ toolLoop:
 		if toolName == "message" && channelTypeForTurn(p.Cfg, ts.channel) == config.ChannelFeishu {
 			execCtx = p.withMessageProgress(execCtx, ts, exec)
 		}
-		if ts.inline != nil && inlineStream(exec.turnStream) != nil {
+		var captured inlineCapture
+		inlineEnabled := ts.inline != nil && inlineStream(exec.turnStream) != nil
+		if inlineEnabled {
 			execCtx = ts.withInlineTool(execCtx, toolName)
+			execCtx = toolshared.WithInlineCapture(execCtx, captured.add)
 		}
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,
@@ -629,6 +632,9 @@ toolLoop:
 
 		if toolResult == nil {
 			toolResult = tools.ErrorResult("hook returned nil tool result")
+		}
+		if inlineEnabled && !toolResult.IsError && !toolResult.ResponseHandled && len(toolResult.Media) > 0 {
+			ts.inline.recordMedia(al.mediaStore, toolName, toolResult.Media, ts.media, captured)
 		}
 
 		var breakLoop bool
@@ -816,9 +822,6 @@ func (p *Pipeline) finalizeToolExecutionResult(
 	}
 
 	if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
-		if ts.inline != nil && !toolResult.IsError && inlineStream(exec.turnStream) != nil {
-			ts.inline.recordMedia(al.mediaStore, toolName, toolResult.Media, ts.media)
-		}
 		toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
 	}
 
@@ -884,6 +887,13 @@ func (p *Pipeline) finalizeToolExecutionResult(
 	)
 
 	messages = append(messages, toolResultMsg)
+	if ts.inline != nil {
+		for _, ref := range toolResultMedia {
+			if ts.inline.sources[ref] != "" {
+				messages[len(messages)-1].Content += "\nImage available for inline registration: " + ref
+			}
+		}
+	}
 	if !ts.opts.NoHistory {
 		// Keep the provider's tool-call pair intact without copying the document
 		// to session history, the restore snapshot or the context manager.

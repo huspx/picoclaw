@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -14,10 +15,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
@@ -43,7 +47,8 @@ func inlineTestImage(t *testing.T, path string, useJPEG bool) []byte {
 func TestInlineSnapshotsAreTurnLocal(t *testing.T) {
 	workspace := t.TempDir()
 	r := newTurnInlineImages(workspace, inlineFileLimit)
-	dir, record := toolshared.InlineOutput(r.withOutput(t.Context()))
+	out := toolshared.InlineOutputFromContext(r.withOutput(t.Context()))
+	dir, record := out.Dir, out.Record
 	if dir == "" || record == nil {
 		t.Fatal("missing output directory")
 	}
@@ -93,12 +98,12 @@ func TestInlineMediaProvenanceAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	refs := []string{ref}
-	r.recordMedia(store, "other", refs, nil)
-	r.recordMedia(store, "plot", refs, refs)
+	r.recordMedia(store, "other", refs, nil, inlineCapture{})
+	r.recordMedia(store, "plot", refs, refs, inlineCapture{})
 	if _, err := r.register(refs); err == nil {
 		t.Fatal("accepted inbound or unrelated image")
 	}
-	r.recordMedia(store, "plot", refs, nil)
+	r.recordMedia(store, "plot", refs, nil, inlineCapture{})
 	markers, err := r.register(refs)
 	if err != nil || !bytes.Equal(inlineParts(markers[0], r.registered)[0].Data, data) {
 		t.Fatal("eligible tool image rejected")
@@ -119,6 +124,78 @@ func TestInlineMediaProvenanceAndLimits(t *testing.T) {
 	limited.record(path, "")
 	if len(limited.snapshots) != 0 {
 		t.Fatal("accepted oversized image")
+	}
+}
+
+type inlineImageManager struct{ data []byte }
+
+func (m inlineImageManager) CallTool(context.Context, string, string, map[string]any) (*mcp.CallToolResult, error) {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: m.data}}}, nil
+}
+
+type inlineDataTool struct {
+	toolLimitTestTool
+	data []byte
+}
+
+func (t *inlineDataTool) Execute(context.Context, map[string]any) *tools.ToolResult {
+	return &tools.ToolResult{
+		ForLLM: "![chart](data:image/png;base64," + base64.StdEncoding.EncodeToString(t.data) + ")",
+	}
+}
+
+func TestInlineProducedMediaUsesCallBytes(t *testing.T) {
+	workspace := t.TempDir()
+	data := inlineTestImage(t, filepath.Join(workspace, "source.png"), false)
+	store := media.NewFileMediaStore()
+	registry := tools.NewToolRegistry()
+	mcpTool := tools.NewMCPTool(
+		inlineImageManager{data},
+		"plots",
+		&mcp.Tool{Name: "render", InputSchema: map[string]any{"type": "object"}},
+	)
+	dataTool := &inlineDataTool{data: data}
+	registry.Register(mcpTool)
+	registry.Register(dataTool)
+	registry.SetMediaStore(store)
+	for _, name := range []string{mcpTool.Name(), dataTool.Name()} {
+		t.Run(name, func(t *testing.T) {
+			var capture inlineCapture
+			ctx := toolshared.WithInlineCapture(tools.WithToolChatKind(t.Context(), "private"), capture.add)
+			args := map[string]any{}
+			if name == dataTool.Name() {
+				args["value"] = "chart"
+			}
+			result := registry.ExecuteWithContext(ctx, name, args, "office", "chat", nil)
+			if result.IsError || len(result.Media) != 1 {
+				t.Fatalf("missing image: %s", result.ForLLM)
+			}
+			path, err := store.Resolve(result.Media[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			r := newTurnInlineImages(workspace, inlineFileLimit)
+			defer r.close()
+			r.recordMedia(store, name, result.Media, nil, inlineCapture{})
+			r.recordMedia(store, name, result.Media, result.Media, capture)
+			if _, err := r.register(result.Media); err == nil {
+				t.Fatal("accepted stale or inbound media")
+			}
+			r.recordMedia(store, name, result.Media, nil, capture)
+			markers, err := r.register(result.Media)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(inlineParts(markers[0], r.registered)[0].Data, data) {
+				t.Fatal("producer bytes lost")
+			}
+			if _, err := r.register([]string{path}); err == nil {
+				t.Fatal("temporary path became a registration capability")
+			}
+		})
 	}
 }
 
@@ -154,6 +231,104 @@ func (s *inlineTestStream) FinalizeInline(_ context.Context, parts []bus.InlineP
 	return nil
 }
 
+type inlineHintProbe struct {
+	configuredStreamingProvider
+	calls        int
+	instructions string
+}
+
+func (p *inlineHintProbe) Chat(
+	_ context.Context,
+	msgs []providers.Message,
+	defs []providers.ToolDefinition,
+	_ string,
+	_ map[string]any,
+) (*providers.LLMResponse, error) {
+	p.calls++
+	for _, msg := range msgs {
+		if msg.Role == "system" {
+			p.instructions += msg.Content
+		}
+	}
+	for _, def := range defs {
+		p.instructions += def.Function.Description
+	}
+	return &providers.LLMResponse{Content: "answer"}, nil
+}
+
+func (p *inlineHintProbe) ChatStreamEvents(
+	ctx context.Context,
+	msgs []providers.Message,
+	defs []providers.ToolDefinition,
+	model string,
+	opts map[string]any,
+	_ func(providers.StreamChunk),
+) (*providers.LLMResponse, error) {
+	return p.Chat(ctx, msgs, defs, model, opts)
+}
+
+func TestInlineHintsFollowSelectedDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		stream          bus.Streamer
+		streaming, want bool
+	}{
+		{"CardKit", &inlineTestStream{}, true, true},
+		{"native live", &recordedTurnStream{}, true, false},
+		{"non-streaming model", &inlineTestStream{}, false, false},
+		{"ordinary reply", nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := inlineDeliveryConfig(t)
+			cfg.ModelList[0].Streaming.Enabled = tc.streaming
+			b := bus.NewMessageBus()
+			b.SetStreamDelegate(configuredStreamingDelegate{streamer: tc.stream})
+			probe := &inlineHintProbe{}
+			al := NewAgentLoop(cfg, b, probe)
+			t.Cleanup(al.Close)
+			opts := configuredStreamingProcessOptions("office")
+			opts.Dispatch.InboundContext = &bus.InboundContext{
+				Channel:  "office",
+				ChatID:   opts.ChatID,
+				ChatType: "private",
+			}
+			_, err := al.runAgentLoop(t.Context(), al.GetRegistry().GetDefaultAgent(), opts)
+			if err != nil || probe.calls != 1 {
+				t.Fatalf("model calls=%d err=%v", probe.calls, err)
+			}
+			for _, hint := range []string{"purpose=inline", "PICOCLAW_INLINE_DIR"} {
+				if strings.Contains(probe.instructions, hint) != tc.want {
+					t.Errorf("wrong availability of %s", hint)
+				}
+			}
+		})
+	}
+}
+
+func TestInlineOutputUnavailable(t *testing.T) {
+	defs := make([]providers.ToolDefinition, 2)
+	defs[0].Function.Name, defs[1].Function.Name = "message", "exec"
+	for _, reason := range []string{"quota exhausted", "cannot create"} {
+		r := newTurnInlineImages(t.TempDir(), inlineFileLimit)
+		defer r.close()
+		if reason == "quota exhausted" {
+			for i := range inlineImageLimit {
+				r.snapshots[fmt.Sprint(i)] = []byte{1}
+			}
+		} else if err := os.WriteFile(filepath.Join(r.workspace, media.WorkspaceDirName), []byte("file"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		desc := r.toolDefinitions(defs)[1].Function.Description
+		out := toolshared.InlineOutputFromContext(r.withOutput(t.Context()))
+		if !strings.Contains(desc, reason) || strings.Contains(desc, "PICOCLAW_INLINE_DIR") ||
+			!strings.Contains(out.Unavailable, reason) ||
+			out.Dir != "" ||
+			defs[0].Function.Description != "" {
+			t.Fatalf("unexpected output policy: %q %q", desc, out.Unavailable)
+		}
+	}
+}
+
 type inlineTestProvider struct{ configuredStreamingProvider }
 
 func (p *inlineTestProvider) ChatStreamEvents(
@@ -175,7 +350,10 @@ func (p *inlineTestProvider) ChatStreamEvents(
 	switch p.eventCalls {
 	case 1:
 		call.ID, call.Name = "render", "exec"
-		call.Arguments = map[string]any{"action": "run", "command": `cp source.png "$PICOCLAW_INLINE_DIR/chart.png"`}
+		call.Arguments = map[string]any{
+			"action":  "run",
+			"command": `for f in 01.csv 02.csv 03.json 04.txt 05.log; do printf junk > "$PICOCLAW_INLINE_DIR/$f"; done; cp source.png "$PICOCLAW_INLINE_DIR/chart.png"`,
+		}
 	case 2:
 		path := regexp.MustCompile(`media/inline-[a-zA-Z0-9]+/chart\.png`).FindString(result)
 		if path == "" {
@@ -199,10 +377,8 @@ func (p *inlineTestProvider) ChatStreamEvents(
 	return &providers.LLMResponse{ToolCalls: []providers.ToolCall{call}}, nil
 }
 
-func TestInlineScriptToFinalCard(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell fixture")
-	}
+func inlineDeliveryConfig(t *testing.T) *config.Config {
+	t.Helper()
 	cfg := taskProgressConfig(t)
 	cfg.Tools.Message.MediaEnabled = true
 	cfg.Tools.Exec.AllowRemote = true
@@ -219,6 +395,14 @@ func TestInlineScriptToFinalCard(t *testing.T) {
 	if err := config.InitChannelList(cfg.Channels); err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func TestInlineScriptToFinalCard(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	cfg := inlineDeliveryConfig(t)
 	b := bus.NewMessageBus()
 	stream := &inlineTestStream{}
 	b.SetStreamDelegate(configuredStreamingDelegate{streamer: stream})

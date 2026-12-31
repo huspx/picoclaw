@@ -17,6 +17,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
@@ -30,15 +31,16 @@ const (
 // Only the turn's serial tool loop populates this table. Neither the model
 // nor a Markdown destination can ask the host to open an arbitrary path.
 type turnInlineImages struct {
-	workspace  string
-	maxBytes   int64
-	sources    map[string]string
-	snapshots  map[string][]byte
-	registered map[string][]byte
-	bytes      int64
-	pixels     int64
-	root       *os.Root
-	dirs       []string
+	workspace   string
+	maxBytes    int64
+	sources     map[string]string
+	snapshots   map[string][]byte
+	registered  map[string][]byte
+	bytes       int64
+	pixels      int64
+	root        *os.Root
+	dirs        []string
+	preparedDir string
 }
 
 func inlineImagesEnabled(cfg *config.Config, ts *turnState) bool {
@@ -94,31 +96,97 @@ func (r *turnInlineImages) openRoot() error {
 	return nil
 }
 
-func (r *turnInlineImages) withOutput(ctx context.Context) context.Context {
-	if len(r.snapshots) >= inlineImageLimit || r.openRoot() != nil {
-		return ctx
+// Reserve the directory before advertising it. A second exec in the same
+// model response gets its own directory and rechecks the remaining quota.
+func (r *turnInlineImages) prepareOutput() (string, string) {
+	if !r.acceptsSize(1) || r.pixels >= media.MaxTotalImagePixels {
+		return "", "inline image quota exhausted for this turn; use existing charts only"
+	}
+	if r.preparedDir != "" {
+		return r.preparedDir, ""
+	}
+	const unavailable = "cannot create the inline image output directory; use an explicit attachment instead"
+	if r.openRoot() != nil {
+		return "", unavailable
 	}
 	if err := r.root.Mkdir(media.WorkspaceDirName, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return ctx
+		return "", unavailable
 	}
 	info, err := r.root.Lstat(media.WorkspaceDirName)
 	if err != nil || !info.IsDir() {
-		return ctx
+		return "", unavailable
 	}
 	dir := filepath.Join(media.WorkspaceDirName, "inline-"+rand.Text())
 	if err := r.root.Mkdir(dir, 0o700); err != nil {
-		return ctx
+		return "", unavailable
 	}
 	r.dirs = append(r.dirs, dir)
-	abs := filepath.Join(r.workspace, dir)
-	return toolshared.WithInlineOutput(ctx, abs, func(path string) {
-		if ctx.Err() == nil && filepath.Dir(path) == abs {
-			r.record(path, "")
-		}
-	})
+	r.preparedDir = filepath.Join(r.workspace, dir)
+	return r.preparedDir, ""
 }
 
-func (r *turnInlineImages) recordMedia(store media.MediaStore, tool string, refs, inbound []string) {
+func (r *turnInlineImages) withOutput(ctx context.Context) context.Context {
+	dir, reason := r.prepareOutput()
+	if reason != "" {
+		return toolshared.WithInlineOutput(ctx, toolshared.InlineOutput{Unavailable: reason})
+	}
+	r.preparedDir = ""
+	return toolshared.WithInlineOutput(ctx, toolshared.InlineOutput{Dir: dir, Record: func(path string) bool {
+		return ctx.Err() == nil && filepath.Dir(path) == dir && r.record(path, "")
+	}})
+}
+
+func (r *turnInlineImages) toolDefinitions(defs []providers.ToolDefinition) []providers.ToolDefinition {
+	message, exec := -1, -1
+	for i := range defs {
+		switch defs[i].Function.Name {
+		case "message":
+			message = i
+		case "exec":
+			exec = i
+		}
+	}
+	if message < 0 {
+		return defs
+	}
+	// Registry definitions can be shared with non-streaming fallback calls.
+	defs = slices.Clone(defs)
+	defs[message].Function.Description += " For CardKit, use purpose=inline with media=[{\"path\":\"<returned path or media ref>\",\"type\":\"image\"}], no content or target, only for images reported as available this turn. This registers without sending. Place the returned Markdown markers in the final answer and edit only their captions. Never repeat sent attachments."
+	if exec >= 0 {
+		if _, reason := r.prepareOutput(); reason != "" {
+			defs[exec].Function.Description += " Inline charts unavailable: " + reason + "."
+		} else {
+			defs[exec].Function.Description += " For charts in the final answer, use synchronous exec to write new static PNG or JPEG files directly to $PICOCLAW_INLINE_DIR. Register only the returned paths with message purpose=inline."
+		}
+	}
+	return defs
+}
+
+// Keep only bytes supplied by the producer of a new ref during this call.
+// No temporary media path is opened by the registration or rendering code.
+type inlineCapture struct {
+	images map[string][]byte
+	bytes  int64
+}
+
+func (c *inlineCapture) add(ref string, data []byte) {
+	if len(c.images) >= inlineImageLimit || len(data) == 0 || len(data) > inlineFileLimit ||
+		int64(len(data))+c.bytes > inlineByteLimit {
+		return
+	}
+	if c.images == nil {
+		c.images = make(map[string][]byte)
+	}
+	c.images[ref] = data
+	c.bytes += int64(len(data))
+}
+
+func (r *turnInlineImages) recordMedia(
+	store media.MediaStore,
+	tool string,
+	refs, inbound []string,
+	captured inlineCapture,
+) {
 	if store == nil {
 		return
 	}
@@ -127,38 +195,54 @@ func (r *turnInlineImages) recordMedia(store media.MediaStore, tool string, refs
 			continue
 		}
 		path, meta, err := store.ResolveWithMeta(ref)
-		if err != nil || meta.CleanupPolicy == media.CleanupPolicyForgetOnly ||
-			(meta.Source != "tool:"+tool && meta.Source != "tool:inline:"+tool) {
+		if err != nil || meta.CleanupPolicy == media.CleanupPolicyForgetOnly {
 			continue
 		}
-		r.record(path, ref)
+		if data, ok := captured.images[ref]; ok {
+			r.snapshot(ref, data)
+		} else if meta.Source == "tool:"+tool {
+			r.record(path, ref)
+		}
 	}
 }
 
-func (r *turnInlineImages) record(path, ref string) {
-	if len(r.snapshots) >= inlineImageLimit || r.bytes >= inlineByteLimit || !filepath.IsAbs(path) {
-		return
+func (r *turnInlineImages) acceptsSize(size int64) bool {
+	return len(r.snapshots) < inlineImageLimit && size > 0 && size <= min(r.maxBytes, inlineByteLimit-r.bytes)
+}
+
+func (r *turnInlineImages) record(path, ref string) bool {
+	if !filepath.IsAbs(path) || !r.acceptsSize(1) {
+		return false
 	}
 	rel, err := filepath.Rel(r.workspace, path)
 	if err != nil || !filepath.IsLocal(rel) || r.openRoot() != nil {
-		return
+		return false
 	}
 	info, err := r.root.Lstat(rel)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 ||
-		info.Size() > min(r.maxBytes, inlineByteLimit-r.bytes) {
-		return
+	if err != nil || !info.Mode().IsRegular() || !r.acceptsSize(info.Size()) {
+		return false
 	}
 	file, err := r.root.Open(rel)
 	if err != nil {
-		return
+		return false
 	}
 	defer file.Close()
 	if current, statErr := file.Stat(); statErr != nil || !os.SameFile(info, current) {
-		return
+		return false
 	}
 	data := make([]byte, info.Size())
-	if _, err = io.ReadFull(file, data); err != nil {
-		return
+	if _, err = io.ReadFull(file, data); err != nil || !r.snapshot(rel, data) {
+		return false
+	}
+	if ref != "" {
+		r.sources[ref] = r.sources[rel]
+	}
+	return true
+}
+
+func (r *turnInlineImages) snapshot(source string, data []byte) bool {
+	if !r.acceptsSize(int64(len(data))) {
+		return false
 	}
 	dims, err := media.InspectImageBytes(data)
 	if err != nil || (dims.Format != "png" && dims.Format != "jpeg") ||
@@ -167,21 +251,22 @@ func (r *turnInlineImages) record(path, ref string) {
 			media.MaxImagePixels,
 		) != nil || dims.Pixels+r.pixels > media.MaxTotalImagePixels ||
 		(dims.Format == "png" && animatedInlinePNG(data)) {
-		return
+		return false
 	}
 	// DecodeConfig alone accepts truncated files. Validate pixels only after
 	// enforcing byte and dimension bounds, then retain just the original bytes.
 	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
-		return
+		return false
+	}
+	if strings.HasPrefix(source, "media://") {
+		data = bytes.Clone(data)
 	}
 	id := "img" + rand.Text()
 	r.snapshots[id] = data
-	r.sources[rel] = id
-	if ref != "" {
-		r.sources[ref] = id
-	}
-	r.bytes += info.Size()
+	r.sources[source] = id
+	r.bytes += int64(len(data))
 	r.pixels += dims.Pixels
+	return true
 }
 
 // In APNG the animation control chunk precedes the first IDAT chunk.

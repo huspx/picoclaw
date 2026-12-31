@@ -53,7 +53,7 @@ func (t *MessageTool) Description() string {
 	if !t.localMediaEnabled {
 		return "Send a text message to the user on a chat channel. Use purpose=progress for a current-conversation progress update; omit it for an independently sent message."
 	}
-	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments. Use purpose=progress for a current-conversation text progress update, or purpose=inline with image media to register images for the final answer without sending them. Omit purpose for an independently sent message."
+	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments. Use purpose=progress for a current-conversation text progress update. Omit purpose for an independently sent message."
 }
 
 func (t *MessageTool) Parameters() map[string]any {
@@ -64,7 +64,7 @@ func (t *MessageTool) Parameters() map[string]any {
 		},
 		"purpose": map[string]any{
 			"type":        "string",
-			"description": "Optional: use progress for a current-conversation text progress update, or inline to register images without sending them. Omit for an independent message.",
+			"description": "Optional: use progress for a current-conversation text progress update. Omit for an independent message.",
 		},
 		"channel": map[string]any{
 			"type":        "string",
