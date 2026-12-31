@@ -493,6 +493,9 @@ func (p *Pipeline) CallLLM(
 				exec.history,
 				ts.persistedMessagesSnapshot(),
 			)
+			if ts.replyResources != nil {
+				restoreQuotedReadResults(protectedTurnTail, currentTurnMessages(exec.messages, exec.currentTurnStart))
+			}
 			buildMessages := func(trimmedHistory []providers.Message) []providers.Message {
 				fullHistory := append(append([]providers.Message(nil), trimmedHistory...), protectedTurnTail...)
 				rebuildPromptReq := promptBuildRequestForTurn(ts, fullHistory, exec.summary, "", nil, p.Cfg)

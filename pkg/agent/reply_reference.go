@@ -143,7 +143,7 @@ func formatReplyReferenceBlock(ref *bus.ReplyReference) string {
 				item.UnavailableReason = attachment.UnavailableReason
 			} else if kind == "file" && strings.HasPrefix(attachment.ResourceRef, "reply://") {
 				item.Path = attachment.ResourceRef
-				item.Tool = replyFileTool(name)
+				item.Tool = replyFileTool(attachment.Name)
 			}
 			prompt.Attachments = append(prompt.Attachments, item)
 		}

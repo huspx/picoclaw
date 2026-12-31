@@ -1,6 +1,18 @@
 package toolshared
 
-import "context"
+import (
+	"context"
+	"strings"
+)
+
+// IsReplyRead distinguishes quoted input from ordinary workspace reads.
+func IsReplyRead(name string, args map[string]any) bool {
+	if name != "read_file" && name != "read_office" {
+		return false
+	}
+	path, _ := args["path"].(string)
+	return strings.HasPrefix(path, "reply://")
+}
 
 type replyAttachmentsKey struct{}
 

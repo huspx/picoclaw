@@ -75,6 +75,41 @@ func TestReplyAttachmentsReadTools(t *testing.T) {
 	}
 }
 
+func TestReplyAttachmentsTextReadersCheckBinaryContent(t *testing.T) {
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "document")
+	ctx := toolshared.WithReplyAttachments(t.Context(), map[string]string{"reply://file": path})
+	byteReader := NewReadFileTool(workspace, true, MaxReadFileSize)
+	lineReader := NewReadFileLinesTool(workspace, true, MaxReadFileSize)
+	for _, tc := range []struct {
+		name, data string
+		binary     bool
+	}{
+		{"PDF", "%PDF-1.7\nsecret", true},
+		{"archive", "PK\x03\x04secret", true},
+		{"NUL", "abc\x00secret", true},
+		{"invalid UTF-8", "abc\xffsecret", true},
+		{"extensionless text", strings.Repeat("中", 180) + "data=5", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, read := range []func(context.Context, map[string]any) *ToolResult{byteReader.Execute, lineReader.Execute} {
+				res := read(ctx, map[string]any{"path": "reply://file"})
+				if res.IsError != tc.binary || strings.Contains(res.ForLLM, "secret") ||
+					(!tc.binary && !strings.Contains(res.ForLLM, "data=5")) {
+					t.Fatalf("unexpected quoted file result: %s", res.ForLLM)
+				}
+			}
+			ordinary := byteReader.Execute(ctx, map[string]any{"path": "document"})
+			if ordinary.IsError || !strings.Contains(ordinary.ForLLM, tc.data) {
+				t.Fatal("ordinary byte read changed")
+			}
+		})
+	}
+}
+
 func TestReplyAttachmentsRespectPathAndTypeBoundaries(t *testing.T) {
 	workspace := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.xlsx")

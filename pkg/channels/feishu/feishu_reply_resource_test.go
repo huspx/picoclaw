@@ -296,23 +296,43 @@ func (r *countingReplyReader) Read(p []byte) (int, error) {
 }
 
 func TestReplyResourceHTTPReadBudget(t *testing.T) {
-	body := &countingReplyReader{reader: bytes.NewReader(bytes.Repeat([]byte("x"), 100))}
-	client := &replyLimitedHTTPClient{client: replyHTTPFunc(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
-	})}
-	ctx := context.WithValue(context.Background(), replyReadLimitKey{}, int64(6))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.invalid/", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil || len(data) != 6 || body.read != 6 {
-		t.Fatalf("read exceeded budget: bytes=%d read=%d error=%v", len(data), body.read, err)
+	const resource = "https://example.invalid/open-apis/im/v1/messages/source/resources/key"
+	const payloadSize = 32 << 10
+	for _, tc := range []struct {
+		name, url   string
+		status      int
+		limit, want int64
+	}{
+		{"download", resource, http.StatusOK, 6, 6},
+		{"small budget", resource, http.StatusForbidden, 8, 8},
+		{"gateway error", resource, http.StatusBadGateway, maxReplyAttachmentBytes, maxReplyErrorBytes},
+		{"rate limited", resource, http.StatusTooManyRequests, maxReplyAttachmentBytes, maxReplyErrorBytes},
+		{"unrelated API", "https://example.invalid/auth", http.StatusOK, 6, payloadSize},
+		{"ordinary download", resource, http.StatusBadRequest, 0, payloadSize},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &countingReplyReader{reader: bytes.NewReader(bytes.Repeat([]byte("x"), payloadSize))}
+			client := &replyLimitedHTTPClient{client: replyHTTPFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(body)}, nil
+			})}
+			ctx := t.Context()
+			if tc.limit > 0 {
+				ctx = context.WithValue(ctx, replyReadLimitKey{}, tc.limit)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, tc.url, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			n, err := io.Copy(io.Discard, resp.Body)
+			if err != nil || n != tc.want || int64(body.read) != tc.want || resp.StatusCode != tc.status {
+				t.Fatalf("status=%d bytes=%d read=%d error=%v", resp.StatusCode, n, body.read, err)
+			}
+		})
 	}
 }
 

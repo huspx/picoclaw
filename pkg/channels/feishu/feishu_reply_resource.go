@@ -23,7 +23,10 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
-const maxReplyAttachmentBytes int64 = 20 << 20
+const (
+	maxReplyAttachmentBytes int64 = 20 << 20
+	maxReplyErrorBytes      int64 = 16 << 10
+)
 
 // ResolveReplyAttachment revalidates the bound message pair before downloading
 // a quoted resource into a scope owned exclusively by this invocation.
@@ -253,12 +256,19 @@ type replyLimitedHTTPClient struct {
 
 func (c *replyLimitedHTTPClient) Do(req *http.Request) (*http.Response, error) {
 	resp, err := c.client.Do(req)
-	if err != nil || resp == nil || resp.Body == nil || resp.StatusCode != http.StatusOK {
+	if err != nil || resp == nil || resp.Body == nil {
 		return resp, err
 	}
-	if limit, ok := req.Context().Value(replyReadLimitKey{}).(int64); ok {
-		resp.Body = &replyLimitedBody{Reader: io.LimitReader(resp.Body, limit), Closer: resp.Body}
+	// The SDK can also use this context for tenant token refresh. Apply the
+	// resource budget only to the download, before the SDK reads any status.
+	limit, ok := req.Context().Value(replyReadLimitKey{}).(int64)
+	if !ok || !strings.Contains(req.URL.Path, "/resources/") {
+		return resp, nil
 	}
+	if resp.StatusCode != http.StatusOK {
+		limit = min(limit, maxReplyErrorBytes)
+	}
+	resp.Body = &replyLimitedBody{Reader: io.LimitReader(resp.Body, limit), Closer: resp.Body}
 	return resp, nil
 }
 

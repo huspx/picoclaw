@@ -11,8 +11,27 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
+
+const quotedReadReceipt = "[Quoted attachment read for this turn only. Contents omitted.]"
+
+// A context-window retry rebuilds the active tail from persisted receipts.
+// Only the matching live turn can supply their temporary contents.
+func restoreQuotedReadResults(tail, live []providers.Message) {
+	for i, msg := range tail {
+		if msg.Role != "tool" || msg.Content != quotedReadReceipt || msg.ToolCallID == "" {
+			continue
+		}
+		for _, result := range live {
+			if result.Role == "tool" && result.ToolCallID == msg.ToolCallID {
+				tail[i].Content = result.Content
+				break
+			}
+		}
+	}
+}
 
 // Only the originating channel can verify the parent message and fetch its resource.
 type replyAttachmentResolver interface {
@@ -51,6 +70,8 @@ func replyFileTool(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".docx", ".xlsx", ".pptx":
 		return "read_office"
+	case ".pdf", ".zip", ".rar", ".7z", ".xls", ".doc", ".ppt":
+		return ""
 	default:
 		return "read_file"
 	}
@@ -141,6 +162,9 @@ func (al *AgentLoop) consumeReplyAttachment(
 	switch a.Kind {
 	case "file":
 		tool := replyFileTool(a.Name)
+		if tool == "" {
+			return "unsupported"
+		}
 		if !agentHasTool(ts.agent, tool) || !turnProfileToolAllowed(ts.profile, tool) ||
 			!al.GetConfig().Tools.ToolAllowsChat(tool, chatKindFromType(ts.opts.Dispatch.InboundContext)) {
 			return "tool-disabled"

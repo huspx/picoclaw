@@ -18,8 +18,10 @@ func resolveReplyPath(ctx context.Context, path string) (string, bool, bool) {
 	return resolved, true, ok && filepath.IsAbs(resolved)
 }
 
+const unsupportedReplyBinary = "unsupported binary reply attachment; use a text or supported Office document"
+
 func hideReplyReadError(result **ToolResult, attachment bool) {
-	if attachment && (*result).IsError {
+	if attachment && (*result).IsError && (*result).ForLLM != unsupportedReplyBinary {
 		*result = ErrorResult("failed to read reply attachment")
 	}
 }

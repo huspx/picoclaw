@@ -523,7 +523,7 @@ toolLoop:
 			ts.opts.Dispatch.MessageID(),
 			ts.opts.Dispatch.ReplyToMessageID(),
 		)
-		if ts.replyResources != nil && (toolName == "read_file" || toolName == "read_office") {
+		if ts.replyResources != nil && toolshared.IsReplyRead(toolName, toolArgs) {
 			execCtx = toolshared.WithReplyAttachments(execCtx, ts.replyResources.paths)
 		}
 		if approvalCWD != "" {
@@ -838,6 +838,13 @@ func (p *Pipeline) finalizeToolExecutionResult(
 	if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
 		toolResultMedia = append(toolResultMedia, toolResult.Media...)
 	}
+	quotedRead := !toolResult.IsError && toolshared.IsReplyRead(toolName, toolArgs)
+	if quotedRead {
+		// Keep adjacent spreadsheet cells separate when removing control characters.
+		contentForLLM = formatReplyReferenceBlock(
+			&bus.ReplyReference{Content: strings.ReplaceAll(contentForLLM, "\t", " ")},
+		)
+	}
 	toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
 	if !p.isProgressCall(ts, toolName, toolArgs) {
 		p.streamToolStage(turnCtx, ts, exec, toolName, true, toolResult.IsError)
@@ -864,6 +871,11 @@ func (p *Pipeline) finalizeToolExecutionResult(
 
 	messages = append(messages, toolResultMsg)
 	if !ts.opts.NoHistory {
+		// Keep the provider's tool-call pair intact without copying the document
+		// to session history, the restore snapshot or the context manager.
+		if quotedRead {
+			toolResultMsg = toolResultPromptMessage(quotedReadReceipt, tc.ID, nil)
+		}
 		ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
 		ts.recordPersistedMessage(toolResultMsg)
 		ts.ingestMessage(turnCtx, al, toolResultMsg)
