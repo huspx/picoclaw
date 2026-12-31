@@ -10,7 +10,7 @@ import (
 
 func TestLoadConfigLegacyFeishuStreaming(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	raw := `{"version":3,"channels":{"work":{"type":"feishu","settings":{"step_push_mode":"live","streaming":{"enabled":true}}}}}`
+	raw := `{"version":3,"channel_list":{"work":{"type":"feishu","settings":{"step_push_mode":"live","streaming":{"enabled":true}}}}}`
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
