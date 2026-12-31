@@ -35,6 +35,10 @@ func (r *turnStreamRecorder) GetStreamer(context.Context, string, string, string
 
 func (s *recordedTurnStream) Visible() bool { return s.visible && len(s.updates) != 0 }
 
+func (s *recordedTurnStream) TryDiscardRound() bool {
+	return !s.Visible()
+}
+
 func (s *recordedTurnStream) Stage(_ context.Context, stage bus.StreamStage) {
 	s.stages = append(s.stages, stage)
 }

@@ -183,6 +183,12 @@ func (s *liveCotStreamer) Visible() bool {
 	return s.fallback != nil && s.fallback.Visible()
 }
 
+func (s *liveCotStreamer) TryDiscardRound() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed && (s.fallback == nil || s.fallback.TryDiscardRound())
+}
+
 func (s *liveCotStreamer) progress(text string) map[string]any {
 	return s.event("REASONING_MESSAGE_CONTENT", map[string]any{"messageId": s.handle.CotID, "delta": text})
 }

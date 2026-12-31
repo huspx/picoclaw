@@ -67,10 +67,12 @@ func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 		}
 		text += "回答中断，请重试。"
 	}
-	elements = append(elements, map[string]any{"tag": "markdown", "content": text, "element_id": cardKitAnswerID})
-	if !p.final {
-		elements = append(elements, map[string]any{"tag": "markdown", "content": "正在整理回答…"})
+	// The progress label must be replaceable via CardElement.Content even
+	// when the platform rejects a full layout update.
+	if !p.final && text == "" {
+		text = "正在整理回答…"
 	}
+	elements = append(elements, map[string]any{"tag": "markdown", "content": text, "element_id": cardKitAnswerID})
 	if p.reason == "handled" && text == "" && (minimal || p.tools == 0) {
 		elements[0] = map[string]any{"tag": "markdown", "content": "已完成。"}
 	}

@@ -177,7 +177,10 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		}
 	}
 	if streamErr != nil {
-		if !publisher.Published() {
+		if exec.turnStream != nil && (ctx.Err() != nil || errors.Is(streamErr, ErrMemoryEgressDenied)) {
+			return nil, true, streamErr
+		}
+		if publisher.tryDiscardRound() {
 			if p.Fallback != nil && len(exec.activeCandidates) > 0 && ctx.Err() == nil {
 				p.Fallback.MarkCandidateFailure(exec.activeCandidates[0], streamErr)
 			}
@@ -191,11 +194,6 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 			})
 			if exec.turnStream == nil {
 				publisher.Cancel(ctx)
-			} else if ctx.Err() != nil || errors.Is(streamErr, ErrMemoryEgressDenied) {
-				return nil, true, streamErr
-			} else {
-				// Drop buffered text before a different provider can take over.
-				exec.turnStream.Stage(ctx, bus.StreamStage{Round: ts.currentIteration(), Done: true})
 			}
 			exec.streamingFallback = true
 			return nil, false, nil
@@ -533,6 +531,13 @@ func (p *streamingChunkPublisher) UpdateReasoning(ctx context.Context, accumulat
 		return
 	}
 	p.reasoningPublished = true
+}
+
+func (p *streamingChunkPublisher) tryDiscardRound() bool {
+	if stream, ok := p.streamer.(bus.TurnStreamer); ok {
+		return stream.TryDiscardRound()
+	}
+	return !p.published
 }
 
 func (p *streamingChunkPublisher) Published() bool {

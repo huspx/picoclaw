@@ -157,10 +157,7 @@ func (s *cardKitStream) Stage(ctx context.Context, stage bus.StreamStage) {
 		if !stage.Done {
 			return
 		}
-		// An old in-flight response must not mark the next model request visible.
-		p.text, s.confirmedText = "", ""
-		s.visible = false
-		s.generation++
+		s.resetRoundLocked()
 		if s.writeContext == nil {
 			return
 		}
@@ -197,10 +194,29 @@ func (p *cardKitSnapshot) recordStep(stage bus.StreamStage) {
 	p.steps = append(p.steps, cardKitStep{label: label, count: 1})
 }
 
+func (s *cardKitStream) resetRoundLocked() {
+	s.snapshot.text, s.confirmedText = "", ""
+	s.writing, s.visible, s.unknown = false, false, false
+	s.generation++
+}
+
 func (s *cardKitStream) Visible() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.visible || s.unknown || s.writing
+}
+
+func (s *cardKitStream) TryDiscardRound() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.finished || s.visible || s.unknown || s.writing {
+		return false
+	}
+	// flush takes the same lock before it claims a write. A queued signal or
+	// in-flight creation can now only pick up the replacement's output.
+	s.resetRoundLocked()
+	s.pending = false
+	return true
 }
 
 func (s *cardKitStream) run() {
@@ -246,16 +262,16 @@ func (s *cardKitStream) logFields(err error) map[string]any {
 
 func (s *cardKitStream) flush(ctx context.Context) error {
 	s.mu.Lock()
-	finished := s.finished
+	skip := s.finished || !s.pending
 	s.mu.Unlock()
-	if finished {
+	if skip {
 		return nil
 	}
 	if err := s.ensure(ctx); err != nil {
 		return err
 	}
 	s.mu.Lock()
-	if s.finished {
+	if s.finished || !s.pending {
 		s.mu.Unlock()
 		return nil
 	}
@@ -301,7 +317,7 @@ func (s *cardKitStream) flush(ctx context.Context) error {
 			s.visible = p.text != ""
 		}
 		s.sentStage, s.lastAt, s.lastLength = version, time.Now(), utf8.RuneCountInString(p.text)
-	} else if p.text != "" && errors.Is(err, channels.ErrOutcomeUnknown) {
+	} else if generation == s.generation && p.text != "" && errors.Is(err, channels.ErrOutcomeUnknown) {
 		s.unknown = true
 	}
 	s.mu.Unlock()
@@ -350,12 +366,33 @@ func (s *cardKitStream) finish(ctx context.Context, content, reason string) erro
 	return s.result
 }
 
+// Only replace a progress label. Never overwrite an answer with an uncertain
+// receipt or let failed cleanup prevent the first delivery of the answer.
+func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+	defer cancel()
+	label := "请查看后续回复。"
+	switch reason {
+	case "handled":
+		label = "已完成。"
+	case "stopped":
+		label = "已停止。"
+	case "failed":
+		label = "回答中断，请重试。"
+	}
+	updateErr := s.content(cleanup, label)
+	return errors.Join(updateErr, s.settings(cleanup, false))
+}
+
 func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) error {
-	if reason == "handled" && s.messageID == "" && !s.unknown {
+	if reason == "handled" && s.messageID == "" && s.createErr == nil {
 		return nil
 	}
 	if err := s.ensure(ctx); err != nil {
-		if !s.unknown && reason == "" {
+		if s.cardID != "" && errors.Is(err, channels.ErrOutcomeUnknown) {
+			err = errors.Join(err, s.closePlaceholder(ctx, reason))
+		}
+		if reason == "" {
 			return fmt.Errorf("%w: %w", bus.ErrStreamFallback, err)
 		}
 		return err
@@ -385,8 +422,15 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	} else if errors.Is(err, channels.ErrOutcomeUnknown) {
 		s.unknown = true
 	}
-	canFallback := !s.visible && !s.unknown && reason == ""
+	onlyPlaceholder := !s.visible && !s.unknown
 	s.mu.Unlock()
+	if err != nil && onlyPlaceholder {
+		err = errors.Join(err, s.closePlaceholder(ctx, reason))
+		if reason == "" {
+			return fmt.Errorf("%w: %w", bus.ErrStreamFallback, err)
+		}
+		return err
+	}
 	closeCtx := ctx
 	if reason == "" {
 		var cancel context.CancelFunc
@@ -395,9 +439,6 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	}
 	closeErr := s.settings(closeCtx, false)
 	if err != nil {
-		if canFallback && closeErr == nil {
-			return fmt.Errorf("%w: %w", bus.ErrStreamFallback, err)
-		}
 		return errors.Join(err, closeErr)
 	}
 	// Closing the animation and delivering the answer are separate receipts.
@@ -405,19 +446,5 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	if closeErr != nil {
 		logger.WarnCF("feishu", "CardKit close_unknown", s.logFields(closeErr))
 	}
-	for i, part := range rest {
-		receipt, sendErr := s.c.sendTextWithOptions(ctx, s.chat, part, s.opts)
-		if sendErr == nil && receipt == "" {
-			sendErr = &cardKitDeliveryError{operation: "continuation receipt", unknown: true}
-		}
-		if sendErr != nil {
-			return fmt.Errorf("continuation %d of %d after %d confirmed parts: %w", i+1, len(rest), i+1, sendErr)
-		}
-		logger.DebugCF(
-			"feishu",
-			"CardKit continuation sent",
-			map[string]any{"card_id": s.cardID, "part": i + 2, "message_id": receipt},
-		)
-	}
-	return nil
+	return s.sendContinuations(ctx, rest)
 }

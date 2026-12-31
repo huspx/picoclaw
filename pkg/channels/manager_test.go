@@ -2167,6 +2167,7 @@ func TestGetStreamer_PreservesModelNameSetter(t *testing.T) {
 type managedTestStream struct{ mockStreamer }
 
 func (*managedTestStream) Visible() bool                           { return true }
+func (*managedTestStream) TryDiscardRound() bool                   { return false }
 func (*managedTestStream) Stage(context.Context, bus.StreamStage)  {}
 func (*managedTestStream) CloseTurn(context.Context, string) error { return nil }
 

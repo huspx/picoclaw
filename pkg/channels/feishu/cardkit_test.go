@@ -45,7 +45,10 @@ func newCardKitTestServer(t *testing.T) (*cardKitTestServer, string) {
 		if fail != nil {
 			result = fail(r, body)
 		}
-		if result == "disconnect" {
+		if result == "bad gateway" {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":"bad gateway"}`)
+		} else if result == "disconnect" {
 			conn, _, err := w.(http.Hijacker).Hijack()
 			if err == nil {
 				_ = conn.Close()
@@ -139,11 +142,11 @@ func TestCardKitRejectedAndUnknownDelivery(t *testing.T) {
 			}
 			s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
 			err := s.Finalize(context.Background(), "正文")
-			if err == nil || errors.Is(err, bus.ErrStreamFallback) == tc.unknown {
-				t.Fatalf("error=%v", err)
+			if !errors.Is(err, bus.ErrStreamFallback) || s.Visible() {
+				t.Fatalf("placeholder blocked answer: error=%v visible=%v", err, s.Visible())
 			}
-			if s.Visible() != tc.unknown {
-				t.Fatalf("visible=%v", s.Visible())
+			if tc.unknown {
+				assertPlaceholderClosed(t, h.snapshot())
 			}
 		})
 	}
@@ -315,7 +318,13 @@ func TestCardKitFinalRejectionAndUnknown(t *testing.T) {
 	for _, tc := range []struct {
 		name, response string
 		fallback       bool
-	}{{"rejected", `{"code":300305,"msg":"bad card"}`, true}, {"unknown", "disconnect", false}} {
+	}{
+		{"rejected", `{"code":300305,"msg":"bad card"}`, true},
+		{"unknown", "disconnect", false},
+		{"missing code", `{}`, false},
+		{"null code", `{"code":null}`, false},
+		{"gateway error", "bad gateway", false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, url := newCardKitTestServer(t)
 			h.fail = func(r *http.Request, _ map[string]any) string {
@@ -325,12 +334,17 @@ func TestCardKitFinalRejectionAndUnknown(t *testing.T) {
 				return ""
 			}
 			s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
-			err := s.Finalize(context.Background(), "body")
+			err := s.Finalize(t.Context(), strings.Repeat("body", 7000))
 			if err == nil || errors.Is(err, bus.ErrStreamFallback) != tc.fallback {
 				t.Fatalf("error=%v", err)
 			}
 			if s.Visible() == tc.fallback {
 				t.Fatalf("visible=%v", s.Visible())
+			}
+			if tc.fallback {
+				assertPlaceholderClosed(t, h.snapshot())
+			} else if requests := h.snapshot(); len(requests) != 4 || !strings.HasSuffix(requests[3].path, "/settings") {
+				t.Fatalf("uncertain answer was replayed or continued: %d requests", len(requests))
 			}
 		})
 	}
@@ -355,7 +369,7 @@ func TestCardKitMergesWhileWriting(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("content write did not start")
 	}
-	if !s.Visible() {
+	if !s.Visible() || s.TryDiscardRound() {
 		t.Error("in-flight content must block retry")
 	}
 	_ = s.Update(ctx, "second")

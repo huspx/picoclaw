@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -66,6 +67,7 @@ func (p *Pipeline) Finalize(
 	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
 	exec.contextUsage = contextUsage
 	var streamErr error
+	liveTurn := exec.turnStream != nil
 	if ts.matchesConfirmedText(finalContent, false) &&
 		(exec.streamingPublisher == nil || !exec.streamingPublisher.Published()) {
 		cancelConfiguredStreamingLLM(turnCtx, exec)
@@ -168,8 +170,15 @@ func (p *Pipeline) Finalize(
 		}, streamErr
 	}
 	if saveErr != nil {
-		ts.setPhase(TurnPhaseCompleted)
-		return turnResult{status: TurnEndStatusError}, saveErr
+		if !liveTurn || (!ts.finalDelivered && !errors.Is(streamErr, bus.ErrStreamFallback)) {
+			ts.setPhase(TurnPhaseCompleted)
+			return turnResult{status: TurnEndStatusError}, saveErr
+		}
+		// A completed live answer, or one explicitly rejected for ordinary
+		// delivery, must not be replaced by a persistence error bubble.
+		logger.WarnCF("agent", "Failed to save session after live response", map[string]any{
+			"turn_id": ts.turnID, "error": saveErr.Error(),
+		})
 	}
 	ts.setPhase(TurnPhaseCompleted)
 	return turnResult{

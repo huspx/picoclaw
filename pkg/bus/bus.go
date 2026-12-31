@@ -101,6 +101,9 @@ type TurnStreamer interface {
 	Streamer
 	Stage(ctx context.Context, stage StreamStage)
 	Visible() bool
+	// TryDiscardRound atomically drops buffered output for a provider switch.
+	// It refuses if the current answer may already have reached the user.
+	TryDiscardRound() bool
 	CloseTurn(ctx context.Context, reason string) error
 }
 

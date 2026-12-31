@@ -428,6 +428,7 @@ func (p *Pipeline) CallLLM(
 			if sleepErr := sleepWithContext(turnCtx, backoff); sleepErr != nil {
 				if ts.hardAbortRequested() {
 					_ = ts.requestHardAbort()
+					exec.abortedByHardAbort = true
 					return ControlBreak, nil
 				}
 				err = sleepErr

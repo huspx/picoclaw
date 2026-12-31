@@ -7,11 +7,26 @@ import (
 	"encoding/json"
 	"errors"
 
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkcardkit "github.com/larksuite/oapi-sdk-go/v3/service/cardkit/v1"
 )
 
-// The entity is private until the IM request. Only an ambiguous IM receipt
-// can make a fallback unsafe at this point. Cache both kinds of failure.
+// The SDK decodes a missing code into zero. Only an explicit success on a
+// successful HTTP request confirms delivery. A 4xx can carry a known refusal.
+func feishuAPIReceipt(resp *larkcore.ApiResp) (int, bool) {
+	var result struct {
+		Code *int `json:"code"`
+	}
+	if resp == nil || json.Unmarshal(resp.RawBody, &result) != nil || result.Code == nil {
+		return 0, false
+	}
+	code := *result.Code
+	return code, (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+		(code != 0 && resp.StatusCode >= 400 && resp.StatusCode < 500)
+}
+
+// The IM reference contains only a progress placeholder. Its receipt never
+// proves delivery of the answer, but creation must not be replayed either.
 func (s *cardKitStream) ensure(ctx context.Context) error {
 	if s.messageID != "" || s.createErr != nil {
 		return s.createErr
@@ -19,31 +34,31 @@ func (s *cardKitStream) ensure(ctx context.Context) error {
 	req := larkcardkit.NewCreateCardReqBuilder().Body(larkcardkit.NewCreateCardReqBodyBuilder().
 		Type("card_json").Data(encodeCardKit(cardKitSnapshot{}, false)).Build()).Build()
 	resp, err := s.c.client.Cardkit.V1.Card.Create(ctx, req)
-	switch {
-	case err != nil || resp == nil:
+	if err != nil || resp == nil {
 		s.createErr = errors.New("card entity creation failed")
-	case !resp.Success():
-		s.createErr = s.apiError("card create", resp.Code)
-	case resp.Data == nil || resp.Data.CardId == nil || *resp.Data.CardId == "":
-		s.createErr = errors.New("card entity ID missing")
-	default:
+	} else {
+		if s.createErr = s.checkReceipt("card create", resp.ApiResp); s.createErr != nil {
+			return s.createErr
+		}
+		if resp.Data == nil || resp.Data.CardId == nil || *resp.Data.CardId == "" {
+			s.createErr = errors.New("card entity ID missing")
+			return s.createErr
+		}
 		s.cardID = *resp.Data.CardId
 		ref, _ := json.Marshal(map[string]any{"type": "card", "data": map[string]string{"card_id": s.cardID}})
 		s.messageID, s.createErr = s.c.sendCardWithOptions(ctx, s.chat, string(ref), s.opts)
-		if s.createErr == nil && s.messageID == "" {
-			s.createErr = &cardKitDeliveryError{operation: "message receipt", unknown: true}
-		}
-		var rejection *cardKitDeliveryError
-		if s.createErr != nil && (!errors.As(s.createErr, &rejection) || rejection.unknown) {
-			s.mu.Lock()
-			s.unknown = true
-			s.mu.Unlock()
-		}
 	}
 	return s.createErr
 }
 
-func (s *cardKitStream) apiError(op string, code int) error {
+func (s *cardKitStream) checkReceipt(op string, resp *larkcore.ApiResp) error {
+	code, known := feishuAPIReceipt(resp)
+	if !known {
+		return &cardKitDeliveryError{operation: op, unknown: true}
+	}
+	if code == 0 {
+		return nil
+	}
 	s.c.invalidateTokenOnAuthError(code)
 	return &cardKitDeliveryError{operation: op, code: code}
 }
@@ -56,10 +71,7 @@ func (s *cardKitStream) content(ctx context.Context, content string) error {
 	if err != nil || resp == nil {
 		return &cardKitDeliveryError{operation: "card content", unknown: true}
 	}
-	if !resp.Success() {
-		return s.apiError("card content", resp.Code)
-	}
-	return nil
+	return s.checkReceipt("card content", resp.ApiResp)
 }
 
 func (s *cardKitStream) updateCard(ctx context.Context, data string) error {
@@ -71,10 +83,7 @@ func (s *cardKitStream) updateCard(ctx context.Context, data string) error {
 	if err != nil || resp == nil {
 		return &cardKitDeliveryError{operation: "card update", unknown: true}
 	}
-	if !resp.Success() {
-		return s.apiError("card update", resp.Code)
-	}
-	return nil
+	return s.checkReceipt("card update", resp.ApiResp)
 }
 
 func (s *cardKitStream) settings(ctx context.Context, enabled bool) error {
@@ -86,8 +95,10 @@ func (s *cardKitStream) settings(ctx context.Context, enabled bool) error {
 	if err != nil || resp == nil {
 		return &cardKitDeliveryError{operation: "card settings", unknown: true}
 	}
-	if !resp.Success() && (enabled || resp.Code != 200850) {
-		return s.apiError("card settings", resp.Code)
+	err = s.checkReceipt("card settings", resp.ApiResp)
+	var refusal *cardKitDeliveryError
+	if !enabled && errors.As(err, &refusal) && refusal.code == 200850 {
+		return nil
 	}
-	return nil
+	return err
 }

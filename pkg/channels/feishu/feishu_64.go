@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +37,11 @@ import (
 // tenant_access_token. The Lark SDK's built-in retry does not clear its cache
 // on this error, so we do it ourselves.
 const errCodeTenantTokenInvalid = 99991663
+
+var (
+	errFeishuCardTableLimit = errors.New("feishu card table limit exceeded")
+	feishuTableLimitDetail  = regexp.MustCompile(`\bErrCode:\s*11310\b`)
+)
 
 type FeishuChannel struct {
 	*channels.BaseChannel
@@ -234,13 +240,9 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 
 	// Check if error is due to card table limit (error code 11310)
 	// See: https://open.feishu.cn/document/server-docs/im-api/message-content-description/create_json
-	errMsg := err.Error()
-	isCardLimitError := strings.Contains(errMsg, "11310")
-
-	if isCardLimitError {
+	if errors.Is(err, errFeishuCardTableLimit) {
 		logger.WarnCF("feishu", "Card send failed (table limit), falling back to text message", map[string]any{
 			"chat_id": msg.ChatID,
-			"error":   errMsg,
 		})
 
 		// Second attempt: fall back to plain text message
@@ -1368,6 +1370,22 @@ func threadReplyTarget(msg bus.OutboundMessage) string {
 	return strings.TrimSpace(msg.ReplyToMessageID)
 }
 
+func (c *FeishuChannel) messageReceipt(apiResp *larkcore.ApiResp, msg, operation string) error {
+	code, known := feishuAPIReceipt(apiResp)
+	if !known {
+		return &cardKitDeliveryError{unknown: true, operation: operation}
+	}
+	if code == 0 {
+		return nil
+	}
+	c.invalidateTokenOnAuthError(code)
+	deliveryErr := &cardKitDeliveryError{code: code, operation: operation}
+	if code == 11310 || (code == 230099 && feishuTableLimitDetail.MatchString(msg)) {
+		return fmt.Errorf("%w: %w", errFeishuCardTableLimit, deliveryErr)
+	}
+	return deliveryErr
+}
+
 // createMessage sends a message with the given msg_type, either as a normal
 // chat message or as a threaded reply.
 func (c *FeishuChannel) createMessage(
@@ -1387,20 +1405,19 @@ func (c *FeishuChannel) createMessage(
 			Build()
 
 		resp, err := c.client.Im.V1.Message.Reply(ctx, req)
-		if err != nil {
+		if err != nil || resp == nil {
 			return "", &cardKitDeliveryError{unknown: true, operation: "reply"}
 		}
-		if !resp.Success() {
-			c.invalidateTokenOnAuthError(resp.Code)
-			return "", &cardKitDeliveryError{code: resp.Code, operation: "reply"}
+		if err := c.messageReceipt(resp.ApiResp, resp.Msg, "reply"); err != nil {
+			return "", err
+		}
+		if resp.Data == nil || resp.Data.MessageId == nil || strings.TrimSpace(*resp.Data.MessageId) == "" {
+			return "", &cardKitDeliveryError{unknown: true, operation: "reply"}
 		}
 		if opts.autoTopicRoot != "" {
 			storeBoundedSyncMap(&c.autoTopicRoots, opts.autoTopicRoot, struct{}{}, 2048)
 		}
-		if resp.Data != nil && resp.Data.MessageId != nil {
-			return *resp.Data.MessageId, nil
-		}
-		return "", nil
+		return *resp.Data.MessageId, nil
 	}
 
 	req := larkim.NewCreateMessageReqBuilder().
@@ -1413,17 +1430,16 @@ func (c *FeishuChannel) createMessage(
 		Build()
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
-	if err != nil {
+	if err != nil || resp == nil {
 		return "", &cardKitDeliveryError{unknown: true, operation: "send"}
 	}
-	if !resp.Success() {
-		c.invalidateTokenOnAuthError(resp.Code)
-		return "", &cardKitDeliveryError{code: resp.Code, operation: "send"}
+	if err := c.messageReceipt(resp.ApiResp, resp.Msg, "send"); err != nil {
+		return "", err
 	}
-	if resp.Data != nil && resp.Data.MessageId != nil {
-		return *resp.Data.MessageId, nil
+	if resp.Data == nil || resp.Data.MessageId == nil || strings.TrimSpace(*resp.Data.MessageId) == "" {
+		return "", &cardKitDeliveryError{unknown: true, operation: "send"}
 	}
-	return "", nil
+	return *resp.Data.MessageId, nil
 }
 
 // sendCard sends an interactive card message to a chat.
