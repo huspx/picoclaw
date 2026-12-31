@@ -88,6 +88,10 @@ type liveCotStreamer struct {
 	started, closed, discardFallback bool
 	tools                            int
 	pending                          string
+	lastAction                       string
+	actionCount                      int
+	lastStage                        bus.StreamStage
+	lastPublic                       string
 	wake, stop, done                 chan struct{}
 	fallback                         bus.TurnStreamer
 	finishOnce                       sync.Once
@@ -98,6 +102,7 @@ type liveCotStreamer struct {
 	handle        feishuCotHandle
 	lastTimestamp int64
 	broken        bool
+	lastProgress  string
 }
 
 func newLiveCotStreamer(c *FeishuChannel, chatID string) *liveCotStreamer {
@@ -138,18 +143,30 @@ func (s *liveCotStreamer) Stage(ctx context.Context, stage bus.StreamStage) {
 		s.started = true
 		go s.run(context.WithoutCancel(ctx))
 	}
-	if stage.Tool == "" {
+	var text string
+	if stage.Progress != "" {
+		s.lastPublic = stage.Progress
+		if summary := progressText(stage.Progress); summary != "" {
+			text = "进度：" + summary
+		}
+	} else if stage.Tool == "" {
 		if stage.Done || stage.Round <= 1 || s.pending != "" {
 			return
 		}
-		s.pending = fmt.Sprintf("第 %d 轮，正在整理回答…", stage.Round)
+		text = fmt.Sprintf("第 %d 轮，正在整理回答…", stage.Round)
 	} else {
-		if !stage.Done {
-			s.tools++
-		}
+		s.lastStage = stage
 		action := "处理任务"
 		if stage.ShowTools {
 			action = cardKitTool(stage.Tool)
+		}
+		if !stage.Done {
+			s.tools++
+			if action == s.lastAction {
+				s.actionCount++
+			} else {
+				s.lastAction, s.actionCount = action, 1
+			}
 		}
 		status := "正在"
 		if stage.Failed {
@@ -157,8 +174,15 @@ func (s *liveCotStreamer) Stage(ctx context.Context, stage bus.StreamStage) {
 		} else if stage.Done {
 			status = "已"
 		}
-		s.pending = fmt.Sprintf("第 %d 次操作，%s%s", s.tools, status, action)
+		text = status + action
+		if s.actionCount > 1 {
+			text += fmt.Sprintf(" × %d", s.actionCount)
+		}
 	}
+	if text == "" || text == s.pending {
+		return
+	}
+	s.pending = text
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -218,6 +242,17 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 			s.mu.Lock()
 			if !s.discardFallback {
 				s.fallback = newCardKitStream(s.channel, s.chatID, feishuSendOptions{})
+				if s.lastStage.Tool != "" {
+					stage := s.lastStage
+					stage.Done, stage.Failed = false, false
+					s.fallback.Stage(ctx, stage)
+					if s.lastStage.Done {
+						s.fallback.Stage(ctx, s.lastStage)
+					}
+				}
+				if s.lastPublic != "" {
+					s.fallback.Stage(ctx, bus.StreamStage{Progress: s.lastPublic})
+				}
 			}
 			s.mu.Unlock()
 		}
@@ -231,11 +266,21 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 		s.event("REASONING_MESSAGE_START", map[string]any{"messageId": handle.CotID, "role": "reasoning"}),
 		s.progress("正在处理请求…"),
 	)
+	lastWrite := time.Now()
 	for err == nil {
 		select {
 		case <-s.stop:
 			return
 		case <-s.wake:
+		}
+		if delay := time.Until(lastWrite.Add(2 * time.Second)); delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-s.stop:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 		}
 		s.mu.Lock()
 		if s.closed {
@@ -245,8 +290,11 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 		text := s.pending
 		s.pending = ""
 		s.mu.Unlock()
-		if text != "" {
+		if text != "" && text != s.lastProgress {
 			err = s.write(ctx, s.progress("\n"+text))
+			if err == nil {
+				s.lastProgress, lastWrite = text, time.Now()
+			}
 		}
 	}
 	s.broken = true
@@ -273,8 +321,12 @@ func (s *liveCotStreamer) closeProgress(ctx context.Context, reason string) erro
 		terminal = map[string]any{"message": "任务中断", "code": "TURN_FAILED"}
 	}
 	var events []map[string]any
-	if completion == "done" && s.pending != "" {
-		events = append(events, s.progress("\n"+s.pending))
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = ""
+	s.mu.Unlock()
+	if completion == "done" && pending != "" && pending != s.lastProgress {
+		events = append(events, s.progress("\n"+pending))
 	}
 	events = append(events,
 		s.event("REASONING_MESSAGE_END", map[string]any{"messageId": id}),

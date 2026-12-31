@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -34,6 +35,90 @@ func (s *feishuTestServer) completions() []feishuTestRequest {
 	return s.requestsMatching(http.MethodPost, func(path string) bool {
 		return strings.HasPrefix(path, feishuCotAPIPath+"/complete/")
 	})
+}
+
+func TestLiveCotCoalescesPublicProgressAtFinish(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		stages    []bus.StreamStage
+		want      string
+		forbidden []string
+	}{
+		{
+			name: "seven progress updates",
+			stages: func() []bus.StreamStage {
+				var stages []bus.StreamStage
+				for i := 1; i <= 7; i++ {
+					stages = append(stages, bus.StreamStage{Progress: fmt.Sprintf("阶段%d", i)})
+				}
+				return stages
+			}(),
+			want: "进度：阶段7", forbidden: []string{"阶段1", "阶段6"},
+		},
+		{
+			name: "adjacent tools",
+			stages: []bus.StreamStage{
+				{Tool: "read_file", ShowTools: true},
+				{Tool: "read_file", ShowTools: true, Done: true},
+				{Tool: "list_dir", ShowTools: true},
+				{Tool: "list_dir", ShowTools: true, Done: true},
+			},
+			want: "已读取资料 × 2", forbidden: []string{"read_file", "list_dir"},
+		},
+		{
+			name: "hidden tools",
+			stages: []bus.StreamStage{
+				{Tool: "read_file /secret", ShowTools: false},
+				{Tool: "read_file /secret", ShowTools: false, Done: true},
+			},
+			want: "已处理任务", forbidden: []string{"read_file", "/secret", "读取资料"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newFeishuTestServer(t)
+			entered, release := make(chan struct{}), make(chan struct{})
+			srv.cotReply = func(req feishuTestRequest) string {
+				if req.path == feishuCotAPIPath && req.method == http.MethodPost {
+					close(entered)
+					<-release
+				}
+				return ""
+			}
+			_, stream := openLiveTurn(t, srv)
+			ctx := t.Context()
+			stream.Stage(ctx, bus.StreamStage{Round: 1})
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("native progress creation did not start")
+			}
+			for _, stage := range tc.stages {
+				stream.Stage(ctx, stage)
+			}
+			_ = stream.Update(ctx, "private draft")
+			if !stream.TryDiscardRound() || stream.Visible() {
+				t.Fatal("progress became a visible answer")
+			}
+			close(release)
+			if err := stream.Finalize(ctx, "final answer"); !errors.Is(err, bus.ErrStreamFallback) {
+				t.Fatalf("final answer did not fall back: %v", err)
+			}
+			var data strings.Builder
+			for _, req := range srv.cotWrites() {
+				body, _ := json.Marshal(req.body)
+				data.Write(body)
+			}
+			if !strings.Contains(data.String(), tc.want) {
+				t.Fatalf("missing final progress: %s", data.String())
+			}
+			for _, hidden := range append(tc.forbidden, "private draft", "final answer") {
+				if strings.Contains(data.String(), hidden) {
+					t.Fatalf("unexpected progress content %q: %s", hidden, data.String())
+				}
+			}
+		})
+	}
 }
 
 func TestLiveCotKeepsAnswerOutsideProcess(t *testing.T) {

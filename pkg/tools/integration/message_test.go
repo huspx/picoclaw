@@ -3,14 +3,17 @@ package integrationtools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/session"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 func TestMessageTool_Execute_Success(t *testing.T) {
@@ -499,6 +502,110 @@ func TestMessageTool_Execute_PropagatesTurnSessionMetadata(t *testing.T) {
 	}
 	if gotScope == nil || gotScope.Values["chat"] != "direct:test-chat-id" {
 		t.Fatalf("ToolSessionScope() = %+v, want chat scope", gotScope)
+	}
+}
+
+func TestMessageTool_Execute_Progress(t *testing.T) {
+	for _, displayed := range []bool{true, false} {
+		t.Run(fmt.Sprint(displayed), func(t *testing.T) {
+			tool := NewMessageTool()
+			sent := false
+			tool.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+				sent = true
+				return nil
+			})
+			ctx := WithToolContext(context.Background(), "feishu", "chat")
+			calls := 0
+			ctx = toolshared.WithMessageProgress(
+				ctx,
+				func(gotCtx context.Context, channel, chatID, content string) (bool, error) {
+					calls++
+					if gotCtx != ctx || channel != "feishu" || chatID != "chat" || content != "Working" {
+						t.Errorf("unexpected progress arguments: %q %q %q", channel, chatID, content)
+					}
+					return displayed, nil
+				},
+			)
+			result := tool.Execute(ctx, map[string]any{"purpose": "progress", "content": " Working "})
+			if result.IsError || !result.Silent || calls != 1 || sent {
+				t.Fatalf("result=%+v calls=%d sent=%v", result, calls, sent)
+			}
+			if !strings.Contains(result.ForLLM, "no separate message was sent") ||
+				(displayed && !strings.Contains(result.ForLLM, "included")) ||
+				(!displayed && !strings.Contains(result.ForLLM, "recorded")) {
+				t.Fatalf("misleading receipt: %q", result.ForLLM)
+			}
+		})
+	}
+}
+
+func TestMessageTool_Execute_ProgressBoundaries(t *testing.T) {
+	tool := NewMessageTool()
+	calls, sends := 0, 0
+	var reply string
+	var parts []bus.MediaPart
+	tool.SetSendCallback(func(_ context.Context, _, _, _, replyTo string, mediaParts []bus.MediaPart) error {
+		sends++
+		reply, parts = replyTo, mediaParts
+		return nil
+	})
+	ctx := WithToolContext(context.Background(), "cli", "chat")
+	ctx = toolshared.WithMessageProgress(ctx, func(context.Context, string, string, string) (bool, error) {
+		calls++
+		return true, nil
+	})
+	result := tool.Execute(ctx, map[string]any{"purpose": "progress", "content": "x", "chat_id": "other"})
+	if !result.IsError || calls != 0 || sends != 0 {
+		t.Fatalf("cross-target progress: result=%+v calls=%d sends=%d", result, calls, sends)
+	}
+	result = tool.Execute(ctx, map[string]any{"content": "independent"})
+	if result.IsError || sends != 1 || calls != 0 {
+		t.Fatalf("ordinary message: result=%+v calls=%d sends=%d", result, calls, sends)
+	}
+	result = tool.Execute(ctx, map[string]any{"purpose": "progress", "content": "reply", "reply_to_message_id": "msg"})
+	if result.IsError || sends != 2 || calls != 0 || reply != "msg" {
+		t.Fatalf("explicit reply: result=%+v calls=%d sends=%d reply=%q", result, calls, sends, reply)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "attachment.txt")
+	if err := os.WriteFile(path, []byte("attachment"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tool.ConfigureLocalMedia(dir, true, 1024, nil)
+	tool.SetMediaStore(media.NewFileMediaStore())
+	result = tool.Execute(
+		ctx,
+		map[string]any{"purpose": "progress", "content": "caption", "media": []any{map[string]any{"path": path}}},
+	)
+	if result.IsError || sends != 3 || calls != 0 || len(parts) != 1 || parts[0].Caption != "caption" {
+		t.Fatalf("attachment: result=%+v calls=%d sends=%d parts=%+v", result, calls, sends, parts)
+	}
+}
+
+func TestMessageTool_Execute_ProgressFallbackAndError(t *testing.T) {
+	tool := NewMessageTool()
+	ctx := WithToolContext(context.Background(), "telegram", "chat")
+	result := tool.Execute(ctx, map[string]any{"purpose": "progress", "content": "x"})
+	if !result.IsError {
+		t.Fatalf("missing sender must not claim success: %+v", result)
+	}
+	sent := false
+	tool.SetSendCallback(func(context.Context, string, string, string, string, []bus.MediaPart) error {
+		sent = true
+		return nil
+	})
+	result = tool.Execute(ctx, map[string]any{"purpose": "progress", "content": "x"})
+	if result.IsError || !sent || !strings.Contains(result.ForLLM, "Message sent") {
+		t.Fatalf("fallback result=%+v sent=%v", result, sent)
+	}
+	sent = false
+	progressErr := errors.New("guard rejected")
+	ctx = toolshared.WithMessageProgress(ctx, func(context.Context, string, string, string) (bool, error) {
+		return false, progressErr
+	})
+	result = tool.Execute(ctx, map[string]any{"purpose": "progress", "content": "x"})
+	if !result.IsError || !errors.Is(result.Err, progressErr) || sent {
+		t.Fatalf("failure result=%+v sent=%v", result, sent)
 	}
 }
 

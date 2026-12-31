@@ -516,6 +516,8 @@
       "card": "Card",
       "live": "Native progress and separate answer",
       "messages": "Final message",
+      "messagesProgress": "Progress for long tasks",
+      "messagesProgressHint": "Show an editable progress message when a task runs longer than 30 seconds.",
       "fallback": "Live fallback",
       "fallbackHint": "If Feishu rejects native progress, use a card or send only the final answer."
     },

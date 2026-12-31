@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/media"
 	fstools "github.com/sipeed/picoclaw/pkg/tools/fs"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 type SendCallbackWithContext func(
@@ -50,9 +51,9 @@ func (t *MessageTool) Name() string {
 
 func (t *MessageTool) Description() string {
 	if !t.localMediaEnabled {
-		return "Send a text message to the user on a chat channel."
+		return "Send a text message to the user on a chat channel. Use purpose=progress for a current-conversation progress update; omit it for an independently sent message."
 	}
-	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments."
+	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments. Use purpose=progress for a current-conversation text progress update; omit it for an independently sent message."
 }
 
 func (t *MessageTool) Parameters() map[string]any {
@@ -60,6 +61,10 @@ func (t *MessageTool) Parameters() map[string]any {
 		"content": map[string]any{
 			"type":        "string",
 			"description": "Optional message text. When media is present, this text is used as the caption/body for the media message.",
+		},
+		"purpose": map[string]any{
+			"type":        "string",
+			"description": "Optional: use progress for a current-conversation text progress update. Omit for an independent message; attachments and explicit replies are always sent independently.",
 		},
 		"channel": map[string]any{
 			"type":        "string",
@@ -193,6 +198,28 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
+	purpose, _ := args["purpose"].(string)
+	if purpose == "progress" && len(mediaArgs) == 0 && replyToMessageID == "" {
+		if progress := toolshared.MessageProgress(ctx); progress != nil {
+			currentChannel, currentChatID := ToolChannel(ctx), ToolChatID(ctx)
+			if strings.EqualFold(currentChannel, "qq") {
+				currentChatID = normalizeQQChatID(currentChatID)
+			}
+			if currentChannel == "" || currentChatID == "" ||
+				!strings.EqualFold(channel, currentChannel) || chatID != currentChatID {
+				return &ToolResult{ForLLM: "progress can only target the current conversation", IsError: true}
+			}
+			displayed, err := progress(ctx, channel, chatID, content)
+			if err != nil {
+				return &ToolResult{ForLLM: fmt.Sprintf("recording progress: %v", err), IsError: true, Err: err}
+			}
+			status := "Progress recorded; no separate message was sent or displayed"
+			if displayed {
+				status = "Progress included in the current progress display; no separate message was sent"
+			}
+			return &ToolResult{ForLLM: status, Silent: true}
+		}
+	}
 	if t.sendCallback == nil {
 		return &ToolResult{ForLLM: "Message sending not configured", IsError: true}
 	}

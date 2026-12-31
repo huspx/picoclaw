@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -90,6 +91,74 @@ func (h *cardKitTestServer) wait(t *testing.T, part string) {
 		case <-timer.C:
 			t.Fatalf("missing request %s", part)
 		}
+	}
+}
+
+func TestCardKitPublicProgressSlot(t *testing.T) {
+	s := &cardKitStream{signal: make(chan struct{}, 1)}
+	ctx := context.Background()
+	for i := 1; i <= 7; i++ {
+		s.Stage(ctx, bus.StreamStage{Round: i, Done: true, Progress: fmt.Sprintf("进度%d", i)})
+	}
+	if s.snapshot.progress != "进度7" || s.snapshot.rounds != 0 || s.snapshot.tools != 0 {
+		t.Fatalf("progress changed execution counters: %+v", s.snapshot)
+	}
+	_ = s.Update(ctx, "temporary answer")
+	if !s.TryDiscardRound() || s.snapshot.text != "" || s.snapshot.progress != "进度7" {
+		t.Fatalf("discard contaminated progress or answer: %+v", s.snapshot)
+	}
+	s.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true})
+	s.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true, Done: true})
+	s.Stage(ctx, bus.StreamStage{Tool: "list_dir", ShowTools: true})
+	s.Stage(ctx, bus.StreamStage{Tool: "list_dir", ShowTools: true, Done: true})
+	if len(s.snapshot.steps) != 1 || s.snapshot.steps[0].count != 2 || s.snapshot.tools != 2 {
+		t.Fatalf("adjacent tools not merged: %+v", s.snapshot)
+	}
+	s.snapshot.text, s.snapshot.final = "final answer", true
+	card := encodeCardKit(s.snapshot, false)
+	if !strings.Contains(card, "进度7") || strings.Contains(card, "进度6") ||
+		strings.Contains(card, "temporary answer") || !strings.Contains(card, "final answer") ||
+		!strings.Contains(card, "读取资料 × 2") {
+		t.Fatalf("unexpected final card: %s", card)
+	}
+}
+
+func TestCardKitSevenProgressUpdatesUseOneCard(t *testing.T) {
+	h, url := newCardKitTestServer(t)
+	s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
+	ctx := context.Background()
+	for i := 1; i <= 7; i++ {
+		s.Stage(ctx, bus.StreamStage{Progress: fmt.Sprintf("阶段%d", i)})
+	}
+	if err := s.Finalize(ctx, "final answer"); err != nil {
+		t.Fatal(err)
+	}
+	messages := 0
+	var final string
+	for _, req := range h.snapshot() {
+		if strings.Contains(req.path, "/im/v1/messages") {
+			messages++
+		}
+		if strings.Contains(req.path, "/cards/card1") && !strings.Contains(req.path, "settings") {
+			data, _ := json.Marshal(req.body)
+			final = string(data)
+		}
+	}
+	if messages != 1 || !strings.Contains(final, "阶段7") || strings.Contains(final, "阶段6") ||
+		!strings.Contains(final, "final answer") {
+		t.Fatalf("messages=%d final=%s", messages, final)
+	}
+}
+
+func TestProgressTextIsShortAndInert(t *testing.T) {
+	text := progressText("  # 标题\n[终稿](https://example.com) <at id=all> @all\u202e " + strings.Repeat("长", 100))
+	if strings.ContainsAny(text, "\n\r\u202e") || strings.Contains(text, "<at") ||
+		strings.Contains(text, "[终稿](") || !strings.Contains(text, `\#`) ||
+		!strings.HasSuffix(text, "…") {
+		t.Fatalf("unsafe progress: %q", text)
+	}
+	if got := progressText(" \n\t "); got != "" {
+		t.Fatalf("blank progress: %q", got)
 	}
 }
 

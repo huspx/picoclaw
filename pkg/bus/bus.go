@@ -94,22 +94,29 @@ type Streamer interface {
 // delivery must never return this error.
 var ErrStreamFallback = errors.New("stream ended without delivering an answer")
 
-// TurnStreamer owns one message across model requests. Visible reports whether
-// switching providers could overwrite an answer from the current request.
-// Finalize consumes the stream even on error. CloseTurn ends it without a final.
-type TurnStreamer interface {
-	Streamer
+// TurnProgress owns the progress display across model requests, even for a
+// non-streaming provider. Finalize or CloseTurn consumes it exactly once.
+type TurnProgress interface {
 	Stage(ctx context.Context, stage StreamStage)
 	Visible() bool
-	// TryDiscardRound atomically drops buffered output for a provider switch.
-	// It refuses if the current answer may already have reached the user.
-	TryDiscardRound() bool
+	Finalize(ctx context.Context, content string) error
 	CloseTurn(ctx context.Context, reason string) error
 }
 
-// StreamStage with no Tool delimits a model round. No tool arguments or results
-// travel to the renderer. Tool names are for local categorization only.
+// TurnStreamer also accepts incremental answers. Visible reports whether
+// switching providers could overwrite an answer from the current request.
+type TurnStreamer interface {
+	Streamer
+	TurnProgress
+	// TryDiscardRound atomically drops buffered output for a provider switch.
+	// It refuses if the current answer may already have reached the user.
+	TryDiscardRound() bool
+}
+
+// StreamStage without a tool or public progress summary delimits a model round.
+// Tool names are for local categorization only. Never include arguments or results.
 type StreamStage struct {
+	Progress  string
 	Round     int
 	Tool      string
 	Done      bool

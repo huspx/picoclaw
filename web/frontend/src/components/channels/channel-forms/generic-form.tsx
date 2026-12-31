@@ -114,7 +114,12 @@ export function GenericForm({
       !k.startsWith("_") &&
       !SKIP_FIELDS.has(k) &&
       !OBJECT_FIELDS.has(k) &&
-      !(feishuStreaming && (k === "step_push_mode" || k === "live_fallback")) &&
+      !(
+        feishuStreaming &&
+        (k === "step_push_mode" ||
+          k === "live_fallback" ||
+          k === "messages_progress")
+      ) &&
       !hiddenFieldSet.has(k),
   )
 

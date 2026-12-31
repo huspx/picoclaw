@@ -157,11 +157,15 @@ This is automatic and has no configuration knobs.
 | --- | --- |
 | `card` (default) | Uses one CardKit card for progress and the answer across model and tool rounds. |
 | `live` | Shows task stages and operation counts in one native Feishu thinking-process (COT) bubble. The final answer arrives separately and stays readable when the bubble is collapsed. |
-| `messages` | Sends only the final answer and does not use CardKit. |
+| `messages` | Sends an ordinary reply. Optional long-task progress works without model streaming or CardKit. |
 
 These settings apply per channel instance. `card` and `live` require `streaming.enabled=true`, model streaming enabled, and a provider that supports streaming; otherwise the normal reply path is used. Existing `messages` configurations remain unchanged. For `card`, enable `cardkit:card:write`, `im:message:send_as_bot`, and `im:message` as described in the [CardKit streaming guide](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=en-US). The permissions required by the native COT API should be verified against the app's tenant and current platform documentation.
 
-`live` shows locally generated progress. Enabling tool feedback adds tool categories. Raw reasoning, tool arguments and tool results stay out of the bubble. The Feishu client controls expansion and collapse. PicoClaw tries to close the bubble when a task stops or fails. A network outage may leave it showing Working.
+In `card` and `live`, consecutive operations of the same kind share a counter. Turning off tool feedback hides tool categories. Automatic updates exclude raw reasoning, tool arguments and results. The Feishu client controls expansion of the native progress bubble. PicoClaw tries to close it on cancellation or failure. A network outage may leave it showing Working.
+
+Set `messages_progress` to `true` in the Feishu instance's `settings` with `step_push_mode` set to `messages` to show progress after 30 seconds. While the task is running, the same message updates at most once every 15 seconds, even during continuous activity. If `placeholder` is enabled, the task reuses its own placeholder. PicoClaw edits the message into the final answer. A lost final edit receipt prevents automatic resending. The option defaults to `false` and does not apply to `live_fallback`.
+
+The `message` tool can mark short public text for the current conversation with `purpose=progress`. The latest summary joins the progress display. With no display, it is recorded for the turn without sending a message. An unmarked message, attachment or explicit reply is sent independently. A progress update never replaces the final answer.
 
 If Feishu explicitly rejects the creation of native progress, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and still sends the final answer as a normal reply. Group replies that require a topic use a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.
 

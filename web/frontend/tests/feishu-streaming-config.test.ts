@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
 import {
+  feishuMessagesProgressSelection,
   feishuStreamingSelection,
   isFeishuInstance,
 } from "@/components/channels/feishu-streaming-config"
@@ -25,6 +26,38 @@ describe("Feishu streaming settings", () => {
         mode: "live",
         fallback: "messages",
       },
+    )
+  })
+
+  it("edits progress only in explicit messages mode and defaults it off", () => {
+    assert.deepEqual(feishuMessagesProgressSelection({}), {
+      editable: false,
+      enabled: false,
+    })
+    assert.deepEqual(
+      feishuMessagesProgressSelection({ step_push_mode: "messages" }),
+      { editable: true, enabled: false },
+    )
+    assert.deepEqual(
+      feishuMessagesProgressSelection({
+        step_push_mode: "messages",
+        messages_progress: true,
+      }),
+      { editable: true, enabled: true },
+    )
+    for (const mode of ["card", "live"]) {
+      assert.deepEqual(
+        feishuMessagesProgressSelection({
+          step_push_mode: mode,
+          live_fallback: "messages",
+          messages_progress: true,
+        }),
+        { editable: false, enabled: true },
+      )
+    }
+    assert.equal(
+      feishuMessagesProgressSelection({ messages_progress: "true" }).enabled,
+      false,
     )
   })
 

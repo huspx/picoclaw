@@ -516,6 +516,8 @@
       "card": "卡片",
       "live": "原生进度和独立回答",
       "messages": "最终消息",
+      "messagesProgress": "长任务进度",
+      "messagesProgressHint": "任务运行超过 30 秒时显示可更新的进度消息。",
       "fallback": "原生展示回退方式",
       "fallbackHint": "飞书明确拒绝创建原生进度时，改用卡片或仅发送最终消息。"
     },

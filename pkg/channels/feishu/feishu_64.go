@@ -270,21 +270,20 @@ func (c *FeishuChannel) EditMessage(ctx context.Context, chatID, messageID, cont
 	if err != nil {
 		return fmt.Errorf("feishu edit: card build failed: %w", err)
 	}
+	return c.patchCard(ctx, messageID, cardContent)
+}
 
+func (c *FeishuChannel) patchCard(ctx context.Context, messageID, cardContent string) error {
 	req := larkim.NewPatchMessageReqBuilder().
 		MessageId(messageID).
 		Body(larkim.NewPatchMessageReqBodyBuilder().Content(cardContent).Build()).
 		Build()
 
 	resp, err := c.client.Im.V1.Message.Patch(ctx, req)
-	if err != nil {
-		return fmt.Errorf("feishu edit: %w", err)
+	if err != nil || resp == nil {
+		return feishuTransportError("patch", err)
 	}
-	if !resp.Success() {
-		c.invalidateTokenOnAuthError(resp.Code)
-		return fmt.Errorf("feishu edit api error (code=%d msg=%s)", resp.Code, resp.Msg)
-	}
-	return nil
+	return c.messageReceipt(resp.ApiResp, resp.Msg, "patch")
 }
 
 // DeleteMessage implements channels.MessageDeleter.
@@ -317,6 +316,11 @@ func (c *FeishuChannel) deleteMessageAPI(ctx context.Context, chatID, messageID 
 func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (string, error) {
 	// An inbound call has no stream target. The Agent supplies it only if
 	// this turn resolves to an ordinary reply after streaming was considered.
+	if c.messagesProgressEnabled() {
+		// The task starts and owns its placeholder after routing, so another
+		// turn in the same chat can never claim it.
+		return "", nil
+	}
 	target := bus.StreamTarget(ctx)
 	deferred := c.config != nil && c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode)
 	if target.ChatID == "" {
