@@ -73,6 +73,7 @@ type FeishuSettings struct {
 	MessagesProgress bool   `json:"messages_progress,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_MESSAGES_PROGRESS"`
 	LiveFallback     string `json:"live_fallback,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_LIVE_FALLBACK"`
 	ReplyInThread    bool   `json:"reply_in_thread,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
+	ReplyAttachments bool   `json:"reply_attachments,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_ATTACHMENTS"`
 	CardMenu         bool   `json:"card_menu,omitempty"         yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
 	// AutoTopicOnMention opens a thread when a group message mentions the bot
 	// and treats later messages in that thread as mentions.

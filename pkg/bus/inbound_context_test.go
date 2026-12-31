@@ -1,9 +1,33 @@
 package bus
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
+
+func TestReplyAttachmentReplayNeedsFreshResolution(t *testing.T) {
+	msg := NormalizeInboundMessage(InboundMessage{Context: InboundContext{ReplyReference: &ReplyReference{
+		MessageID: "source",
+		Attachments: []ReplyAttachment{{
+			Kind: " FILE ", Name: " list.txt ", Fetchable: true, ResourceRef: "reply://old",
+			ResourceScope: "old-scope", ContentType: "text/plain", Size: 11, UnavailableReason: "timeout",
+		}},
+	}}})
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored InboundMessage
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	want := ReplyAttachment{Kind: "file", Name: "list.txt", Fetchable: true}
+	r := restored.Context.ReplyReference
+	if r == nil || r.MessageID != "source" || len(r.Attachments) != 1 || r.Attachments[0] != want {
+		t.Fatalf("unexpected persisted reply: %+v", r)
+	}
+}
 
 func TestNormalizeInboundMessagePreservesReplyReference(t *testing.T) {
 	t.Parallel()

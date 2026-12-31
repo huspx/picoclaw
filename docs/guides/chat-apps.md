@@ -81,7 +81,8 @@ Group history is never read automatically unless `inject_into_context` is enable
 
 | Feature | Configuration | Default | Notes |
 | --- | --- | --- | --- |
-| Unified quoted-message context | No configuration | On for supported channels | QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord and Feishu attach a one-level quoted-message snapshot to the current turn. The model receives an `<im_reply_to>` block with quoted text/author; quoted images are downloaded into MediaStore and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted content never participates in command, approval, question or batch-input decisions. Slack, OneBot, Matrix and DingTalk were added in 1.4.0 (11 channels total); only WeCom App (`wecomapp`), Email and LINE remain unsupported — see `docs/design/im-reply-reference-followup.zh.md`. |
+| Unified quoted-message context | No configuration | On for supported channels | QQ native (group/C2C), WeCom AI Bot, Weixin, WhatsApp Native, Telegram, Discord, Feishu, Slack, OneBot, Matrix and DingTalk attach one level of quoted context. The model receives quoted text and author in `<im_reply_to>`. Quoted images use normal image limits. Other attachments include only type and filename by default. Quoted content cannot trigger commands, approvals, question answers or batch input. |
+| Feishu quoted attachments | `channels.<id>.settings.reply_attachments` | Off | Reply directly to a file or voice message. The agent can use permitted `read_file` and `read_office` tools for this turn. Quoted speech may be sent to the configured transcription provider under the inbound audio policy. Video analysis is unavailable. |
 
 ## New IM capabilities in 1.3.0
 

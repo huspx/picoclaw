@@ -24,11 +24,18 @@ var replyReferenceKinds = map[string]struct{}{
 }
 
 var replyReferenceUnavailableReasons = map[string]struct{}{
-	"not-delivered":     {},
-	"not-found":         {},
-	"deleted":           {},
-	"permission-denied": {},
-	"unsupported":       {},
+	"not-delivered":          {},
+	"not-found":              {},
+	"deleted":                {},
+	"permission-denied":      {},
+	"unsupported":            {},
+	"forbidden":              {},
+	"too-large":              {},
+	"timeout":                {},
+	"unavailable":            {},
+	"transcription-disabled": {},
+	"transcription-failed":   {},
+	"tool-disabled":          {},
 }
 
 type replyReferencePrompt struct {
@@ -41,8 +48,11 @@ type replyReferencePrompt struct {
 }
 
 type replyReferencePromptAttachment struct {
-	Kind string `json:"kind"`
-	Name string `json:"name,omitempty"`
+	Kind              string `json:"kind"`
+	Name              string `json:"name,omitempty"`
+	Path              string `json:"path,omitempty"`
+	Tool              string `json:"tool,omitempty"`
+	UnavailableReason string `json:"unavailableReason,omitempty"`
 }
 
 func replyReferenceFromContext(ctx *bus.InboundContext) *bus.ReplyReference {
@@ -128,10 +138,14 @@ func formatReplyReferenceBlock(ref *bus.ReplyReference) string {
 				name, cut = truncateReplyReferenceRunes(name, replyReferenceMaxAttachNameLen)
 				truncated = truncated || cut
 			}
-			prompt.Attachments = append(prompt.Attachments, replyReferencePromptAttachment{
-				Kind: kind,
-				Name: name,
-			})
+			item := replyReferencePromptAttachment{Kind: kind, Name: name}
+			if _, ok := replyReferenceUnavailableReasons[attachment.UnavailableReason]; ok {
+				item.UnavailableReason = attachment.UnavailableReason
+			} else if kind == "file" && strings.HasPrefix(attachment.ResourceRef, "reply://") {
+				item.Path = attachment.ResourceRef
+				item.Tool = replyFileTool(name)
+			}
+			prompt.Attachments = append(prompt.Attachments, item)
 		}
 	}
 

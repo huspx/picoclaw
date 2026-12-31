@@ -15,6 +15,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuReplyAttachmentsField } from "./feishu-reply-attachments-field"
 import { FeishuStreamingFields } from "./feishu-streaming-fields"
 import { GroupTriggerConfigField } from "./group-trigger-config-field"
 
@@ -167,6 +168,8 @@ export function FeishuForm({
             registerFlusher={registerArrayFieldFlusher}
             resetVersion={arrayFieldResetVersion}
           />
+
+          <FeishuReplyAttachmentsField config={config} onChange={onChange} />
 
           <div>
             <SwitchCardField

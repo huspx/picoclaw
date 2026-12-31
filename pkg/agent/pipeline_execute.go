@@ -19,6 +19,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -522,6 +523,9 @@ toolLoop:
 			ts.opts.Dispatch.MessageID(),
 			ts.opts.Dispatch.ReplyToMessageID(),
 		)
+		if ts.replyResources != nil && (toolName == "read_file" || toolName == "read_office") {
+			execCtx = toolshared.WithReplyAttachments(execCtx, ts.replyResources.paths)
+		}
 		if approvalCWD != "" {
 			execCtx = tools.WithApprovedCWD(execCtx, approvalCWD)
 		}

@@ -55,7 +55,7 @@ func (t *ReadOfficeTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the Office document (.docx, .xlsx, or .pptx). Relative paths are resolved from workspace.",
+				"description": "Path to the Office document (.docx, .xlsx, or .pptx), or a reply:// attachment reference for this request. Relative paths are resolved from workspace.",
 			},
 			"max_chars": map[string]any{
 				"type":        "integer",
@@ -68,13 +68,19 @@ func (t *ReadOfficeTool) Parameters() map[string]any {
 	}
 }
 
-func (t *ReadOfficeTool) Execute(_ context.Context, args map[string]any) *ToolResult {
+func (t *ReadOfficeTool) Execute(ctx context.Context, args map[string]any) (result *ToolResult) {
 	rawPath, _ := args["path"].(string)
 	if strings.TrimSpace(rawPath) == "" {
 		return ErrorResult("path is required")
 	}
 
-	resolvedPath, err := validatePathWithAllowPaths(rawPath, t.workspace, t.restrict, t.allowPaths)
+	readPath, attachment, authorized := resolveReplyPath(ctx, rawPath)
+	if !authorized {
+		return ErrorResult("reply attachment is unavailable or unauthorized")
+	}
+	defer hideReplyReadError(&result, attachment)
+
+	resolvedPath, err := validatePathWithAllowPaths(readPath, t.workspace, t.restrict, t.allowPaths)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}

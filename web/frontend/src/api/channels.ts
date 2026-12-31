@@ -1,6 +1,8 @@
 import { requestJson } from "@/api/http"
 
-export type ChannelConfig = Record<string, unknown>
+export type ChannelConfig = Record<string, unknown> & {
+  reply_attachments?: boolean
+}
 export type AppConfig = Record<string, unknown>
 
 export interface SupportedChannel {

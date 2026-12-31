@@ -2,11 +2,27 @@ package fstools
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 type ToolResult = toolshared.ToolResult
+
+func resolveReplyPath(ctx context.Context, path string) (string, bool, bool) {
+	if !strings.HasPrefix(path, "reply://") {
+		return path, false, true
+	}
+	resolved, ok := toolshared.ResolveReplyAttachment(ctx, path)
+	return resolved, true, ok && filepath.IsAbs(resolved)
+}
+
+func hideReplyReadError(result **ToolResult, attachment bool) {
+	if attachment && (*result).IsError {
+		*result = ErrorResult("failed to read reply attachment")
+	}
+}
 
 func WithToolContext(ctx context.Context, channel, chatID string) context.Context {
 	return toolshared.WithToolContext(ctx, channel, chatID)

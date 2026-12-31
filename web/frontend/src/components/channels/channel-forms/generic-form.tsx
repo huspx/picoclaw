@@ -17,6 +17,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuReplyAttachmentsField } from "./feishu-reply-attachments-field"
 import { FeishuStreamingFields } from "./feishu-streaming-fields"
 import { GroupTriggerConfigField } from "./group-trigger-config-field"
 import { StreamingConfigField } from "./streaming-config-field"
@@ -29,6 +30,7 @@ interface GenericFormProps {
   requiredKeys?: string[]
   supportsStreaming?: boolean
   feishuStreaming?: boolean
+  feishuChannel?: boolean
   supportsGroupTrigger?: boolean
   fieldErrors?: Record<string, string>
   registerArrayFieldFlusher?: (
@@ -94,6 +96,7 @@ export function GenericForm({
   requiredKeys = [],
   supportsStreaming = false,
   feishuStreaming = false,
+  feishuChannel = false,
   supportsGroupTrigger = false,
   fieldErrors = {},
   registerArrayFieldFlusher,
@@ -114,6 +117,7 @@ export function GenericForm({
       !k.startsWith("_") &&
       !SKIP_FIELDS.has(k) &&
       !OBJECT_FIELDS.has(k) &&
+      !(feishuChannel && k === "reply_attachments") &&
       !(
         feishuStreaming &&
         (k === "step_push_mode" ||
@@ -282,6 +286,7 @@ export function GenericForm({
   const hasAdvancedContent =
     advancedFields.length > 0 ||
     feishuStreaming ||
+    (feishuChannel && !hiddenFieldSet.has("reply_attachments")) ||
     showStreamingConfig ||
     (config.allow_from !== undefined && !hiddenFieldSet.has("allow_from")) ||
     (config.allow_origins !== undefined &&
@@ -377,6 +382,13 @@ export function GenericForm({
                   ariaLabel={t("channels.field.typingEnabled")}
                 />
               </div>
+            )}
+
+            {feishuChannel && !hiddenFieldSet.has("reply_attachments") && (
+              <FeishuReplyAttachmentsField
+                config={config}
+                onChange={onChange}
+              />
             )}
 
             {feishuStreaming && (

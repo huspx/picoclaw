@@ -3,7 +3,9 @@ import { describe, it } from "node:test"
 
 import {
   feishuMessagesProgressSelection,
+  feishuReplyAttachmentsEnabled,
   feishuStreamingSelection,
+  isFeishuChannel,
   isFeishuInstance,
 } from "@/components/channels/feishu-streaming-config"
 
@@ -76,6 +78,47 @@ describe("Feishu streaming settings", () => {
     assert.equal(
       feishuStreamingSelection({ step_push_mode: "  " }).mode,
       "card",
+    )
+  })
+
+  it("defaults quoted attachments off independently of streaming", () => {
+    assert.equal(feishuReplyAttachmentsEnabled({}), false)
+    assert.equal(
+      feishuReplyAttachmentsEnabled({ reply_attachments: false }),
+      false,
+    )
+    assert.equal(
+      feishuReplyAttachmentsEnabled({
+        reply_attachments: true,
+        step_push_mode: "card",
+      }),
+      true,
+    )
+    assert.equal(
+      feishuReplyAttachmentsEnabled({
+        reply_attachments: true,
+        streaming: { enabled: false },
+      }),
+      true,
+    )
+  })
+
+  it("identifies Feishu by type or legacy name", () => {
+    assert.equal(
+      isFeishuChannel({ name: "work", type: "feishu", config_key: "work" }),
+      true,
+    )
+    assert.equal(
+      isFeishuChannel({ name: "feishu", config_key: "feishu" }),
+      true,
+    )
+    assert.equal(
+      isFeishuChannel({
+        name: "feishu",
+        type: "telegram",
+        config_key: "feishu",
+      }),
+      false,
     )
   })
 

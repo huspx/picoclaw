@@ -26,7 +26,7 @@ const (
 
 // buildReplyReference fetches the immediately replied message and converts it
 // into the common one-level reference. Quoted images are downloaded; quoted
-// files and other media are summaries only.
+// files and other media are resolved later during task preparation.
 func (c *FeishuChannel) buildReplyReference(
 	ctx context.Context,
 	message *larkim.EventMessage,
@@ -63,6 +63,10 @@ func (c *FeishuChannel) buildReplyReference(
 	}
 
 	ref := &bus.ReplyReference{MessageID: targetMessageID}
+	fetchable := c.config != nil && c.config.ReplyAttachments &&
+		stringValue(message.ParentId) == targetMessageID &&
+		(stringValue(message.ThreadId) == "" || stringValue(message.RootId) != targetMessageID) &&
+		chatID != "" && stringValue(repliedMessage.ChatId) == chatID
 	if repliedMessage.Sender != nil {
 		ref.AuthorID = stringValue(repliedMessage.Sender.Id)
 		ref.AuthorName = stringValue(repliedMessage.Sender.SenderName)
@@ -87,14 +91,21 @@ func (c *FeishuChannel) buildReplyReference(
 		}
 	case larkim.MsgTypeFile:
 		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{
-			Kind: "file",
-			Name: feishuReplyAttachmentName(rawContent, "file"),
+			Kind:      "file",
+			Name:      feishuReplyAttachmentName(rawContent, "file"),
+			Fetchable: fetchable,
 		})
 		repliedContent = extractContent(messageType, rawContent)
 	case larkim.MsgTypeAudio:
-		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "audio", Name: "audio"})
+		ref.Attachments = append(
+			ref.Attachments,
+			bus.ReplyAttachment{Kind: "audio", Name: "audio", Fetchable: fetchable},
+		)
 	case larkim.MsgTypeMedia:
-		ref.Attachments = append(ref.Attachments, bus.ReplyAttachment{Kind: "video", Name: "video"})
+		ref.Attachments = append(
+			ref.Attachments,
+			bus.ReplyAttachment{Kind: "video", Name: "video", Fetchable: fetchable},
+		)
 	default:
 		repliedContent = extractContent(messageType, rawContent)
 	}

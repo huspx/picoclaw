@@ -219,11 +219,12 @@ type turnState struct {
 	toolExecutions    []ToolExecutionRecord
 	turnCtx           *TurnContext
 
-	channel     string
-	chatID      string
-	workspace   string
-	userMessage string
-	media       []string
+	channel        string
+	chatID         string
+	workspace      string
+	userMessage    string
+	media          []string
+	replyResources *turnReplyResources
 
 	phase          TurnPhase
 	iteration      int

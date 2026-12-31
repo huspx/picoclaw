@@ -511,6 +511,25 @@ func TestEvolutionConfig_MarshalUsesNewThresholdNames(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_FeishuReplyAttachmentsDefaultsOff(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	raw := `{"version":3,"channel_list":{"feishu":{"type":"feishu","settings":{"app_id":"legacy"}}}}`
+	if err := os.WriteFile(configPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings FeishuSettings
+	if err := cfg.Channels[ChannelFeishu].Decode(&settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.ReplyAttachments {
+		t.Fatal("legacy configuration unexpectedly enables reply attachments")
+	}
+}
+
 func TestLoadConfig_EvolutionEnabledWithoutModeUsesObserveSemantics(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")

@@ -104,7 +104,7 @@ func (t *ReadFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to read.",
+				"description": "Path to the file to read, or a reply:// attachment reference for this request.",
 			},
 			"offset": map[string]any{
 				"type":        "integer",
@@ -127,7 +127,7 @@ func (t *ReadFileLinesTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to read.",
+				"description": "Path to the file to read, or a reply:// attachment reference for this request.",
 			},
 			"start_line": map[string]any{
 				"type":        "integer",
@@ -143,11 +143,16 @@ func (t *ReadFileLinesTool) Parameters() map[string]any {
 	}
 }
 
-func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) (result *ToolResult) {
 	path, ok := args["path"].(string)
 	if !ok {
 		return ErrorResult("path is required")
 	}
+	readPath, attachment, authorized := resolveReplyPath(ctx, path)
+	if !authorized {
+		return ErrorResult("reply attachment is unavailable or unauthorized")
+	}
+	defer hideReplyReadError(&result, attachment)
 
 	// offset (optional, default 0)
 	offset, err := getInt64Arg(args, "offset", 0)
@@ -170,7 +175,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		length = t.maxSize
 	}
 
-	file, err := t.fs.Open(path)
+	file, err := t.fs.Open(readPath)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
@@ -269,11 +274,16 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	return NewToolResult(header + "\n\n" + string(data))
 }
 
-func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) (result *ToolResult) {
 	path, ok := args["path"].(string)
 	if !ok {
 		return ErrorResult("path is required")
 	}
+	readPath, attachment, authorized := resolveReplyPath(ctx, path)
+	if !authorized {
+		return ErrorResult("reply attachment is unavailable or unauthorized")
+	}
+	defer hideReplyReadError(&result, attachment)
 
 	startLine, err := getInt64Arg(args, "start_line", 1)
 	if err != nil {
@@ -303,7 +313,7 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 		}
 	}
 
-	file, err := t.fs.Open(path)
+	file, err := t.fs.Open(readPath)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
