@@ -11,18 +11,15 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
-	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 const feishuCotAPIPath = "/open-apis/im/v1/message_cot"
 
-// feishuCotHandle identifies one native Feishu thinking-process message.
 type feishuCotHandle struct {
 	CotID     string
 	MessageID string
@@ -32,26 +29,29 @@ func isLivePushMode(mode string) bool {
 	return strings.EqualFold(strings.TrimSpace(mode), "live")
 }
 
-// createCot opens a native Feishu thinking-process (COT) message.
+// cotCreateRejectedError distinguishes an explicit platform rejection from a
+// transport or decoding failure, where the message may already exist.
+type cotCreateRejectedError struct{ code int }
+
+func (e *cotCreateRejectedError) Error() string {
+	return fmt.Sprintf("feishu cot create api error (code=%d)", e.code)
+}
+
 func (c *FeishuChannel) createCot(ctx context.Context, chatID string) (*feishuCotHandle, error) {
-	body := map[string]any{
-		"receive_id":       chatID,
-		"cot_hidden":       false,
-		"enable_badge":     false,
-		"update_feed_rank": false,
-	}
 	resp, err := c.client.Do(ctx, &larkcore.ApiReq{
-		HttpMethod:                http.MethodPost,
-		ApiPath:                   feishuCotAPIPath + "?receive_id_type=chat_id",
-		Body:                      body,
+		HttpMethod: http.MethodPost,
+		ApiPath:    feishuCotAPIPath + "?receive_id_type=chat_id",
+		Body: map[string]any{
+			"receive_id": chatID, "cot_hidden": false,
+			"enable_badge": false, "update_feed_rank": false,
+		},
 		SupportedAccessTokenTypes: []larkcore.AccessTokenType{larkcore.AccessTokenTypeTenant},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("feishu cot create: %w", err)
 	}
 	var result struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
+		Code *int `json:"code"`
 		Data struct {
 			CotID     string `json:"cot_id"`
 			MessageID string `json:"message_id"`
@@ -60,9 +60,12 @@ func (c *FeishuChannel) createCot(ctx context.Context, chatID string) (*feishuCo
 	if err := json.Unmarshal(resp.RawBody, &result); err != nil {
 		return nil, fmt.Errorf("feishu cot create parse: %w", err)
 	}
-	if result.Code != 0 {
-		c.invalidateTokenOnAuthError(result.Code)
-		return nil, fmt.Errorf("feishu cot create api error (code=%d msg=%s)", result.Code, result.Msg)
+	if result.Code == nil {
+		return nil, fmt.Errorf("feishu cot create returned no code")
+	}
+	if *result.Code != 0 {
+		c.invalidateTokenOnAuthError(*result.Code)
+		return nil, &cotCreateRejectedError{code: *result.Code}
 	}
 	if result.Data.CotID == "" || result.Data.MessageID == "" {
 		return nil, fmt.Errorf("feishu cot create returned no cot_id/message_id")
@@ -70,365 +73,197 @@ func (c *FeishuChannel) createCot(ctx context.Context, chatID string) (*feishuCo
 	return &feishuCotHandle{CotID: result.Data.CotID, MessageID: result.Data.MessageID}, nil
 }
 
-// writeCotEvents appends ordered AG-UI events to one thinking process.
 func (c *FeishuChannel) writeCotEvents(ctx context.Context, handle *feishuCotHandle, events []map[string]any) error {
-	if handle == nil || len(events) == 0 {
-		return nil
-	}
-	body := map[string]any{
-		"events":     events,
-		"message_id": handle.MessageID,
-		"cot_id":     handle.CotID,
-	}
 	resp, err := c.client.Do(ctx, &larkcore.ApiReq{
-		HttpMethod:                http.MethodPut,
-		ApiPath:                   feishuCotAPIPath,
-		Body:                      body,
+		HttpMethod: http.MethodPut,
+		ApiPath:    feishuCotAPIPath,
+		Body: map[string]any{
+			"events":     events,
+			"message_id": handle.MessageID,
+			"cot_id":     handle.CotID,
+		},
 		SupportedAccessTokenTypes: []larkcore.AccessTokenType{larkcore.AccessTokenTypeTenant},
 	})
 	if err != nil {
 		return fmt.Errorf("feishu cot write: %w", err)
 	}
 	var result struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
+		Code *int `json:"code"`
 	}
 	if err := json.Unmarshal(resp.RawBody, &result); err != nil {
 		return fmt.Errorf("feishu cot write parse: %w", err)
 	}
-	if result.Code != 0 {
-		c.invalidateTokenOnAuthError(result.Code)
-		return fmt.Errorf("feishu cot write api error (code=%d msg=%s)", result.Code, result.Msg)
+	if result.Code == nil {
+		return fmt.Errorf("feishu cot write returned no code")
+	}
+	if *result.Code != 0 {
+		c.invalidateTokenOnAuthError(*result.Code)
+		return fmt.Errorf("feishu cot write api error (code=%d)", *result.Code)
 	}
 	return nil
 }
 
-// liveCotStreamer implements channels.Streamer on top of Feishu's native
-// thinking-process events. Failures never suppress the final answer: Finalize
-// falls back to a normal text message.
+// Native COT text is append-only. Keep provisional model text off the wire:
+// a tool call can invalidate it, and the final guarded answer may differ.
 type liveCotStreamer struct {
-	channel *FeishuChannel
-	chatID  string
-	handle  *feishuCotHandle
-
-	throttle  time.Duration
-	minGrowth int
-	now       func() time.Time
-
+	channel       *FeishuChannel
+	chatID        string
 	mu            sync.Mutex
-	lastSent      string
-	lastSentAt    time.Time
-	reasoningSent string
+	handle        *feishuCotHandle
 	lastTimestamp int64
 	started       bool
 	textOpen      bool
-	reasoningOpen bool
-	finished      bool
-	broken        bool
+	visible       bool
+	closed        bool
+	finalized     bool
+	result        error
 }
 
-func newLiveCotStreamer(
-	channel *FeishuChannel,
-	chatID string,
-	handle *feishuCotHandle,
-	cfg streamingSettings,
-) *liveCotStreamer {
-	throttleSeconds := cfg.ThrottleSeconds
-	if throttleSeconds <= 0 {
-		throttleSeconds = defaultStreamThrottleSeconds
-	}
-	minGrowth := cfg.MinGrowthChars
-	if minGrowth <= 0 {
-		minGrowth = defaultStreamMinGrowthChars
-	}
-	return &liveCotStreamer{
-		channel:   channel,
-		chatID:    chatID,
-		handle:    handle,
-		throttle:  time.Duration(throttleSeconds) * time.Second,
-		minGrowth: minGrowth,
-		now:       time.Now,
-	}
+func newLiveCotStreamer(c *FeishuChannel, chatID string) bus.TurnStreamer {
+	return &liveCotStreamer{channel: c, chatID: chatID}
 }
 
-// streamingSettings is the subset of config.StreamingConfig used here.
-type streamingSettings struct {
-	ThrottleSeconds int
-	MinGrowthChars  int
-}
-
-func (s *liveCotStreamer) nextTimestamp() int64 {
-	ts := s.now().UnixMilli()
+func (s *liveCotStreamer) event(kind string, content map[string]any) map[string]any {
+	ts := time.Now().UnixMilli()
 	if ts <= s.lastTimestamp {
 		ts = s.lastTimestamp + 1
 	}
 	s.lastTimestamp = ts
-	return ts
-}
-
-func (s *liveCotStreamer) event(eventType string, content map[string]any) map[string]any {
 	encoded, _ := json.Marshal(content)
-	return map[string]any{
-		"event_type": eventType,
-		"content":    string(encoded),
-		"timestamp":  strconv.FormatInt(s.nextTimestamp(), 10),
-	}
+	return map[string]any{"event_type": kind, "content": string(encoded), "timestamp": strconv.FormatInt(ts, 10)}
 }
 
-func (s *liveCotStreamer) send(ctx context.Context, events ...map[string]any) bool {
-	if s.broken || len(events) == 0 {
-		return !s.broken
-	}
-	if err := s.channel.writeCotEvents(ctx, s.handle, events); err != nil {
-		logger.WarnCF("feishu", "Live COT write failed; falling back to text", map[string]any{
-			"chat_id": s.chatID,
-			"error":   err.Error(),
-		})
-		s.broken = true
-		return false
-	}
-	return true
+func (s *liveCotStreamer) write(ctx context.Context, kind string, content map[string]any) error {
+	return s.channel.writeCotEvents(ctx, s.handle, []map[string]any{s.event(kind, content)})
 }
 
-func (s *liveCotStreamer) ensureStarted(ctx context.Context) bool {
-	if s.started || s.broken {
-		return !s.broken
-	}
-	ok := s.send(ctx, s.event("RUN_STARTED", map[string]any{
-		"threadId": s.chatID,
-		"runId":    "turn-1",
-	}))
-	if ok {
-		s.started = true
-	}
-	return ok
+func (s *liveCotStreamer) start(ctx context.Context) error {
+	// Mark attempts before the request: a failed response can have taken effect.
+	s.started = true
+	return s.write(ctx, "RUN_STARTED", map[string]any{"threadId": s.chatID, "runId": s.handle.CotID})
 }
 
-func (s *liveCotStreamer) ensureTextOpen(ctx context.Context) bool {
-	if s.textOpen || s.broken {
-		return !s.broken
-	}
-	ok := s.send(ctx, s.event("TEXT_MESSAGE_START", map[string]any{
-		"messageId": "text-1",
-		"role":      "assistant",
-	}))
-	if ok {
-		s.textOpen = true
-	}
-	return ok
-}
+// The Agent owns the candidate until Finalize. COT cannot replace text or
+// retract tool stages, so never forward tentative updates to that API.
+func (s *liveCotStreamer) Update(ctx context.Context, _ string) error { return ctx.Err() }
 
-func (s *liveCotStreamer) closeReasoning(ctx context.Context) {
-	if !s.reasoningOpen || s.broken {
-		return
-	}
-	if s.send(ctx, s.event("REASONING_MESSAGE_END", map[string]any{
-		"messageId": "reasoning-1",
-	})) {
-		s.reasoningOpen = false
-	}
-}
+func (s *liveCotStreamer) Stage(context.Context, bus.StreamStage) {}
 
-func (s *liveCotStreamer) Update(ctx context.Context, content string) error {
-	if s == nil || s.channel == nil || strings.TrimSpace(content) == "" {
-		return nil
-	}
+func (s *liveCotStreamer) Visible() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.finished || s.broken {
+	return s.visible
+}
+
+// closeLocked always attempts protocol termination, even after a failed write.
+// Its caller supplies the turn's bounded cleanup context when available.
+func (s *liveCotStreamer) closeLocked(ctx context.Context, reason string) error {
+	if s.handle == nil {
 		return nil
 	}
-	if content == s.lastSent {
-		return nil
-	}
-	now := s.now()
-	if s.lastSent != "" {
-		growth := utf8.RuneCountInString(content) - utf8.RuneCountInString(s.lastSent)
-		if growth < s.minGrowth && now.Sub(s.lastSentAt) < s.throttle {
-			return nil
+	var closeErr error
+	if !s.started {
+		if err := s.start(ctx); err != nil {
+			closeErr = err
 		}
 	}
-	if !s.ensureStarted(ctx) || !s.ensureTextOpen(ctx) {
-		return nil
+	if s.textOpen {
+		if err := s.write(
+			ctx,
+			"TEXT_MESSAGE_END",
+			map[string]any{"messageId": "text-1"},
+		); err != nil &&
+			closeErr == nil {
+			closeErr = err
+		}
+		s.textOpen = false
 	}
-	s.closeReasoning(ctx)
-	delta := content
-	if strings.HasPrefix(content, s.lastSent) {
-		delta = content[len(s.lastSent):]
+	kind := "RUN_ERROR"
+	payload := map[string]any{"message": reason, "code": "TURN_CLOSED"}
+	if reason == "done" && closeErr == nil {
+		kind = "RUN_FINISHED"
+		payload = map[string]any{"threadId": s.chatID, "runId": s.handle.CotID, "status": "done"}
 	}
-	if delta == "" {
-		return nil
+	if err := s.write(ctx, kind, payload); err != nil {
+		if closeErr == nil {
+			closeErr = err
+		}
 	}
-	if s.send(ctx, s.event("TEXT_MESSAGE_CONTENT", map[string]any{
-		"messageId": "text-1",
-		"delta":     delta,
-	})) {
-		s.lastSent = content
-		s.lastSentAt = now
+	if closeErr != nil {
+		logger.WarnCF(
+			"feishu",
+			"Live COT close_unknown",
+			map[string]any{"chat_id": s.chatID, "error": closeErr.Error()},
+		)
 	}
-	return nil
+	return closeErr
 }
 
 func (s *liveCotStreamer) Finalize(ctx context.Context, content string) error {
-	if s == nil || s.channel == nil {
-		return nil
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.finished {
+	if s.closed {
+		if !s.finalized && s.result == nil {
+			return fmt.Errorf("feishu cot turn already closed")
+		}
+		return s.result
+	}
+	s.closed = true
+	s.finalized = true
+	if strings.TrimSpace(content) == "" {
 		return nil
 	}
-	s.finished = true
+	handle, err := s.channel.createCot(ctx, s.chatID)
+	if err != nil {
+		if _, rejected := err.(*cotCreateRejectedError); rejected {
+			s.result = fmt.Errorf("%w: %v", bus.ErrStreamFallback, err)
+		} else {
+			s.visible = true
+			s.result = err
+		}
+		return s.result
+	}
+	s.handle = handle
+	if err = s.start(ctx); err == nil {
+		s.textOpen = true
+		err = s.write(ctx, "TEXT_MESSAGE_START", map[string]any{"messageId": "text-1", "role": "assistant"})
+	}
+	if err == nil {
+		// An unsuccessful write can still have delivered the answer.
+		s.visible = true
+		err = s.write(ctx, "TEXT_MESSAGE_CONTENT", map[string]any{"messageId": "text-1", "delta": content})
+	}
+	if err != nil {
+		s.visible = true
+		// Cleanup must not be suppressed by the failed request's context.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = s.closeLocked(cleanup, "failed")
+		s.result = err
+		return err
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	s.result = s.closeLocked(cleanup, "done")
+	return s.result
+}
 
-	if s.broken {
-		_, err := s.channel.sendText(ctx, s.chatID, content)
-		return err
+func (s *liveCotStreamer) CloseTurn(ctx context.Context, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return s.result
 	}
-	if !s.ensureStarted(ctx) || !s.ensureTextOpen(ctx) {
-		_, err := s.channel.sendText(ctx, s.chatID, content)
-		return err
-	}
-	s.closeReasoning(ctx)
-	delta := content
-	if strings.HasPrefix(content, s.lastSent) {
-		delta = content[len(s.lastSent):]
-	}
-	var events []map[string]any
-	if delta != "" {
-		events = append(events, s.event("TEXT_MESSAGE_CONTENT", map[string]any{
-			"messageId": "text-1",
-			"delta":     delta,
-		}))
-	}
-	events = append(events,
-		s.event("TEXT_MESSAGE_END", map[string]any{"messageId": "text-1"}),
-		s.event("RUN_FINISHED", map[string]any{
-			"threadId": s.chatID,
-			"runId":    "turn-1",
-			"status":   "done",
-		}),
-	)
-	if !s.send(ctx, events...) {
-		_, err := s.channel.sendText(ctx, s.chatID, content)
-		return err
-	}
-	s.lastSent = content
-	return nil
+	s.closed = true
+	s.result = s.closeLocked(ctx, reason)
+	return s.result
 }
 
 func (s *liveCotStreamer) Cancel(ctx context.Context) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.finished {
-		return
-	}
-	s.finished = true
-	if s.started && !s.broken {
-		s.send(ctx, s.event("RUN_ERROR", map[string]any{
-			"message": "cancelled",
-			"code":    "TURN_CANCELLED",
-		}))
-	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	// closeLocked records the platform receipt even when cancellation fails.
+	_ = s.CloseTurn(cleanup, "stopped")
 }
 
-// UpdateReasoning streams model reasoning into the COT reasoning message.
-func (s *liveCotStreamer) UpdateReasoning(ctx context.Context, content string) error {
-	if s == nil || s.channel == nil || strings.TrimSpace(content) == "" {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.finished || s.broken {
-		return nil
-	}
-	if content == s.reasoningSent {
-		return nil
-	}
-	if !s.ensureStarted(ctx) {
-		return nil
-	}
-	if !s.reasoningOpen {
-		if !s.send(ctx, s.event("REASONING_MESSAGE_START", map[string]any{
-			"messageId": "reasoning-1",
-			"role":      "reasoning",
-		})) {
-			return nil
-		}
-		s.reasoningOpen = true
-	}
-	delta := content
-	if strings.HasPrefix(content, s.reasoningSent) {
-		delta = content[len(s.reasoningSent):]
-	}
-	if delta == "" {
-		return nil
-	}
-	if s.send(ctx, s.event("REASONING_MESSAGE_CONTENT", map[string]any{
-		"messageId": "reasoning-1",
-		"delta":     delta,
-	})) {
-		s.reasoningSent = content
-	}
-	return nil
-}
-
-// FinalizeReasoning closes the reasoning segment.
-func (s *liveCotStreamer) FinalizeReasoning(ctx context.Context, content string) error {
-	if s == nil || s.channel == nil {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.finished {
-		return nil
-	}
-	if content != "" {
-		if content != s.reasoningSent {
-			_ = s.UpdateReasoningLocked(ctx, content)
-		}
-	}
-	s.closeReasoning(ctx)
-	return nil
-}
-
-// UpdateReasoningLocked is the mutex-held reasoning update used by
-// FinalizeReasoning.
-func (s *liveCotStreamer) UpdateReasoningLocked(ctx context.Context, content string) error {
-	if strings.TrimSpace(content) == "" || s.broken {
-		return nil
-	}
-	if !s.ensureStarted(ctx) {
-		return nil
-	}
-	if !s.reasoningOpen {
-		if !s.send(ctx, s.event("REASONING_MESSAGE_START", map[string]any{
-			"messageId": "reasoning-1",
-			"role":      "reasoning",
-		})) {
-			return nil
-		}
-		s.reasoningOpen = true
-	}
-	delta := content
-	if strings.HasPrefix(content, s.reasoningSent) {
-		delta = content[len(s.reasoningSent):]
-	}
-	if delta == "" {
-		return nil
-	}
-	if s.send(ctx, s.event("REASONING_MESSAGE_CONTENT", map[string]any{
-		"messageId": "reasoning-1",
-		"delta":     delta,
-	})) {
-		s.reasoningSent = content
-	}
-	return nil
-}
-
-var (
-	_ channels.Streamer     = (*liveCotStreamer)(nil)
-	_ bus.ReasoningStreamer = (*liveCotStreamer)(nil)
-)
+var _ bus.TurnStreamer = (*liveCotStreamer)(nil)

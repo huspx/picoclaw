@@ -90,6 +90,54 @@ type Streamer interface {
 	Cancel(ctx context.Context)
 }
 
+// ErrStreamFallback permits a single ordinary reply. An unknown or partial
+// delivery must never return this error.
+var ErrStreamFallback = errors.New("stream ended without delivering an answer")
+
+// TurnStreamer owns one message across model requests. Visible reports whether
+// switching providers could overwrite an answer from the current request.
+// Finalize consumes the stream even on error. CloseTurn ends it without a final.
+type TurnStreamer interface {
+	Streamer
+	Stage(ctx context.Context, stage StreamStage)
+	Visible() bool
+	CloseTurn(ctx context.Context, reason string) error
+}
+
+// StreamStage with no Tool delimits a model round. No tool arguments or results
+// travel to the renderer. Tool names are for local categorization only.
+type StreamStage struct {
+	Round     int
+	Tool      string
+	Done      bool
+	Failed    bool
+	ShowTools bool
+}
+
+type streamTargetKey struct{}
+
+// WithStreamTarget freezes the reply route without retaining quoted text, media
+// or unrelated inbound metadata on a long-lived stream.
+func WithStreamTarget(ctx context.Context, in *InboundContext) context.Context {
+	if in == nil {
+		return ctx
+	}
+	target := InboundContext{
+		Channel: in.Channel, ChatID: in.ChatID, ChatType: in.ChatType,
+		MessageID: in.MessageID, TopicID: in.TopicID, Mentioned: in.Mentioned,
+		ReplyToMessageID: in.ReplyToMessageID,
+	}
+	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
+		target.Raw = map[string]string{"thread_id": thread, "root_id": root}
+	}
+	return context.WithValue(ctx, streamTargetKey{}, target)
+}
+
+func StreamTarget(ctx context.Context) InboundContext {
+	target, _ := ctx.Value(streamTargetKey{}).(InboundContext)
+	return target
+}
+
 // ContextUsageStreamer can attach final context-window usage metadata when a
 // streaming channel's final message replaces the normal outbound response.
 type ContextUsageStreamer interface {

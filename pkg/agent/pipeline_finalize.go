@@ -35,6 +35,7 @@ func (p *Pipeline) Finalize(
 		if ts.hardAbortRequested() {
 			return al.abortTurn(ts)
 		}
+		exec.closeTurnStream(turnCtx, ts, "handled")
 		ts.setPhase(TurnPhaseCompleted)
 		return turnResult{
 			finalContent: finalContent,
@@ -68,6 +69,7 @@ func (p *Pipeline) Finalize(
 	if ts.matchesConfirmedText(finalContent, false) &&
 		(exec.streamingPublisher == nil || !exec.streamingPublisher.Published()) {
 		cancelConfiguredStreamingLLM(turnCtx, exec)
+		exec.closeTurnStream(turnCtx, ts, "handled")
 		ts.finalDelivered = true
 		if al.channelManager != nil {
 			al.channelManager.DismissToolFeedback(turnCtx, ts.channel, ts.chatID, ts.opts.Dispatch.InboundContext)
@@ -76,8 +78,12 @@ func (p *Pipeline) Finalize(
 			"turn_id": ts.turnID, "agent_id": ts.agentID, "channel": ts.channel,
 		})
 	} else {
-		hasStream := exec.streamingPublisher != nil
-		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
+		hasStream := exec.streamingPublisher != nil || exec.turnStream != nil
+		streamContent := finalContent
+		if exec.turnStream != nil {
+			streamContent = GuardAssistantText(finalContent, al.botLanguage())
+		}
+		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, streamContent, contextUsage)
 		ts.finalDelivered = hasStream && streamErr == nil && finalContent != ""
 		if ts.finalDelivered {
 			logger.InfoCF("agent", "Final response delivered by stream", map[string]any{
@@ -144,7 +150,9 @@ func (p *Pipeline) Finalize(
 	// Standalone turns have no outer publisher. Gateway and SendResponse turns
 	// use their normal final path even when the stream never became visible.
 	if ts.opts.delivery == nil && !ts.finalDelivered && !ts.opts.SendResponse && ts.opts.AllowInterimPicoPublish &&
-		((streamErr != nil && !isConfiguredStreamingVisibleError(streamErr)) || exec.streamingFallback) && finalContent != "" {
+		!isConfiguredStreamingVisibleError(
+			streamErr,
+		) && (streamErr != nil || exec.streamingFallback) && finalContent != "" {
 		msg := outboundMessageForTurnWithOptions(ts, finalContent, outboundTurnMessageOptions{
 			modelName: exec.llmModelName,
 		})

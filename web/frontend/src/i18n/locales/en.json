@@ -510,6 +510,15 @@
     }
   },
   "channels": {
+    "feishuStreaming": {
+      "mode": "Progress display",
+      "modeHint": "Choose how this Feishu instance displays a streaming response.",
+      "card": "Card",
+      "live": "Native live",
+      "messages": "Final message",
+      "fallback": "Live fallback",
+      "fallbackHint": "When native live cannot be created, use a card or a final message."
+    },
     "loadError": "Failed to load channels",
     "name": {
       "telegram": "Telegram",

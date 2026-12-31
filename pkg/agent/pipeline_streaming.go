@@ -46,9 +46,30 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		return nil, false, nil
 	}
 
-	streamCtx := bus.WithStreamTurnID(ctx, ts.turnID)
-	streamer, ok := p.Bus.GetStreamer(streamCtx, ts.channel, ts.chatID, ts.sessionKey)
-	if !ok || streamer == nil {
+	// Check every request, including those reusing a turn's delivery handle.
+	if err := p.checkSingleTargetEgressWithGrant(
+		ctx,
+		exec,
+		exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
+	); err != nil {
+		return nil, true, err
+	}
+	if p.al != nil {
+		if err := p.al.checkTurnBudgets(ts); err != nil {
+			return nil, true, err
+		}
+	}
+
+	var streamer bus.Streamer = exec.turnStream
+	if streamer == nil {
+		streamCtx := bus.WithStreamTarget(bus.WithStreamTurnID(ctx, ts.turnID), ts.opts.Dispatch.InboundContext)
+		opened, available := p.Bus.GetStreamer(streamCtx, ts.channel, ts.chatID, ts.sessionKey)
+		if available {
+			streamer = opened
+			exec.turnStream, _ = opened.(bus.TurnStreamer)
+		}
+	}
+	if streamer == nil {
 		logger.DebugCF("agent", "configured streaming not used", map[string]any{
 			"agent_id": ts.agent.ID,
 			"channel":  ts.channel,
@@ -89,19 +110,11 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 	var response *providers.LLMResponse
 	var streamErr error
-	// Egress policy is checked before the actual stream handoff, not only at
-	// turn start: a revoked or unlisted recipient must not receive the prompt.
-	if err := p.checkSingleTargetEgressWithGrant(
-		ctx,
-		exec,
-		exec.summary != "" || messagesCarryMemoryContext(messagesForCall),
-	); err != nil {
-		return nil, true, err
-	}
-	if p.al != nil {
-		if err := p.al.checkTurnBudgets(ts); err != nil {
-			return nil, true, err
-		}
+	if exec.turnStream != nil {
+		exec.turnStream.Stage(
+			ctx,
+			bus.StreamStage{Round: ts.currentIteration(), ShowTools: shouldPublishToolFeedback(p.Cfg, ts)},
+		)
 	}
 	if eventProvider, ok := exec.activeProvider.(providers.StreamingEventProvider); ok {
 		response, streamErr = eventProvider.ChatStreamEvents(
@@ -112,7 +125,8 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 			exec.llmOpts,
 			func(chunk providers.StreamChunk) {
 				recordChunk()
-				if !exec.suppressReasoning && strings.TrimSpace(chunk.ReasoningContent) != "" {
+				if exec.turnStream == nil && !exec.suppressReasoning &&
+					strings.TrimSpace(chunk.ReasoningContent) != "" {
 					publisher.UpdateReasoning(ctx, chunk.ReasoningContent)
 				}
 				if strings.TrimSpace(chunk.Content) != "" {
@@ -142,7 +156,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		p.al.recordTurnLLMUsage(ts, providerName, exec.llmModel, purpose, response)
 	}
 	logConfiguredStreamingSummary(ts, exec, chunkCount, firstChunkAt, lastChunkAt, startedAt, streamErr)
-	if streamErr == nil {
+	if streamErr == nil && exec.turnStream == nil {
 		if updateErr := publisher.Err(); updateErr != nil {
 			logFields := map[string]any{
 				"agent_id": ts.agent.ID,
@@ -175,7 +189,14 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 				"model":    exec.llmModel,
 				"error":    streamErr.Error(),
 			})
-			publisher.Cancel(ctx)
+			if exec.turnStream == nil {
+				publisher.Cancel(ctx)
+			} else if ctx.Err() != nil || errors.Is(streamErr, ErrMemoryEgressDenied) {
+				return nil, true, streamErr
+			} else {
+				// Drop buffered text before a different provider can take over.
+				exec.turnStream.Stage(ctx, bus.StreamStage{Round: ts.currentIteration(), Done: true})
+			}
 			exec.streamingFallback = true
 			return nil, false, nil
 		}
@@ -190,6 +211,23 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 
 	return response, true, nil
+}
+
+func (p *Pipeline) streamToolStage(
+	ctx context.Context,
+	ts *turnState,
+	exec *turnExecution,
+	name string,
+	done, failed bool,
+) bool {
+	if exec.turnStream == nil {
+		return false
+	}
+	exec.turnStream.Stage(ctx, bus.StreamStage{
+		Round: ts.currentIteration(), Tool: name, Done: done, Failed: failed,
+		ShowTools: shouldPublishToolFeedback(p.Cfg, ts),
+	})
+	return true
 }
 
 func logConfiguredStreamingSummary(
@@ -246,6 +284,34 @@ func isConfiguredStreamingVisibleError(err error) bool {
 	return errors.As(err, &visibleErr)
 }
 
+// Completing a model request is not the end of a turn. Legacy streams still
+// cancel on tool calls, but a turn stream keeps its message and stage history.
+func (p *Pipeline) endModelRound(ctx context.Context, ts *turnState, exec *turnExecution) {
+	if exec.turnStream != nil {
+		exec.turnStream.Stage(
+			ctx,
+			bus.StreamStage{Round: ts.currentIteration(), Done: true, ShowTools: shouldPublishToolFeedback(p.Cfg, ts)},
+		)
+	}
+	cancelConfiguredStreamingLLM(ctx, exec)
+}
+
+func (exec *turnExecution) closeTurnStream(ctx context.Context, ts *turnState, reason string) {
+	if exec.turnStream == nil {
+		return
+	}
+	stream := exec.turnStream
+	exec.turnStream = nil
+	exec.streamingPublisher = nil
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := stream.CloseTurn(cleanup, reason); err != nil {
+		logger.WarnCF("agent", "Turn stream cleanup failed", map[string]any{
+			"turn_id": ts.turnID, "reason": reason, "error": err.Error(),
+		})
+	}
+}
+
 func finalizeConfiguredStreamingLLM(
 	ctx context.Context,
 	ts *turnState,
@@ -253,6 +319,18 @@ func finalizeConfiguredStreamingLLM(
 	content string,
 	contextUsage *bus.ContextUsage,
 ) error {
+	if exec != nil && exec.turnStream != nil {
+		// A pre-visible provider failure may have finished via a non-streaming
+		// fallback. The original card still owns the answer in that case.
+		stream := exec.turnStream
+		exec.turnStream = nil
+		exec.streamingPublisher = nil
+		err := stream.Finalize(ctx, content)
+		if err != nil && !errors.Is(err, bus.ErrStreamFallback) {
+			return turnStreamError{configuredStreamingVisibleError{err: err}}
+		}
+		return err
+	}
 	if exec == nil || exec.streamingPublisher == nil {
 		return nil
 	}
@@ -287,7 +365,9 @@ func cancelConfiguredStreamingLLM(ctx context.Context, exec *turnExecution) {
 	}
 	publisher := exec.streamingPublisher
 	exec.streamingPublisher = nil
-	publisher.Cancel(ctx)
+	if exec.turnStream == nil {
+		publisher.Cancel(ctx)
+	}
 }
 
 func (p *Pipeline) configuredStreamingEligible(ts *turnState, exec *turnExecution) bool {
@@ -456,7 +536,13 @@ func (p *streamingChunkPublisher) UpdateReasoning(ctx context.Context, accumulat
 }
 
 func (p *streamingChunkPublisher) Published() bool {
-	return p != nil && p.published
+	if p == nil {
+		return false
+	}
+	if stream, ok := p.streamer.(bus.TurnStreamer); ok {
+		return stream.Visible()
+	}
+	return p.published
 }
 
 func (p *streamingChunkPublisher) ReasoningPublished() bool {

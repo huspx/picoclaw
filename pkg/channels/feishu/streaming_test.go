@@ -5,6 +5,7 @@ package feishu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,6 @@ type feishuTestServer struct {
 
 	mu            sync.Mutex
 	requests      []feishuTestRequest
-	failPatch     bool
 	failCreate    bool
 	failCotCreate bool
 	failCotWrite  bool
@@ -51,7 +51,6 @@ func newFeishuTestServer(t *testing.T) *feishuTestServer {
 
 		s.mu.Lock()
 		s.requests = append(s.requests, feishuTestRequest{method: r.Method, path: r.URL.Path, body: body})
-		failPatch := s.failPatch
 		failCreate := s.failCreate
 		failCotCreate := s.failCotCreate
 		failCotWrite := s.failCotWrite
@@ -61,6 +60,10 @@ func newFeishuTestServer(t *testing.T) *feishuTestServer {
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","tenant_access_token":"t-test","expire":7200}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/open-apis/cardkit/v1/cards":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"card_id":"card_1"}}`)
+		case strings.HasPrefix(r.URL.Path, "/open-apis/cardkit/v1/cards/card_1"):
+			_, _ = io.WriteString(w, `{"code":0,"data":{}}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/open-apis/im/v1/message_cot":
 			if failCotCreate {
 				_, _ = io.WriteString(w, `{"code":999,"msg":"cot create failed"}`)
@@ -81,12 +84,6 @@ func newFeishuTestServer(t *testing.T) *feishuTestServer {
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"message_id":"om_created"}}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reply"):
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"message_id":"om_replied"}}`)
-		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/"):
-			if failPatch {
-				_, _ = io.WriteString(w, `{"code":999,"msg":"patch failed"}`)
-				return
-			}
-			_, _ = io.WriteString(w, `{"code":0,"msg":"ok"}`)
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/open-apis/im/v1/messages/"):
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok"}`)
 		default:
@@ -124,12 +121,6 @@ func (s *feishuTestServer) creates() []feishuTestRequest {
 func (s *feishuTestServer) replies() []feishuTestRequest {
 	return s.requestsMatching(http.MethodPost, func(path string) bool {
 		return strings.HasSuffix(path, "/reply")
-	})
-}
-
-func (s *feishuTestServer) patches() []feishuTestRequest {
-	return s.requestsMatching(http.MethodPatch, func(path string) bool {
-		return strings.HasPrefix(path, "/open-apis/im/v1/messages/")
 	})
 }
 
@@ -188,138 +179,69 @@ func cardMarkdown(t *testing.T, raw string) string {
 	return ""
 }
 
-func TestBeginStreamCreatesCardAndPatchesContent(t *testing.T) {
+func TestCardStreamKeepsOneMessageAcrossSplitMarkers(t *testing.T) {
 	srv := newFeishuTestServer(t)
-	cfg := &config.FeishuSettings{Streaming: config.StreamingConfig{Enabled: true}}
-	ch := newTestFeishuChannel(t, srv.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
+	ch := newTestFeishuChannel(
+		t,
+		srv.server.URL,
+		&config.FeishuSettings{Streaming: config.StreamingConfig{Enabled: true}},
+	)
+	stream, err := ch.BeginStream(t.Context(), "oc_chat")
 	if err != nil {
-		t.Fatalf("BeginStream() error = %v", err)
+		t.Fatal(err)
 	}
-	if streamer == nil {
-		t.Fatal("BeginStream() returned nil streamer")
+	if len(srv.creates()) != 0 {
+		t.Fatal("opening a turn sent an empty placeholder")
 	}
-
+	if id, sendErr := ch.SendPlaceholder(t.Context(), "oc_chat"); id != "" || sendErr != nil {
+		t.Fatalf("unexpected extra placeholder %s: %v", id, sendErr)
+	}
+	const marker = channels.MessageSplitMarker
+	for i := 1; i < len(marker); i++ {
+		if got := cardBody("一"+marker[:i], false); got != "一" {
+			t.Fatalf("partial marker of length %d leaked into %q", i, got)
+		}
+		if err = stream.Update(t.Context(), "一"+marker[:i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = stream.Finalize(t.Context(), "一"+marker+"二"); err != nil {
+		t.Fatal(err)
+	}
 	creates := srv.creates()
-	if len(creates) != 1 {
-		t.Fatalf("create requests = %d, want 1", len(creates))
+	if len(creates) != 1 || len(srv.deletes()) != 0 ||
+		!strings.Contains(creates[0].body["content"].(string), "card_1") {
+		t.Fatalf("expected one CardKit reference, got %v", creates)
 	}
-	if got := creates[0].body["msg_type"]; got != "interactive" {
-		t.Fatalf("initial msg_type = %#v, want interactive", got)
+	var finalBody string
+	for _, req := range srv.snapshot() {
+		if !strings.HasPrefix(req.path, "/open-apis/cardkit/") {
+			continue
+		}
+		body, _ := json.Marshal(req.body)
+		if strings.Contains(string(body), "SPLIT") || strings.Contains(string(body), "一\\u003c") {
+			t.Fatalf("partial marker leaked to %s", req.path)
+		}
+		if req.path == "/open-apis/cardkit/v1/cards/card_1" {
+			finalBody = string(body)
+		}
 	}
-	initialCard, _ := creates[0].body["content"].(string)
-	if got := cardMarkdown(t, initialCard); got != streamInitialText {
-		t.Fatalf("initial card markdown = %q, want %q", got, streamInitialText)
-	}
-
-	if err := streamer.Update(context.Background(), "hello"); err != nil {
-		t.Fatalf("Update() error = %v", err)
-	}
-	patches := srv.patches()
-	if len(patches) != 1 {
-		t.Fatalf("patch requests = %d, want 1", len(patches))
-	}
-	if patches[0].path != "/open-apis/im/v1/messages/om_created" {
-		t.Fatalf("patch path = %q", patches[0].path)
-	}
-	patchCard, _ := patches[0].body["content"].(string)
-	if got := cardMarkdown(t, patchCard); got != "hello" {
-		t.Fatalf("patched card markdown = %q, want hello", got)
-	}
-
-	if err := streamer.Finalize(context.Background(), "final answer"); err != nil {
-		t.Fatalf("Finalize() error = %v", err)
-	}
-	patches = srv.patches()
-	if len(patches) != 2 {
-		t.Fatalf("patch requests after finalize = %d, want 2", len(patches))
-	}
-	finalCard, _ := patches[1].body["content"].(string)
-	if got := cardMarkdown(t, finalCard); got != "final answer" {
-		t.Fatalf("final card markdown = %q, want %q", got, "final answer")
-	}
-	if len(srv.deletes()) != 0 {
-		t.Fatalf("unexpected deletes after successful finalize: %d", len(srv.deletes()))
+	if !strings.Contains(finalBody, "一") || !strings.Contains(finalBody, "二") {
+		t.Fatalf("missing final paragraphs: %s", finalBody)
 	}
 }
 
-func TestStreamUpdateThrottlesByTimeAndGrowth(t *testing.T) {
-	srv := newFeishuTestServer(t)
-	cfg := &config.FeishuSettings{
-		Streaming: config.StreamingConfig{
-			Enabled:         true,
-			ThrottleSeconds: 3600,
-			MinGrowthChars:  100,
-		},
-	}
-	ch := newTestFeishuChannel(t, srv.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
-	if err != nil {
-		t.Fatalf("BeginStream() error = %v", err)
-	}
-
-	if err := streamer.Update(context.Background(), "a"); err != nil {
-		t.Fatalf("first Update() error = %v", err)
-	}
-	if err := streamer.Update(context.Background(), "ab"); err != nil {
-		t.Fatalf("throttled Update() error = %v", err)
-	}
-	if got := len(srv.patches()); got != 1 {
-		t.Fatalf("patch requests after throttled update = %d, want 1", got)
-	}
-
-	large := strings.Repeat("x", 200)
-	if err := streamer.Update(context.Background(), large); err != nil {
-		t.Fatalf("growth Update() error = %v", err)
-	}
-	if got := len(srv.patches()); got != 2 {
-		t.Fatalf("patch requests after growth update = %d, want 2", got)
-	}
-}
-
-func TestStreamFallsBackToTextOnCardUpdateFailure(t *testing.T) {
-	srv := newFeishuTestServer(t)
-	cfg := &config.FeishuSettings{Streaming: config.StreamingConfig{Enabled: true}}
-	ch := newTestFeishuChannel(t, srv.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
-	if err != nil {
-		t.Fatalf("BeginStream() error = %v", err)
-	}
-
-	srv.mu.Lock()
-	srv.failPatch = true
-	srv.mu.Unlock()
-
-	// A card API failure must not abort the reply.
-	if err := streamer.Update(context.Background(), "partial"); err != nil {
-		t.Fatalf("Update() returned error on card failure: %v", err)
-	}
-	if err := streamer.Finalize(context.Background(), "final answer"); err != nil {
-		t.Fatalf("Finalize() error = %v", err)
-	}
-
-	creates := srv.creates()
-	if len(creates) != 2 {
-		t.Fatalf("create requests = %d, want 2 (card + text fallback)", len(creates))
-	}
-	if got := creates[1].body["msg_type"]; got != "text" {
-		t.Fatalf("fallback msg_type = %#v, want text", got)
-	}
-	content, _ := creates[1].body["content"].(string)
-	var textPayload struct {
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal([]byte(content), &textPayload); err != nil {
-		t.Fatalf("unmarshal fallback content: %v", err)
-	}
-	if textPayload.Text != "final answer" {
-		t.Fatalf("fallback text = %q, want %q", textPayload.Text, "final answer")
-	}
-	if len(srv.deletes()) == 0 {
-		t.Fatal("expected the broken card placeholder to be deleted")
+func TestStreamKeepsThreadedRepliesOnOrdinaryPath(t *testing.T) {
+	for _, mode := range []string{"card", "live"} {
+		srv := newFeishuTestServer(t)
+		ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{
+			Streaming: config.StreamingConfig{Enabled: true}, StepPushMode: mode, ReplyInThread: true,
+		})
+		in := bus.InboundContext{Channel: "office", ChatID: "oc_chat", ChatType: "group", MessageID: "om_a"}
+		ctx := bus.WithStreamTarget(t.Context(), &in)
+		if _, err := ch.BeginStream(ctx, in.ChatID); err == nil || len(srv.snapshot()) != 0 {
+			t.Fatalf("%s attempted delivery outside the thread", mode)
+		}
 	}
 }
 
@@ -660,11 +582,8 @@ func TestFeishuLiveCotStreaming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginStream: %v", err)
 	}
-	if _, ok := streamer.(*liveCotStreamer); !ok {
-		t.Fatalf("streamer type = %T, want *liveCotStreamer", streamer)
-	}
-	if len(server.cotCreates()) != 1 {
-		t.Fatalf("cot creates = %d, want 1", len(server.cotCreates()))
+	if len(server.cotCreates()) != 0 {
+		t.Fatal("live opened before a final answer")
 	}
 	if len(server.creates()) != 0 {
 		t.Fatalf("card creates = %d, want 0 in live mode", len(server.creates()))
@@ -699,28 +618,32 @@ func TestFeishuLiveCotStreaming(t *testing.T) {
 	}
 }
 
-func TestFeishuLiveCotCreateFailureFallsBackToCard(t *testing.T) {
-	server := newFeishuTestServer(t)
-	server.failCotCreate = true
-	cfg := &config.FeishuSettings{
-		Streaming:    config.StreamingConfig{Enabled: true},
-		StepPushMode: "live",
-	}
-	ch := newTestFeishuChannel(t, server.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
-	if err != nil {
-		t.Fatalf("BeginStream: %v", err)
-	}
-	if _, ok := streamer.(*liveCotStreamer); ok {
-		t.Fatal("expected card fallback streamer")
-	}
-	if len(server.creates()) != 1 {
-		t.Fatalf("card creates = %d, want 1", len(server.creates()))
+func TestFeishuLiveCotCreateRejectionUsesConfiguredFallback(t *testing.T) {
+	for _, mode := range []string{"", "card", "messages"} {
+		srv := newFeishuTestServer(t)
+		srv.failCotCreate = true
+		ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{
+			Streaming: config.StreamingConfig{Enabled: true}, StepPushMode: "live", LiveFallback: mode,
+		})
+		stream, err := ch.BeginStream(t.Context(), "oc_chat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = stream.Finalize(t.Context(), "answer")
+		if len(srv.cotCreates()) != 1 {
+			t.Fatalf("unexpected number of COT creation attempts: %d", len(srv.cotCreates()))
+		}
+		if mode == "messages" {
+			if !errors.Is(err, bus.ErrStreamFallback) || len(srv.creates()) != 0 {
+				t.Fatalf("expected ordinary fallback only, got %v, %v", err, srv.creates())
+			}
+		} else if err != nil || len(srv.creates()) != 1 {
+			t.Fatalf("expected one card, got %v, %v", err, srv.creates())
+		}
 	}
 }
 
-func TestFeishuLiveCotWriteFailureFallsBackToText(t *testing.T) {
+func TestFeishuLiveCotWriteFailureDoesNotReplay(t *testing.T) {
 	server := newFeishuTestServer(t)
 	server.failCotWrite = true
 	cfg := &config.FeishuSettings{
@@ -733,16 +656,11 @@ func TestFeishuLiveCotWriteFailureFallsBackToText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginStream: %v", err)
 	}
-	_ = streamer.Update(context.Background(), "partial")
-	if err := streamer.Finalize(context.Background(), "final answer"); err != nil {
-		t.Fatalf("Finalize: %v", err)
+	if err := streamer.Update(t.Context(), "partial"); err != nil {
+		t.Fatal(err)
 	}
-
-	creates := server.creates()
-	if len(creates) != 1 {
-		t.Fatalf("fallback creates = %d, want 1", len(creates))
-	}
-	if got, _ := creates[0].body["msg_type"].(string); got != "text" {
-		t.Fatalf("fallback msg_type = %q, want text", got)
+	err = streamer.Finalize(t.Context(), "final answer")
+	if err == nil || errors.Is(err, bus.ErrStreamFallback) || len(server.creates()) != 0 {
+		t.Fatalf("write failure replayed the answer: %v, %v", err, server.creates())
 	}
 }

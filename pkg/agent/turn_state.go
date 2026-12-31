@@ -143,6 +143,7 @@ type turnExecution struct {
 	response            *providers.LLMResponse
 	normalizedToolCalls []providers.ToolCall
 	allResponsesHandled bool
+	turnStream          bus.TurnStreamer
 	streamingPublisher  *streamingChunkPublisher
 	streamingFallback   bool
 	suppressReasoning   bool

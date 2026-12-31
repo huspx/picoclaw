@@ -17,7 +17,7 @@ import (
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
-func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (turnResult, error) {
+func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (ret turnResult, retErr error) {
 	if ts != nil && ts.agent != nil {
 		modelMu := ts.agent.modelStateMutex()
 		modelMu.RLock()
@@ -107,6 +107,19 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		return turnResult{}, err
 	}
 	defer exec.closeOwnedProviders()
+	defer func() {
+		if exec.turnStream != nil {
+			reason := "failed"
+			if ts.hardAbortRequested() || turnCtx.Err() != nil {
+				reason = "stopped"
+			}
+			stream := exec.turnStream
+			exec.closeTurnStream(turnCtx, ts, reason)
+			if retErr != nil && stream.Visible() {
+				retErr = turnStreamError{retErr}
+			}
+		}
+	}()
 
 	// Convenience references to exec fields used throughout the turn loop.
 	messages := exec.messages

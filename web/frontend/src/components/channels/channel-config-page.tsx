@@ -38,6 +38,7 @@ import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
 import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ChannelPairingPanel } from "@/components/channels/channel-pairing-panel"
+import { isFeishuInstance } from "@/components/channels/feishu-streaming-config"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
@@ -866,7 +867,10 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
             configuredSecrets={configuredSecrets}
             hiddenKeys={hiddenKeys}
             requiredKeys={requiredKeys}
-            supportsStreaming={channel?.name === "pico"}
+            supportsStreaming={
+              channel?.name === "pico" || isFeishuInstance(channel)
+            }
+            feishuStreaming={isFeishuInstance(channel)}
             supportsGroupTrigger={supportsGroupTrigger}
             fieldErrors={fieldErrors}
             registerArrayFieldFlusher={registerArrayFieldFlusher}

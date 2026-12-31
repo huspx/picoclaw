@@ -412,6 +412,15 @@
     }
   },
   "channels": {
+    "feishuStreaming": {
+      "mode": "Exibição do progresso",
+      "modeHint": "Escolha como esta instância do Feishu exibe respostas em fluxo.",
+      "card": "Cartão",
+      "live": "Ao vivo nativo",
+      "messages": "Mensagem final",
+      "fallback": "Alternativa ao vivo",
+      "fallbackHint": "Se a exibição ao vivo não puder ser criada, use um cartão ou uma mensagem final."
+    },
     "loadError": "Falha ao carregar canais",
     "name": {
       "telegram": "Telegram",

@@ -2164,6 +2164,40 @@ func TestGetStreamer_PreservesModelNameSetter(t *testing.T) {
 	}
 }
 
+type managedTestStream struct{ mockStreamer }
+
+func (*managedTestStream) Visible() bool                           { return true }
+func (*managedTestStream) Stage(context.Context, bus.StreamStage)  {}
+func (*managedTestStream) CloseTurn(context.Context, string) error { return nil }
+
+func TestManagedStreamOwnsSplittingAndSuppressesOnlyItsLateFeedback(t *testing.T) {
+	m := newTestManager()
+	m.config = &config.Config{Agents: config.AgentsConfig{Defaults: config.AgentDefaults{SplitOnMarker: true}}}
+	var opened int
+	var answer string
+	m.channels["test"] = &mockStreamingChannel{beginStreamFn: func(context.Context, string) (Streamer, error) {
+		opened++
+		return &managedTestStream{mockStreamer{finalizeFn: func(_ context.Context, text string) error {
+			answer = text
+			return nil
+		}}}, nil
+	}}
+	ctx := bus.WithStreamTurnID(t.Context(), "turn-1")
+	stream, ok := m.GetStreamer(ctx, "test", "chat", "session")
+	managed, supported := stream.(bus.TurnStreamer)
+	if !ok || !supported || !managed.Visible() {
+		t.Fatal("managed stream capability lost")
+	}
+	text := "one" + MessageSplitMarker + "two"
+	if err := managed.Finalize(ctx, text); err != nil || opened != 1 || answer != text {
+		t.Fatalf("opens=%d answer=%q error=%v", opened, answer, err)
+	}
+	if !m.streamAuxiliaryTombstoneActive(turnStreamKey("test", "chat", "session", "turn-1")) ||
+		m.streamAuxiliaryTombstoneActive(turnStreamKey("test", "chat", "session", "turn-2")) {
+		t.Fatal("late feedback suppression crossed turn boundaries")
+	}
+}
+
 func TestGetStreamer_SplitOnMarkerStreamsSeparateSegments(t *testing.T) {
 	m := newTestManager()
 	m.config = &config.Config{

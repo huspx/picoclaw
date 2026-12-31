@@ -313,6 +313,11 @@ func (c *FeishuChannel) deleteMessageAPI(ctx context.Context, chatID, messageID 
 // SendPlaceholder implements channels.PlaceholderCapable.
 // Sends an interactive card with placeholder text and returns its message ID.
 func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (string, error) {
+	// The turn card owns its loading state. A second placeholder would need
+	// to be recalled and could land outside a group thread.
+	if c.config != nil && c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode) {
+		return "", nil
+	}
 	if !c.bc.Placeholder.Enabled {
 		logger.DebugCF("feishu", "Placeholder disabled, skipping", map[string]any{
 			"chat_id": chatID,
@@ -1383,16 +1388,11 @@ func (c *FeishuChannel) createMessage(
 
 		resp, err := c.client.Im.V1.Message.Reply(ctx, req)
 		if err != nil {
-			return "", fmt.Errorf("feishu reply message: %w", channels.ErrTemporary)
+			return "", &cardKitDeliveryError{unknown: true, operation: "reply"}
 		}
 		if !resp.Success() {
 			c.invalidateTokenOnAuthError(resp.Code)
-			return "", fmt.Errorf(
-				"feishu reply api error (code=%d msg=%s): %w",
-				resp.Code,
-				resp.Msg,
-				channels.ErrTemporary,
-			)
+			return "", &cardKitDeliveryError{code: resp.Code, operation: "reply"}
 		}
 		if opts.autoTopicRoot != "" {
 			storeBoundedSyncMap(&c.autoTopicRoots, opts.autoTopicRoot, struct{}{}, 2048)
@@ -1414,16 +1414,11 @@ func (c *FeishuChannel) createMessage(
 
 	resp, err := c.client.Im.V1.Message.Create(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("feishu send message: %w", channels.ErrTemporary)
+		return "", &cardKitDeliveryError{unknown: true, operation: "send"}
 	}
 	if !resp.Success() {
 		c.invalidateTokenOnAuthError(resp.Code)
-		return "", fmt.Errorf(
-			"feishu api error (code=%d msg=%s): %w",
-			resp.Code,
-			resp.Msg,
-			channels.ErrTemporary,
-		)
+		return "", &cardKitDeliveryError{code: resp.Code, operation: "send"}
 	}
 	if resp.Data != nil && resp.Data.MessageId != nil {
 		return *resp.Data.MessageId, nil

@@ -15,11 +15,19 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+type turnStreamError struct{ error }
+
+func (e turnStreamError) Unwrap() error { return e.error }
+
 func (al *AgentLoop) maybePublishError(ctx context.Context, channel, chatID, sessionKey string, err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
 	}
-	al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, formatProcessingError(err))
+	// The managed card already carries the failure or has an unknown receipt.
+	var streamErr turnStreamError
+	if !errors.As(err, &streamErr) {
+		al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, formatProcessingError(err))
+	}
 	return true
 }
 

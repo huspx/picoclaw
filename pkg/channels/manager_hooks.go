@@ -332,6 +332,18 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 		}
 	}
 
+	if managed, ok := streamer.(bus.TurnStreamer); ok {
+		// The stream owns its message. A chat-wide placeholder may already
+		// belong to another thread, so only suppress this turn's late feedback.
+		finish := sync.OnceFunc(func() {
+			m.streamAuxiliaryTombstones.Store(streamKey, time.Now())
+			if turnID != "" {
+				m.InvokeTypingStop(channelName, chatID)
+				m.undoReaction(placeholderKey)
+			}
+		})
+		return &managedTurnStream{TurnStreamer: managed, finish: finish}, true
+	}
 	if m.splitOnMarkerEnabled() {
 		return &splitMarkerStreamer{
 			current:     streamer,
@@ -575,6 +587,26 @@ func (m *Manager) streamActiveForChat(channel, chatID string) bool {
 		return true
 	})
 	return found
+}
+
+type managedTurnStream struct {
+	bus.TurnStreamer
+	finish func()
+}
+
+func (s *managedTurnStream) Finalize(ctx context.Context, content string) error {
+	defer s.finish()
+	return s.TurnStreamer.Finalize(ctx, content)
+}
+
+func (s *managedTurnStream) CloseTurn(ctx context.Context, reason string) error {
+	defer s.finish()
+	return s.TurnStreamer.CloseTurn(ctx, reason)
+}
+
+func (s *managedTurnStream) Cancel(ctx context.Context) {
+	defer s.finish()
+	s.TurnStreamer.Cancel(ctx)
 }
 
 // finalizeHookStreamer wraps a Streamer to run a hook on Finalize.

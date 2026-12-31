@@ -155,11 +155,13 @@ PicoClaw 会对用户消息添加表情回复以确认已收到。你可以自�
 
 | 值 | 行为 |
 | --- | --- |
-| `card`（默认） | 发送一张交互卡片，并在回答生成过程中持续更新。 |
-| `live` | 打开飞书原生思考过程（COT）消息，追加 RUN/TEXT/REASONING 事件；COT 创建失败时自动回退到卡片模式。 |
-| `messages` | 关闭流式，只发送最终回答。 |
+| `card`（默认） | 使用一张 CardKit 卡片跨模型轮次和工具调用展示过程与回答。 |
+| `live` | 使用飞书原生思考过程（COT）消息；回答正文暂存至最终回复。 |
+| `messages` | 只发送最终回答，不使用 CardKit。 |
 
-`card`/`live` 需要 `streaming.enabled=true`。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。
+这些设置按渠道实例生效。`card`/`live` 需要 `streaming.enabled=true`、模型流式开关开启且 Provider 支持流式，否则走普通回复。已有的 `messages` 配置保持不变。`card` 需按 [CardKit 流式指南](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=zh-CN)开启 `cardkit:card:write`、`im:message:send_as_bot` 和 `im:message` 权限。原生 COT 接口所需权限请结合应用所在租户和平台最新文档核验。
+
+`live_fallback` 在原生展示不可用或确认创建失败时选择 `card`（默认）或 `messages`。live 消息创建后发生失败，不再补发最终消息。群聊需要话题回复时，本版本的原生 live 接口无法指定目标，暂走普通话题回复。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。
 
 ## 1.1.0 话题与命令面板
 

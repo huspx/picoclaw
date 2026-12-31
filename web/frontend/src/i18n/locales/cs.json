@@ -412,6 +412,15 @@
     }
   },
   "channels": {
+    "feishuStreaming": {
+      "mode": "Zobrazení průběhu",
+      "modeHint": "Zvolte způsob zobrazení streamované odpovědi této instance Feishu.",
+      "card": "Karta",
+      "live": "Živě v aplikaci",
+      "messages": "Konečná zpráva",
+      "fallback": "Náhradní režim",
+      "fallbackHint": "Pokud nelze vytvořit živé zobrazení, použije se karta nebo konečná zpráva."
+    },
     "loadError": "Načtení kanálů selhalo",
     "name": {
       "telegram": "Telegram",
