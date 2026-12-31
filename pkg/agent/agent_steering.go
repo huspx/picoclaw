@@ -37,7 +37,7 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, msg bus.InboundMes
 		response = ""
 	}
 
-	al.drainQueuedSteeringContinuations(ctx, target, msg, delivery, response)
+	al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery, response)
 }
 
 func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery, response string) {
@@ -51,8 +51,14 @@ func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery,
 }
 
 func (al *AgentLoop) drainQueuedSteeringContinuations(
-	ctx context.Context, target *messageTarget, msg bus.InboundMessage, delivery turnDelivery, response string,
+	ctx context.Context, target *messageTarget, msg bus.InboundMessage, initial *turnDelivery, response string,
 ) {
+	// A pending /stop skips the initial turn entirely. Legacy steering batches
+	// have no inbound context, so keep that request as their error destination.
+	var delivery turnDelivery
+	if initial != nil {
+		delivery = *initial
+	}
 	current := al.steeringRoute(&msg.Context)
 	for ctx.Err() == nil && al.pendingSteeringCountForScope(target.sessionKey) > 0 {
 		entries, err := al.claimSteeringBatch(ctx, target.sessionKey, false)
@@ -87,6 +93,8 @@ func (al *AgentLoop) drainQueuedSteeringContinuations(
 			if in := route.inbound; in != nil {
 				failed := bus.InboundMessage{Channel: in.Channel, ChatID: in.ChatID, Context: *in}
 				al.maybePublishError(ctx, &failed, target.sessionKey, err)
+			} else if initial == nil {
+				al.maybePublishError(ctx, &msg, target.sessionKey, err)
 			} else {
 				logger.WarnCF(
 					"agent",

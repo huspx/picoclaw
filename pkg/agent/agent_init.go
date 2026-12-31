@@ -821,6 +821,12 @@ func (al *AgentLoop) sendImagePromptNotice(
 	if chatKind := tools.ToolChatKind(ctx); chatKind != "" {
 		outboundCtx.ChatType = normalizeDirectChatType(chatKind)
 	}
+	if ts := turnStateFromContext(
+		ctx,
+	); ts != nil &&
+		channelTypeForTurn(al.GetConfig(), channel) == config.ChannelFeishu {
+		ts.routeToolMessage(&outboundCtx)
+	}
 	outboundAgentID, outboundSessionKey, outboundScope := outboundTurnMetadata(
 		tools.ToolAgentID(ctx),
 		tools.ToolSessionKey(ctx),
@@ -834,7 +840,7 @@ func (al *AgentLoop) sendImagePromptNotice(
 		SessionKey:       outboundSessionKey,
 		Scope:            outboundScope,
 		Content:          content,
-		ReplyToMessageID: replyToMessageID,
+		ReplyToMessageID: outboundCtx.ReplyToMessageID,
 	}
 	if al.channelManager != nil {
 		return al.channelManager.SendMessage(ctx, msg)

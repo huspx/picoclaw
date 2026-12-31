@@ -75,6 +75,7 @@ func TestFeishuRoutedStreamFallbackPreservesEachTarget(t *testing.T) {
 func newThreadTestLoop(t *testing.T, settings string, provider providers.LLMProvider) (*AgentLoop, *bus.MessageBus) {
 	t.Helper()
 	cfg := newConfiguredStreamingTestConfig(t, false, false, nil)
+	cfg.Voice.EchoTranscription = true
 	cfg.Channels["office"] = &config.Channel{
 		Type: config.ChannelFeishu, Enabled: true,
 		Settings: config.RawNode(settings), MessageMode: config.MessageModeQueue,
@@ -167,6 +168,50 @@ func expectThreadReply(t *testing.T, b *bus.MessageBus, msg bus.InboundMessage) 
 	}
 }
 
+func TestFeishuTranscriptAndImagePromptKeepOrigin(t *testing.T) {
+	al, _ := newThreadTestLoop(t, `{"auto_topic_on_mention":true}`, &configuredStreamingProvider{})
+	cm := &recordingChannelManager{}
+	al.channelManager = cm
+	audio := feishuDeliveryMessage("office", "om_audio", "topic_audio")
+	audio.Context.ReplyToMessageID = "om_parent"
+	audio.Context.ReplyReference = &bus.ReplyReference{Content: "inbound quote"}
+	al.sendTranscriptionFeedback(t.Context(), &audio, []string{"voice text"})
+	image := feishuDeliveryMessage("office", "om_image", "")
+	image.Context.Raw = nil
+	ts := &turnState{channel: image.Channel, chatID: image.ChatID}
+	ts.opts.Dispatch.InboundContext = &image.Context
+	if err := al.sendImagePromptNotice(
+		withTurnState(t.Context(), ts),
+		image.Channel,
+		image.ChatID,
+		"image prompt",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if len(cm.confirmed) != 2 {
+		t.Fatalf("expected transcript and prompt, got %d messages", len(cm.confirmed))
+	}
+	transcript, prompt := cm.confirmed[0], cm.confirmed[1]
+	assertFeishuDeliveryTarget(t, transcript.Context, audio.Context)
+	if transcript.Context.ReplyReference != nil || transcript.ReplyToMessageID != "om_audio" ||
+		transcript.Context.ReplyToMessageID != "om_audio" {
+		t.Fatal("transcript must reply to the audio message without forwarding the quote")
+	}
+	assertFeishuDeliveryTarget(t, prompt.Context, image.Context)
+}
+
+func TestFeishuIdleCommandReceiptsStayInThread(t *testing.T) {
+	al, b := newThreadTestLoop(t, `{"reply_in_thread":true}`, &configuredStreamingProvider{})
+	for _, cmd := range []string{"stop", "status"} {
+		msg := feishuDeliveryMessage("office", "om_"+cmd, "topic_"+cmd)
+		msg.Content = "/" + cmd
+		al.processMessageSync(t.Context(), msg)
+		if reply := expectThreadReply(t, b, msg); reply == "chat response" {
+			t.Fatalf("%s unexpectedly reached the model", msg.Content)
+		}
+	}
+}
+
 func TestFeishuQueueAndStopReceiptsStayInThread(t *testing.T) {
 	al, b := newThreadTestLoop(t, `{"reply_in_thread":true}`, &configuredStreamingProvider{})
 	queued := feishuDeliveryMessage("office", "om_queued", "topic")
@@ -210,6 +255,46 @@ func (p *failFirstThreadProvider) Chat(
 	return p.configuredStreamingProvider.Chat(ctx, messages, tools, model, opts)
 }
 
+func TestPendingStopKeepsLegacySteeringErrorDestination(t *testing.T) {
+	cfg := newConfiguredStreamingTestConfig(t, false, false, nil)
+	b := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, b, &failFirstThreadProvider{})
+	t.Cleanup(al.Close)
+	al.SetSteeringMode(SteeringOneAtATime)
+	msg := testInboundMessage(bus.InboundMessage{
+		Channel: "test", ChatID: "direct-chat", SenderID: "user", Content: "stopped",
+		Context: bus.InboundContext{Channel: "test", ChatID: "direct-chat", ChatType: "direct", SenderID: "user"},
+	})
+	target, err := al.resolveMessageTarget(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	al.markPendingStop(target.sessionKey)
+	for _, text := range []string{"first follow-up", "second follow-up"} {
+		if err := al.enqueueSteeringMessage(
+			target.sessionKey,
+			target.agent.ID,
+			providers.Message{Role: "user", Content: text},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runThreadTestLoop(t, al)
+	if err := b.PublishInbound(t.Context(), msg); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{ErrMemoryEgressDenied.Error(), "chat response"} {
+		select {
+		case out := <-b.OutboundChan():
+			if out.Channel != msg.Channel || out.ChatID != msg.ChatID || !strings.Contains(out.Content, want) {
+				t.Fatalf("unexpected follow-up reply: %+v", out)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing follow-up %q", want)
+		}
+	}
+}
+
 func TestFeishuContinuationDrainsAfterFailedOrEmptyBatch(t *testing.T) {
 	for _, empty := range []bool{false, true} {
 		name := "failure after pending stop"
@@ -236,7 +321,7 @@ func TestFeishuContinuationDrainsAfterFailedOrEmptyBatch(t *testing.T) {
 			}
 			if empty {
 				// The first continuation consumes the stop in runTurn, returning an empty result.
-				al.drainQueuedSteeringContinuations(t.Context(), target, first, turnDelivery{}, "")
+				al.drainQueuedSteeringContinuations(t.Context(), target, first, &turnDelivery{}, "")
 			} else {
 				// The worker consumes the stop before it ever starts the original message.
 				runThreadTestLoop(t, al)

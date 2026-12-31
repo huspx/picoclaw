@@ -406,7 +406,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
-					al.drainQueuedSteeringContinuations(runCtx, target, m, turnDelivery{}, "")
+					al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
 					return
 				}
 
