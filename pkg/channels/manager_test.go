@@ -1072,13 +1072,13 @@ func TestDeferredPlaceholderBelongsToItsTurn(t *testing.T) {
 	if !m.SendPlaceholder(ctx, "office", "group") {
 		t.Fatal("failed to send placeholder")
 	}
-	reply := bus.OutboundMessage{
+	reply := testOutboundMessage(bus.OutboundMessage{
 		Context: bus.InboundContext{
 			Channel: "office", ChatID: "group", ChatType: "group", TopicID: "topic",
 			Raw: map[string]string{"outbound_kind": "final"},
 		},
 		SessionKey: "topic-session", TurnID: "topic-turn", Content: "thread answer",
-	}
+	})
 	if _, handled := m.preSend(t.Context(), "office", reply, ch); handled || edited != "" {
 		t.Fatal("topic answer was edited into the main chat placeholder")
 	}
