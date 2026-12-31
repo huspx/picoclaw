@@ -53,7 +53,7 @@ func (t *MessageTool) Description() string {
 	if !t.localMediaEnabled {
 		return "Send a text message to the user on a chat channel. Use purpose=progress for a current-conversation progress update; omit it for an independently sent message."
 	}
-	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments. Use purpose=progress for a current-conversation text progress update; omit it for an independently sent message."
+	return "Send a message to the user on a chat channel. Supports text-only, media-only, or text with media attachments. Use purpose=progress for a current-conversation text progress update. Omit purpose for an independently sent message."
 }
 
 func (t *MessageTool) Parameters() map[string]any {
@@ -64,7 +64,7 @@ func (t *MessageTool) Parameters() map[string]any {
 		},
 		"purpose": map[string]any{
 			"type":        "string",
-			"description": "Optional: use progress for a current-conversation text progress update. Omit for an independent message; attachments and explicit replies are always sent independently.",
+			"description": "Optional: use progress for a current-conversation text progress update. Omit for an independent message.",
 		},
 		"channel": map[string]any{
 			"type":        "string",
@@ -146,6 +146,9 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	mediaArgs, err := parseMessageMediaArgs(args["media"])
 	if err != nil {
 		return &ToolResult{ForLLM: err.Error(), IsError: true}
+	}
+	if purpose, _ := args["purpose"].(string); purpose == "inline" {
+		return t.registerInlineImages(ctx, args, mediaArgs)
 	}
 	if len(mediaArgs) > 0 && !t.localMediaEnabled {
 		return &ToolResult{
@@ -244,6 +247,63 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 
 	return &ToolResult{
 		ForLLM: status,
+		Silent: true,
+	}
+}
+
+func (t *MessageTool) registerInlineImages(
+	ctx context.Context,
+	args map[string]any,
+	mediaArgs []messageMediaArg,
+) *ToolResult {
+	if !t.localMediaEnabled {
+		return &ToolResult{
+			ForLLM:  "message media attachments are disabled; use an independent attachment when enabled",
+			IsError: true,
+		}
+	}
+	for _, key := range []string{"content", "channel", "chat_id", "reply_to_message_id"} {
+		if _, present := args[key]; present {
+			return &ToolResult{ForLLM: "inline images cannot include content or an explicit target", IsError: true}
+		}
+	}
+	if len(mediaArgs) == 0 {
+		return &ToolResult{ForLLM: "inline requires image media", IsError: true}
+	}
+	register := toolshared.InlineImages(ctx)
+	if register == nil {
+		return &ToolResult{
+			ForLLM:  "inline images are unavailable for this delivery; use an independent attachment instead",
+			IsError: true,
+		}
+	}
+	paths := make([]string, 0, len(mediaArgs))
+	for i, item := range mediaArgs {
+		if item.Type != "" && !strings.EqualFold(item.Type, "image") {
+			return &ToolResult{ForLLM: fmt.Sprintf("media[%d] must be an image", i), IsError: true}
+		}
+		if strings.HasPrefix(item.Path, "media://") {
+			paths = append(paths, item.Path)
+			continue
+		}
+		if strings.TrimSpace(t.workspace) == "" {
+			return &ToolResult{ForLLM: "message media delivery is not configured", IsError: true}
+		}
+		resolved, err := fstools.ValidatePathWithAllowPaths(item.Path, t.workspace, t.restrict, t.allowPaths)
+		if err != nil {
+			return &ToolResult{ForLLM: fmt.Sprintf("invalid media[%d].path", i), IsError: true}
+		}
+		paths = append(paths, resolved)
+	}
+	markers, err := register(ctx, paths)
+	if err != nil {
+		return &ToolResult{
+			ForLLM:  "inline image registration rejected; use an independent attachment instead",
+			IsError: true,
+		}
+	}
+	return &ToolResult{
+		ForLLM: "Images registered; not sent. Place these markers in the final answer:\n" + strings.Join(markers, "\n"),
 		Silent: true,
 	}
 }

@@ -50,6 +50,9 @@ func (p *Pipeline) publishToolStart(
 	name string,
 	args map[string]any,
 ) bool {
+	if name == "message" && args["purpose"] == "inline" {
+		return false
+	}
 	// Previewing the message arguments would send a separate copy of the
 	// summary before the tool has even validated its recipient.
 	return !p.isProgressCall(ts, name, args) && !p.streamToolStage(ctx, ts, exec, name, false, false) &&

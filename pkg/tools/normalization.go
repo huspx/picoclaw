@@ -31,6 +31,7 @@ func normalizeToolResult(
 	store media.MediaStore,
 	channel string,
 	chatID string,
+	capture func(string, []byte),
 ) *ToolResult {
 	if result == nil {
 		return nil
@@ -50,6 +51,7 @@ func normalizeToolResult(
 			channel,
 			chatID,
 			seen,
+			capture,
 		)
 		result.Media = append(result.Media, refs...)
 		notes = append(notes, extractedNotes...)
@@ -61,6 +63,7 @@ func normalizeToolResult(
 			channel,
 			chatID,
 			seen,
+			capture,
 		)
 		result.Media = append(result.Media, refs...)
 		notes = append(notes, extractedNotes...)
@@ -141,6 +144,7 @@ func extractInlineMediaRefs(
 	channel string,
 	chatID string,
 	seen map[string]struct{},
+	capture func(string, []byte),
 ) (cleaned string, refs []string, notes []string) {
 	cleaned = text
 
@@ -150,7 +154,7 @@ func extractInlineMediaRefs(
 			continue
 		}
 		dataURL := match[1]
-		ref, note := storeInlineDataURL(toolName, store, channel, chatID, dataURL, seen)
+		ref, note := storeInlineDataURL(toolName, store, channel, chatID, dataURL, seen, capture)
 		if ref != "" {
 			refs = append(refs, ref)
 		}
@@ -162,7 +166,7 @@ func extractInlineMediaRefs(
 
 	rawMatches := inlineRawDataURLRe.FindAllString(cleaned, -1)
 	for _, dataURL := range rawMatches {
-		ref, note := storeInlineDataURL(toolName, store, channel, chatID, dataURL, seen)
+		ref, note := storeInlineDataURL(toolName, store, channel, chatID, dataURL, seen, capture)
 		if ref != "" {
 			refs = append(refs, ref)
 		}
@@ -182,6 +186,7 @@ func storeInlineDataURL(
 	chatID string,
 	dataURL string,
 	seen map[string]struct{},
+	capture func(string, []byte),
 ) (ref string, note string) {
 	dataURL = strings.TrimSpace(dataURL)
 	if _, ok := seen[dataURL]; ok {
@@ -258,6 +263,9 @@ func storeInlineDataURL(
 		return "", fmt.Sprintf("[Tool returned inline media content (%s) but it could not be registered.]", mimeType)
 	}
 
+	if capture != nil && strings.HasPrefix(mimeType, "image/") {
+		capture(ref, decoded)
+	}
 	return ref, fmt.Sprintf(inlineMediaStoredMessage, mimeType)
 }
 

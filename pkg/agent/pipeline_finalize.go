@@ -47,6 +47,20 @@ func (p *Pipeline) Finalize(
 	}
 
 	ts.setPhase(TurnPhaseFinalizing)
+	var inline []bus.InlinePart
+	if ts.inline != nil && strings.Contains(finalContent, "pico-inline:") {
+		guarded := GuardAssistantText(finalContent, al.botLanguage())
+		if inlineStream(exec.turnStream) != nil && turnCtx.Err() == nil && !ts.hardAbortRequested() {
+			parts := inlineParts(guarded, ts.inline.registered)
+			for _, part := range parts {
+				if part.ID != "" {
+					inline = parts
+					break
+				}
+			}
+		}
+		finalContent = inlineCaptions(guarded, true)
+	}
 	ts.setFinalContent(finalContent)
 	if !ts.opts.NoHistory {
 		finalMsg := providers.Message{
@@ -54,6 +68,9 @@ func (p *Pipeline) Finalize(
 			Content:          finalContent,
 			ModelName:        exec.llmModelName,
 			ReasoningContent: responseReasoningContent(exec.response),
+		}
+		if ts.inline != nil {
+			finalMsg.ReasoningContent = inlineCaptions(finalMsg.ReasoningContent, true)
 		}
 		ts.agent.Sessions.AddFullMessage(ts.sessionKey, finalMsg)
 		ts.recordPersistedMessage(finalMsg)
@@ -68,7 +85,7 @@ func (p *Pipeline) Finalize(
 	exec.contextUsage = contextUsage
 	var streamErr error
 	liveTurn := exec.turnStream != nil
-	if ts.matchesConfirmedText(finalContent, false) &&
+	if len(inline) == 0 && ts.matchesConfirmedText(finalContent, false) &&
 		(exec.streamingPublisher == nil || !exec.streamingPublisher.Published()) {
 		cancelConfiguredStreamingLLM(turnCtx, exec)
 		exec.closeTurnStream(turnCtx, ts, "handled")
@@ -85,7 +102,7 @@ func (p *Pipeline) Finalize(
 		if exec.turnStream != nil {
 			streamContent = GuardAssistantText(finalContent, al.botLanguage())
 		}
-		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, streamContent, contextUsage)
+		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, streamContent, contextUsage, inline)
 		if liveTurn && ts.hardAbortRequested() {
 			ts.setFinalContent("")
 			return al.abortTurn(ts)

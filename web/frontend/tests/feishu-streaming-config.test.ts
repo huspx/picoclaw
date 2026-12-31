@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
 import {
+  feishuInlineImagesEnabled,
   feishuMessagesProgressSelection,
   feishuReplyAttachmentsEnabled,
   feishuStreamingSelection,
@@ -101,6 +102,20 @@ describe("Feishu streaming settings", () => {
       }),
       true,
     )
+  })
+
+  it("defaults inline images off and keeps the setting independent", () => {
+    assert.equal(feishuInlineImagesEnabled({}), false)
+    assert.equal(feishuInlineImagesEnabled({ inline_images: false }), false)
+    assert.equal(
+      feishuInlineImagesEnabled({
+        inline_images: true,
+        reply_attachments: false,
+        step_push_mode: "messages",
+      }),
+      true,
+    )
+    assert.equal(feishuInlineImagesEnabled({ reply_attachments: true }), false)
   })
 
   it("identifies Feishu by type or legacy name", () => {

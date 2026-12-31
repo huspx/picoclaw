@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolResult {
@@ -37,6 +39,15 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	}
 	isPty := getBoolArg("pty")
 	isBackground := getBoolArg("background")
+	if strings.Contains(command, "PICOCLAW_INLINE_DIR") {
+		out := toolshared.InlineOutputFromContext(ctx)
+		if out.Unavailable != "" {
+			return ErrorResult(out.Unavailable)
+		}
+		if isBackground && out.Dir != "" {
+			return ErrorResult("inline images require synchronous exec")
+		}
+	}
 
 	if isPty {
 		if runtime.GOOS == "windows" {
@@ -110,6 +121,24 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	return t.runSync(ctx, command, cwd)
 }
 
+const inlineScanLimit = 128
+
+func inlineDirectoryEntries(dir string) ([]os.DirEntry, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(inlineScanLimit + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if len(entries) > inlineScanLimit {
+		return nil, errors.New("too many inline output files")
+	}
+	return entries, nil
+}
+
 func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult {
 	// timeout == 0 means no timeout
 	var cmdCtx context.Context
@@ -129,6 +158,36 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
+	}
+
+	inlineOutput := toolshared.InlineOutputFromContext(ctx)
+	inlineDir, recordInline := inlineOutput.Dir, inlineOutput.Record
+	var inlineDirInfo os.FileInfo
+	var previousEntries map[string]struct{}
+	var inlineWorkspace string
+	if inlineDir != "" && recordInline != nil {
+		var err error
+		inlineWorkspace, err = filepath.Abs(t.workingDir)
+		if err != nil || t.workingDir == "" || !filepath.IsAbs(inlineDir) {
+			return ErrorResult("invalid inline output directory")
+		}
+		rel, err := filepath.Rel(inlineWorkspace, inlineDir)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			return ErrorResult("invalid inline output directory")
+		}
+		inlineDirInfo, err = os.Lstat(inlineDir)
+		if err != nil || !inlineDirInfo.IsDir() || inlineDirInfo.Mode()&os.ModeSymlink != 0 {
+			return ErrorResult("invalid inline output directory")
+		}
+		entries, err := inlineDirectoryEntries(inlineDir)
+		if err != nil {
+			return ErrorResult("cannot read inline output directory")
+		}
+		previousEntries = make(map[string]struct{}, len(entries))
+		for _, entry := range entries {
+			previousEntries[entry.Name()] = struct{}{}
+		}
+		cmd.Env = append(os.Environ(), "PICOCLAW_INLINE_DIR="+inlineDir)
 	}
 
 	prepareCommandForTermination(cmd)
@@ -235,9 +294,53 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		}
 	}
 
+	userOutput := output
+	if inlineDirInfo != nil {
+		currentInfo, statErr := os.Lstat(inlineDir)
+		if statErr == nil && currentInfo.IsDir() && os.SameFile(inlineDirInfo, currentInfo) {
+			entries, readErr := inlineDirectoryEntries(inlineDir)
+			if readErr != nil {
+				output += fmt.Sprintf(
+					"\nInline image scan failed. Keep the directory readable and at most %d entries.",
+					inlineScanLimit,
+				)
+			} else {
+				var paths []string
+				for _, entry := range entries {
+					if _, existed := previousEntries[entry.Name()]; existed {
+						continue
+					}
+					path := filepath.Join(inlineDir, entry.Name())
+					info, infoErr := os.Lstat(path)
+					if infoErr != nil || !info.Mode().IsRegular() {
+						continue
+					}
+					rel, relErr := filepath.Rel(inlineWorkspace, path)
+					if relErr != nil || !filepath.IsLocal(rel) {
+						continue
+					}
+					if !recordInline(path) {
+						continue
+					}
+					paths = append(paths, filepath.ToSlash(rel))
+					if len(paths) == 5 {
+						break
+					}
+				}
+				if len(paths) > 0 {
+					userOutput = ""
+					output += "\n\nFiles created for inline registration (not sent):\n" + strings.Join(paths, "\n")
+				} else if len(entries) != 0 {
+					output += "\nNo new eligible static PNG or JPEG within the remaining inline image limits."
+				}
+			}
+		} else {
+			output += "\nInline image output directory was removed or replaced. No images collected."
+		}
+	}
 	return &ToolResult{
 		ForLLM:  output,
-		ForUser: output,
+		ForUser: userOutput,
 		IsError: false,
 	}
 }

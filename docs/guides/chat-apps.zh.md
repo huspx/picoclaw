@@ -79,6 +79,12 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | 渠道管理 CLI | CLI | 可用 | `picoclaw channel list [--json]` 列出所有已配置渠道（含 `type`、`enabled`、`dm_policy`）；`picoclaw channel test [name] [--json]` 探测指定或全部已启用渠道的连通性 |
 | Pico Web 增强与原生审批卡片 | Pico Web 内建 | 开启 | 新增非图片附件上传、会话搜索/重命名/导出/分叉/截断，以及原生审批卡片（`POST /pico/approval` 与 WebSocket `approval.resolve`） |
 
+### 飞书图文混排
+
+为对应机器人打开 `channels.<id>.settings.inline_images`（默认关闭），启用模型和渠道流式、`tools.message.media_enabled`，并允许当前会话使用 `message`。实际使用 CardKit 时，`message` 的 `purpose=inline` 只登记本轮生成的 PNG 或 JPEG，由终稿决定展示位置。原生 `live`、`messages` 和非流式回复需显式发送附件。普通 `message` 附件和 `send_file` 仍独立发送。
+
+可使用同步 `exec` 返回的图片路径，或本轮工具返回的可登记 MCP、Base64 图片引用。只有校验通过的图片占用 5 张配额。每次脚本输出目录最多放 128 个目录项。
+
 ### 1.3.1 新增 IM 能力
 
 | 能力 | 配置 | 默认 | 说明 |

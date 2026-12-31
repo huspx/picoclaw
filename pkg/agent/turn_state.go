@@ -225,6 +225,7 @@ type turnState struct {
 	userMessage    string
 	media          []string
 	replyResources *turnReplyResources
+	inline         *turnInlineImages
 
 	phase          TurnPhase
 	iteration      int

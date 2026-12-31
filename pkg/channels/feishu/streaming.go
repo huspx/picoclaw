@@ -94,3 +94,23 @@ func (s *feishuTurnStream) Update(ctx context.Context, content string) error {
 func (s *feishuTurnStream) Finalize(ctx context.Context, content string) error {
 	return s.TurnStreamer.Finalize(ctx, cardBody(content, true))
 }
+
+func (s *feishuTurnStream) SupportsInlineImages() bool {
+	stream, ok := s.TurnStreamer.(bus.InlineStreamer)
+	return ok && stream.SupportsInlineImages()
+}
+
+func (s *feishuTurnStream) FinalizeInline(ctx context.Context, parts []bus.InlinePart) error {
+	stream, ok := s.TurnStreamer.(bus.InlineStreamer)
+	if !ok || !stream.SupportsInlineImages() {
+		return fmt.Errorf("feishu: inline images unavailable")
+	}
+	converted := make([]bus.InlinePart, len(parts))
+	copy(converted, parts)
+	for i := range converted {
+		if converted[i].ID == "" {
+			converted[i].Markdown = cardBody(converted[i].Markdown, true)
+		}
+	}
+	return stream.FinalizeInline(ctx, converted)
+}

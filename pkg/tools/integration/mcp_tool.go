@@ -620,6 +620,9 @@ func (t *MCPTool) storeBinaryContent(
 		)
 	}
 
+	if capture := toolshared.InlineCapture(ctx); capture != nil && strings.HasPrefix(mimeType, "image/") {
+		capture(ref, data)
+	}
 	return ref, fmt.Sprintf(
 		"[MCP returned %s content (%s); omitted from model context and stored as a local media artifact.]",
 		kind,
