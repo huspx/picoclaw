@@ -93,8 +93,10 @@ type replyFileProvider struct {
 func (p *replyFileProvider) Chat(
 	_ context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
 ) (*providers.LLMResponse, error) {
-	for _, msg := range messages {
-		if msg.Role == "tool" {
+	// A subsequent call contains both the original question and the tool result.
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role == "tool" && msg.ToolCallID == "read-quoted" {
 			p.result = msg.Content
 			return &providers.LLMResponse{Content: "complete"}, nil
 		}
@@ -116,8 +118,8 @@ func TestReplyResourceFileToolAndRelease(t *testing.T) {
 	provider := &replyFileProvider{}
 	al, ch, _ := newReplyResourceLoop(t, provider)
 	msg := replyResourceMessage("file", "values.txt")
-	if _, err := al.processMessage(t.Context(), msg); err != nil {
-		t.Fatal(err)
+	if answer, err := al.processMessage(t.Context(), msg); err != nil || answer != "complete" {
+		t.Fatalf("file follow-up returned %q, err=%v", answer, err)
 	}
 	if provider.ref == "" || !strings.Contains(provider.result, "amount=391") ||
 		strings.Contains(provider.result, ch.path) {
