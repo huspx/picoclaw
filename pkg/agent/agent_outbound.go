@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -19,14 +20,24 @@ type turnStreamError struct{ error }
 
 func (e turnStreamError) Unwrap() error { return e.error }
 
-func (al *AgentLoop) maybePublishError(ctx context.Context, channel, chatID, sessionKey string, err error) bool {
+func (al *AgentLoop) maybePublishError(
+	ctx context.Context,
+	msg *bus.InboundMessage,
+	sessionKey string,
+	err error,
+) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
 	}
 	// The managed card already carries the failure or has an unknown receipt.
 	var streamErr turnStreamError
 	if !errors.As(err, &streamErr) {
-		al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, formatProcessingError(err))
+		target := bus.NewOutboundContext(msg.Channel, msg.ChatID, "")
+		if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+			// A newer message in the group may already belong to another thread.
+			target = outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, "")
+		}
+		al.publishResponseToContext(ctx, target, sessionKey, formatProcessingError(err))
 	}
 	return true
 }
@@ -82,6 +93,14 @@ func (al *AgentLoop) PublishResponseIfNeededWithChatType(
 	if normalized := normalizeDirectChatType(chatType); chatType != "" {
 		outboundCtx.ChatType = normalized
 	}
+	al.publishResponseToContext(ctx, outboundCtx, sessionKey, response)
+}
+
+func (al *AgentLoop) publishResponseToContext(
+	ctx context.Context,
+	outboundCtx bus.InboundContext,
+	sessionKey, response string,
+) {
 	msg := bus.OutboundMessage{
 		Context:    outboundCtx,
 		SessionKey: sessionKey,

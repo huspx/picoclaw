@@ -251,7 +251,12 @@ func TestProgressFailurePublishesOnlyWhenNotVisible(t *testing.T) {
 			ch := &ordinaryProgressChannel{TurnProgress: view}
 			al.channelManager = &progressTestManager{channel: ch}
 			al.processMessageSync(t.Context(), testInboundMessage(bus.InboundMessage{
-				Channel: "office", SenderID: "sender", ChatID: "chat", MessageID: "om_error", Content: "work",
+				Context: bus.InboundContext{
+					Channel: "office", SenderID: "sender", ChatID: "chat", ChatType: "group",
+					MessageID: "om_error", TopicID: "thread_a", Mentioned: true,
+					Raw: map[string]string{"thread_id": "thread_a", "root_id": "root_a"},
+				},
+				Content: "work",
 			}))
 			if len(view.closed) != 1 || view.closed[0] != "failed" {
 				t.Fatalf("progress close reasons: %v", view.closed)
@@ -264,7 +269,10 @@ func TestProgressFailurePublishesOnlyWhenNotVisible(t *testing.T) {
 				t.Fatalf("queued errors=%d, want %d", got, wantReplies)
 			}
 			if tc.wantReply {
-				if out := <-b.OutboundChan(); out.Content == "" || out.Context.ChatID != "chat" {
+				out := <-b.OutboundChan()
+				if out.Content == "" || out.Context.ChatID != "chat" || out.Context.ChatType != "group" ||
+					out.Context.MessageID != "om_error" || out.Context.TopicID != "thread_a" || !out.Context.Mentioned ||
+					out.Context.Raw["thread_id"] != "thread_a" || out.Context.Raw["root_id"] != "root_a" {
 					t.Fatalf("unexpected error reply: %+v", out)
 				}
 			}
