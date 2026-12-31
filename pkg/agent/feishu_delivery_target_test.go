@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -69,6 +72,188 @@ func TestFeishuRoutedStreamFallbackPreservesEachTarget(t *testing.T) {
 	}
 }
 
+func newThreadTestLoop(t *testing.T, settings string, provider providers.LLMProvider) (*AgentLoop, *bus.MessageBus) {
+	t.Helper()
+	cfg := newConfiguredStreamingTestConfig(t, false, false, nil)
+	cfg.Channels["office"] = &config.Channel{
+		Type: config.ChannelFeishu, Enabled: true,
+		Settings: config.RawNode(settings), MessageMode: config.MessageModeQueue,
+	}
+	if err := config.InitChannelList(cfg.Channels); err != nil {
+		t.Fatal(err)
+	}
+	b := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, b, provider)
+	t.Cleanup(al.Close)
+	al.SetSteeringMode(SteeringAll)
+	return al, b
+}
+
+func TestFeishuSteeringUsesInstancePolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name, settings    string
+		mention, separate bool
+	}{
+		{"forced without mention", `{"reply_in_thread":true}`, false, true},
+		{"ordinary mentions", `{}`, true, false},
+		{"automatic without mention", `{"auto_topic_on_mention":true}`, false, false},
+		{"automatic mentions", `{"auto_topic_on_mention":true}`, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			al, b := newThreadTestLoop(t, tc.settings, &configuredStreamingProvider{})
+			a, next := feishuDeliveryMessage("office", "om_a", ""), feishuDeliveryMessage("office", "om_b", "")
+			a.Context.Raw, next.Context.Raw = nil, nil
+			a.Context.Mentioned, next.Context.Mentioned = tc.mention, tc.mention
+			target, err := al.resolveMessageTarget(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := al.enqueueSteeringMessageWithContext(target.sessionKey, target.agent.ID,
+				providers.Message{Role: "user", Content: next.Content}, &next.Context); err != nil {
+				t.Fatal(err)
+			}
+			al.runTurnWithSteering(t.Context(), a, target)
+			want := []bus.InboundMessage{a}
+			if tc.separate {
+				want = append(want, next)
+			}
+			for _, msg := range want {
+				select {
+				case out := <-b.OutboundChan():
+					assertFeishuDeliveryTarget(t, out.Context, msg.Context)
+				default:
+					t.Fatalf("missing reply to %s", msg.Context.MessageID)
+				}
+			}
+			select {
+			case out := <-b.OutboundChan():
+				t.Fatalf("unexpected extra reply to %s", out.Context.MessageID)
+			default:
+			}
+		})
+	}
+}
+
+func runThreadTestLoop(t *testing.T, al *AgentLoop) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- al.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("AgentLoop did not stop")
+		}
+	})
+}
+
+func expectThreadReply(t *testing.T, b *bus.MessageBus, msg bus.InboundMessage) string {
+	t.Helper()
+	select {
+	case out := <-b.OutboundChan():
+		assertFeishuDeliveryTarget(t, out.Context, msg.Context)
+		if out.Content == "" {
+			t.Fatal("empty reply")
+		}
+		return out.Content
+	case <-time.After(5 * time.Second):
+		t.Fatalf("missing reply to %s", msg.Context.MessageID)
+		return ""
+	}
+}
+
+func TestFeishuQueueAndStopReceiptsStayInThread(t *testing.T) {
+	al, b := newThreadTestLoop(t, `{"reply_in_thread":true}`, &configuredStreamingProvider{})
+	queued := feishuDeliveryMessage("office", "om_queued", "topic")
+	stop := feishuDeliveryMessage("office", "om_stop", "topic")
+	stop.Content = "/stop"
+	target, err := al.resolveMessageTarget(queued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	al.activeTurnStates.Store(
+		target.sessionKey,
+		&turnState{turnID: makePendingTurnID(target.sessionKey, 1), phase: TurnPhaseSetup},
+	)
+	runThreadTestLoop(t, al)
+	for _, msg := range []bus.InboundMessage{queued, stop} {
+		if err := b.PublishInbound(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+		if reply := expectThreadReply(t, b, msg); reply == "chat response" {
+			t.Fatal("expected busy receipt, got model reply")
+		}
+	}
+}
+
+type failFirstThreadProvider struct {
+	configuredStreamingProvider
+	failed bool
+}
+
+func (p *failFirstThreadProvider) Chat(
+	ctx context.Context,
+	messages []providers.Message,
+	tools []providers.ToolDefinition,
+	model string,
+	opts map[string]any,
+) (*providers.LLMResponse, error) {
+	if !p.failed {
+		p.failed = true
+		return nil, ErrMemoryEgressDenied
+	}
+	return p.configuredStreamingProvider.Chat(ctx, messages, tools, model, opts)
+}
+
+func TestFeishuContinuationDrainsAfterFailedOrEmptyBatch(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		name := "failure after pending stop"
+		var provider providers.LLMProvider = &failFirstThreadProvider{}
+		if empty {
+			name = "aborted batch without answer"
+			provider = &configuredStreamingProvider{}
+		}
+		t.Run(name, func(t *testing.T) {
+			al, b := newThreadTestLoop(t, `{"reply_in_thread":true}`, provider)
+			first := feishuDeliveryMessage("office", "om_original", "topic_a")
+			middle := feishuDeliveryMessage("office", "om_middle", "topic_b")
+			last := feishuDeliveryMessage("office", "om_last", "topic_c")
+			target, err := al.resolveMessageTarget(first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			al.markPendingStop(target.sessionKey)
+			for _, msg := range []bus.InboundMessage{middle, last} {
+				if err := al.enqueueSteeringMessageWithContext(target.sessionKey, target.agent.ID,
+					providers.Message{Role: "user", Content: msg.Content}, &msg.Context); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if empty {
+				// The first continuation consumes the stop in runTurn, returning an empty result.
+				al.drainQueuedSteeringContinuations(t.Context(), target, first, turnDelivery{}, "")
+			} else {
+				// The worker consumes the stop before it ever starts the original message.
+				runThreadTestLoop(t, al)
+				if err := b.PublishInbound(t.Context(), first); err != nil {
+					t.Fatal(err)
+				}
+				if reply := expectThreadReply(t, b, middle); !strings.Contains(reply, ErrMemoryEgressDenied.Error()) {
+					t.Fatalf("missing failure notice: %q", reply)
+				}
+			}
+			if reply := expectThreadReply(t, b, last); reply != "chat response" {
+				t.Fatalf("last reply: %q", reply)
+			}
+		})
+	}
+}
+
 func TestFeishuQueuedInboundRetainsDeliveryTarget(t *testing.T) {
 	cfg := newConfiguredStreamingTestConfig(t, false, false, nil)
 	cfg.Channels["office"] = &config.Channel{Type: config.ChannelFeishu, Enabled: true}
@@ -106,7 +291,10 @@ func TestFeishuQueuedInboundRetainsDeliveryTarget(t *testing.T) {
 
 func TestFeishuSteeringContinuesEachDestination(t *testing.T) {
 	cfg := newConfiguredStreamingTestConfig(t, false, false, nil)
-	cfg.Channels["office"] = &config.Channel{Type: config.ChannelFeishu, Enabled: true}
+	cfg.Channels["office"] = &config.Channel{
+		Type: config.ChannelFeishu, Enabled: true,
+		Settings: config.RawNode(`{"auto_topic_on_mention":true}`),
+	}
 	if err := config.InitChannelList(cfg.Channels); err != nil {
 		t.Fatal(err)
 	}

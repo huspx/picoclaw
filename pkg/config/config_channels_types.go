@@ -88,6 +88,15 @@ type FeishuSettings struct {
 	VoiceTTSModel string `json:"voice_tts_model,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
 }
 
+// ThreadPolicy keeps steering batches and outbound delivery on the same Feishu target.
+func (c *FeishuSettings) ThreadPolicy(chatType string, mentioned bool, topicID, threadID string) (thread, auto bool) {
+	if c == nil || !strings.EqualFold(strings.TrimSpace(chatType), "group") {
+		return false, false
+	}
+	auto = c.AutoTopicOnMention && (mentioned || strings.TrimSpace(topicID) != "" || strings.TrimSpace(threadID) != "")
+	return c.ReplyInThread || auto, auto
+}
+
 type DiscordSettings struct {
 	Token       SecureString    `json:"token,omitzero"        yaml:"token,omitempty" env:"PICOCLAW_CHANNELS_DISCORD_TOKEN"`
 	Proxy       string          `json:"proxy"                 yaml:"-"               env:"PICOCLAW_CHANNELS_DISCORD_PROXY"`

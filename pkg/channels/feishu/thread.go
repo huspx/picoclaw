@@ -30,16 +30,11 @@ func (c *FeishuChannel) autoTopicMention(message *larkim.EventMessage) bool {
 }
 
 func (c *FeishuChannel) threadPolicy(in *bus.InboundContext) (thread, auto bool) {
-	if c.config == nil || in == nil {
+	if in == nil {
 		return false, false
 	}
-	kind := cmp.Or(strings.TrimSpace(in.ChatType), strings.TrimSpace(in.Raw["chat_type"]))
-	if !strings.EqualFold(kind, "group") {
-		return false, false
-	}
-	auto = c.config.AutoTopicOnMention && (in.Mentioned || strings.TrimSpace(in.TopicID) != "" ||
-		strings.TrimSpace(in.Raw["thread_id"]) != "")
-	return c.config.ReplyInThread || auto, auto
+	kind := cmp.Or(strings.TrimSpace(in.ChatType), in.Raw["chat_type"])
+	return c.config.ThreadPolicy(kind, in.Mentioned, in.TopicID, in.Raw["thread_id"])
 }
 
 // Reply to this turn's message even inside an existing thread. Feishu resolves

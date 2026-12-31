@@ -286,9 +286,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					if al.enqueuePendingInbound(sessionKey, msg) {
 						receipt := bottext.T(al.botLanguage(), "queue.receipt")
 						if !isSilentStopRequest(msg) {
-							al.PublishResponseIfNeeded(
-								runCtx, msg.Channel, msg.ChatID, sessionKey, receipt,
-							)
+							al.publishInboundResponse(runCtx, &msg, sessionKey, receipt)
 						}
 						continue
 					}
@@ -408,22 +406,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
-					var delivery turnDelivery
-					var previousResponse string
-					continued, continueErr := al.drainQueuedSteeringContinuations(
-						runCtx,
-						target,
-						m,
-						&delivery,
-						&previousResponse,
-					)
-					if continueErr != nil {
-						al.maybePublishError(runCtx, &m, sessionKey, continueErr)
-						return
-					}
-					if continued != "" {
-						al.publishTurnReply(runCtx, delivery, continued)
-					}
+					al.drainQueuedSteeringContinuations(runCtx, target, m, turnDelivery{}, "")
 					return
 				}
 
