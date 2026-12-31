@@ -160,7 +160,9 @@ func cardKitFit(p cardKitSnapshot) (cardKitSnapshot, []string) {
 	if len(p.text) <= cardKitBudget && len(encodeCardKit(p, false)) <= cardKitBudget {
 		return p, nil
 	}
-	p.steps, p.older, p.tools = nil, 0, 0
+	// The final write encodes the returned snapshot with the full layout.
+	// Remove every panel trigger before budgeting the answer alone.
+	p.steps, p.older, p.tools, p.progress = nil, 0, 0, ""
 	if len(p.text) <= cardKitBudget && len(encodeCardKit(p, true)) <= cardKitBudget {
 		return p, nil
 	}

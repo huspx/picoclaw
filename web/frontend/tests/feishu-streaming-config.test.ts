@@ -61,6 +61,24 @@ describe("Feishu streaming settings", () => {
     )
   })
 
+  it("matches the gateway when a saved mode uses whitespace or mixed case", () => {
+    for (const value of ["MESSAGES", " messages ", "  MeSsAgEs  "]) {
+      const settings = { step_push_mode: value, messages_progress: true }
+      assert.equal(feishuStreamingSelection(settings).mode, "messages")
+      assert.deepEqual(feishuMessagesProgressSelection(settings), {
+        editable: true,
+        enabled: true,
+      })
+    }
+    const live = { step_push_mode: " LIVE ", messages_progress: true }
+    assert.equal(feishuStreamingSelection(live).mode, "live")
+    assert.equal(feishuMessagesProgressSelection(live).editable, false)
+    assert.equal(
+      feishuStreamingSelection({ step_push_mode: "  " }).mode,
+      "card",
+    )
+  })
+
   it("recognizes additional Feishu instances without changing other channels", () => {
     assert.equal(
       isFeishuInstance({

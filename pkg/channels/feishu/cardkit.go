@@ -58,12 +58,13 @@ type cardKitSnapshot struct {
 }
 
 type cardKitStream struct {
-	c         *FeishuChannel
-	chat      string
-	opts      feishuSendOptions
-	started   time.Time
-	throttle  time.Duration
-	minGrowth int
+	c                  *FeishuChannel
+	chat               string
+	opts               feishuSendOptions
+	started            time.Time
+	throttle           time.Duration
+	minGrowth          int
+	suppressEmptyClose bool
 
 	// Producers only replace the pending snapshot. No lock is held during I/O.
 	mu                                           sync.Mutex
@@ -455,7 +456,8 @@ func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) err
 }
 
 func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) error {
-	if reason == "handled" && s.messageID == "" && s.createErr == nil {
+	if s.messageID == "" && s.createErr == nil &&
+		(reason == "handled" || (s.suppressEmptyClose && reason != "" && s.snapshot.tools == 0 && s.snapshot.progress == "" && s.snapshot.text == "")) {
 		return nil
 	}
 	if err := s.ensure(ctx); err != nil {

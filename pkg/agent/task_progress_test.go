@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -194,6 +195,80 @@ func TestFeishuProgressWithoutModelStreaming(t *testing.T) {
 			view.finalized,
 			len(b.OutboundChan()),
 		)
+	}
+}
+
+type failedProgressProvider struct{ configuredStreamingProvider }
+
+func (p *failedProgressProvider) Chat(
+	context.Context,
+	[]providers.Message,
+	[]providers.ToolDefinition,
+	string,
+	map[string]any,
+) (*providers.LLMResponse, error) {
+	return nil, errors.New("provider refused request")
+}
+
+type failureReceiptProgress struct {
+	recordedTurnStream
+	visible  bool
+	closeErr error
+}
+
+func (s *failureReceiptProgress) Visible() bool { return s.visible }
+
+func (s *failureReceiptProgress) CloseTurn(_ context.Context, reason string) error {
+	s.closed = append(s.closed, reason)
+	return s.closeErr
+}
+
+func TestProgressFailurePublishesOnlyWhenNotVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		visible   bool
+		closeErr  error
+		wantReply bool
+	}{
+		{name: "accepted", visible: true},
+		{name: "unknown", visible: true, closeErr: channels.ErrOutcomeUnknown},
+		{name: "rejected", closeErr: errors.New("edit rejected"), wantReply: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := taskProgressConfig(t)
+			cfg.ModelList[0].Streaming.Enabled = false
+			cfg.Channels["office"] = &config.Channel{
+				Type: config.ChannelFeishu, Enabled: true,
+				Settings: config.RawNode(`{"step_push_mode":"messages","messages_progress":true}`),
+			}
+			if err := config.InitChannelList(cfg.Channels); err != nil {
+				t.Fatal(err)
+			}
+			b := bus.NewMessageBus()
+			al := NewAgentLoop(cfg, b, &failedProgressProvider{})
+			t.Cleanup(al.Close)
+			view := &failureReceiptProgress{visible: tc.visible, closeErr: tc.closeErr}
+			ch := &ordinaryProgressChannel{TurnProgress: view}
+			al.channelManager = &progressTestManager{channel: ch}
+			al.processMessageSync(t.Context(), testInboundMessage(bus.InboundMessage{
+				Channel: "office", SenderID: "sender", ChatID: "chat", MessageID: "om_error", Content: "work",
+			}))
+			if len(view.closed) != 1 || view.closed[0] != "failed" {
+				t.Fatalf("progress close reasons: %v", view.closed)
+			}
+			wantReplies := 0
+			if tc.wantReply {
+				wantReplies = 1
+			}
+			if got := len(b.OutboundChan()); got != wantReplies {
+				t.Fatalf("queued errors=%d, want %d", got, wantReplies)
+			}
+			if tc.wantReply {
+				if out := <-b.OutboundChan(); out.Content == "" || out.Context.ChatID != "chat" {
+					t.Fatalf("unexpected error reply: %+v", out)
+				}
+			}
+		})
 	}
 }
 

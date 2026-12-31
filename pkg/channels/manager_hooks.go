@@ -289,7 +289,11 @@ func (m *Manager) InvokeTypingStop(channel, chatID string) {
 // RecordReactionUndo registers a reaction undo function for later invocation.
 // Implements PlaceholderRecorder.
 func (m *Manager) RecordReactionUndo(channel, chatID string, undo func()) {
-	key := channel + ":" + chatID
+	m.recordMessageReaction(channel, chatID, "", undo)
+}
+
+func (m *Manager) recordMessageReaction(channel, chatID, messageID string, undo func()) {
+	key := reactionKey{chat: channel + ":" + chatID, messageID: messageID}
 	m.reactionUndos.Store(key, reactionEntry{undo: undo, createdAt: time.Now()})
 }
 
@@ -360,7 +364,7 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 			m.streamActive.Store(streamKey, time.Now())
 		} else {
 			m.InvokeTypingStop(channelName, chatID)
-			m.undoReaction(placeholderKey)
+			m.undoReaction(reactionKey{chat: placeholderKey})
 		}
 	}
 
@@ -371,7 +375,7 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 			m.streamAuxiliaryTombstones.Store(streamKey, time.Now())
 			if turnID != "" {
 				m.InvokeTypingStop(channelName, chatID)
-				m.undoReaction(placeholderKey)
+				m.undoReaction(reactionKey{chat: placeholderKey})
 			}
 		})
 		return &managedTurnStream{TurnStreamer: managed, finish: finish}, true

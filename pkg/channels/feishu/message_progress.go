@@ -20,6 +20,11 @@ const (
 	messageProgressTimeout  = 5 * time.Second
 )
 
+// MessageScopedReactions keeps overlapping progress messages independent.
+func (c *FeishuChannel) MessageScopedReactions() bool {
+	return c.messagesProgressEnabled()
+}
+
 func (c *FeishuChannel) messagesProgressEnabled() bool {
 	return c.config != nil && c.config.MessagesProgress && isMessagesOnlyPushMode(c.config.StepPushMode)
 }
@@ -40,7 +45,7 @@ func (c *FeishuChannel) BeginTaskProgress(ctx context.Context, started time.Time
 		return nil
 	}
 	s := &messageProgress{
-		channel: c, chatID: in.ChatID, turnID: turnID, opts: opts, started: started,
+		channel: c, chatID: in.ChatID, turnID: turnID, inboundID: in.MessageID, opts: opts, started: started,
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	var placeholder string
@@ -54,18 +59,19 @@ func (c *FeishuChannel) BeginTaskProgress(ctx context.Context, started time.Time
 // Only the worker writes the message ID until done closes. Finalization waits
 // for any in-flight write so a late update can never replace the answer.
 type messageProgress struct {
-	channel        *FeishuChannel
-	chatID, turnID string
-	opts           feishuSendOptions
-	started        time.Time
-	stop, done     chan struct{}
-	messageID      string
-	once           sync.Once
-	result         error
+	channel                   *FeishuChannel
+	chatID, turnID, inboundID string
+	opts                      feishuSendOptions
+	started                   time.Time
+	stop, done                chan struct{}
+	messageID                 string
+	once                      sync.Once
+	result                    error
 
-	mu             sync.Mutex
-	round, tools   int
-	label, summary string
+	mu              sync.Mutex
+	round, tools    int
+	label, summary  string
+	failureRejected bool
 }
 
 func (s *messageProgress) Stage(_ context.Context, stage bus.StreamStage) {
@@ -167,7 +173,9 @@ func (s *messageProgress) refresh(ctx context.Context, text string) bool {
 func (s *messageProgress) Visible() bool {
 	select {
 	case <-s.done:
-		return s.messageID != ""
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.messageID != "" && !s.failureRejected
 	default:
 		return false
 	}
@@ -185,6 +193,7 @@ func (s *messageProgress) finish(ctx context.Context, reason, content string) er
 	s.once.Do(func() {
 		close(s.stop)
 		<-s.done
+		defer s.channel.UndoMessageReaction(s.chatID, s.inboundID)
 		if ctx.Err() != nil && reason == "done" {
 			reason = "stopped"
 			s.result = ctx.Err()
@@ -218,6 +227,11 @@ func (s *messageProgress) finish(ctx context.Context, reason, content string) er
 			err = s.channel.DeleteMessage(cleanup, s.chatID, s.messageID)
 		}
 		if err != nil {
+			if reason == "failed" && !errors.Is(err, channels.ErrOutcomeUnknown) {
+				s.mu.Lock()
+				s.failureRejected = true
+				s.mu.Unlock()
+			}
 			logger.WarnCF("feishu", "Task progress cleanup failed", map[string]any{
 				"turn_id": s.turnID, "message_id": s.messageID, "reason": reason,
 			})

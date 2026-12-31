@@ -277,6 +277,17 @@ func TestCardKitReopenAndMonotonicSequence(t *testing.T) {
 	}
 }
 
+func TestCardKitProgressYieldsToAnswerAtBudget(t *testing.T) {
+	p := cardKitSnapshot{final: true, progress: "正在核对资料"}
+	p.text = strings.Repeat("a", cardKitBudget-len(encodeCardKit(p, true)))
+	first, rest := cardKitFit(p)
+	data := encodeCardKit(first, false)
+	if len(data) > cardKitBudget || strings.Contains(data, "collapsible_panel") || first.text != p.text ||
+		len(rest) != 0 {
+		t.Fatalf("answer should exactly fit without the panel: bytes=%d continuations=%d", len(data), len(rest))
+	}
+}
+
 func TestCardKitLongTextAndStages(t *testing.T) {
 	h, url := newCardKitTestServer(t)
 	s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
@@ -287,6 +298,7 @@ func TestCardKitLongTextAndStages(t *testing.T) {
 		s.Stage(ctx, bus.StreamStage{Round: i, Tool: "secret read /private", ShowTools: false, Done: true})
 		s.Stage(ctx, bus.StreamStage{Round: i, Done: true})
 	}
+	s.Stage(ctx, bus.StreamStage{Progress: "已完成资料核对"})
 	text := strings.Repeat("长内容\n", 5000)
 	if err := s.Finalize(ctx, text); err != nil {
 		t.Fatal(err)

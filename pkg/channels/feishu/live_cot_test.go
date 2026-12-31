@@ -121,6 +121,145 @@ func TestLiveCotCoalescesPublicProgressAtFinish(t *testing.T) {
 	}
 }
 
+func TestLiveCotMixedProgressAndFailedToolsAtFinish(t *testing.T) {
+	for _, progressFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("progress_first_%t", progressFirst), func(t *testing.T) {
+			srv := newFeishuTestServer(t)
+			entered, release := make(chan struct{}), make(chan struct{})
+			srv.cotReply = func(req feishuTestRequest) string {
+				if req.path == feishuCotAPIPath && req.method == http.MethodPost {
+					close(entered)
+					<-release
+				}
+				return ""
+			}
+			_, stream := openLiveTurn(t, srv)
+			ctx := t.Context()
+			stream.Stage(ctx, bus.StreamStage{Round: 1})
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("native progress creation did not start")
+			}
+			progress := func() {
+				stream.Stage(ctx, bus.StreamStage{Progress: "旧摘要"})
+				stream.Stage(ctx, bus.StreamStage{Progress: "最新摘要"})
+			}
+			tools := func() {
+				for i := range 7 {
+					stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true})
+					stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true, Done: true, Failed: i == 1})
+				}
+			}
+			if progressFirst {
+				progress()
+				tools()
+			} else {
+				tools()
+				progress()
+			}
+			close(release)
+			if err := stream.Finalize(ctx, "answer"); !errors.Is(err, bus.ErrStreamFallback) {
+				t.Fatal(err)
+			}
+			var data strings.Builder
+			for _, req := range srv.cotWrites() {
+				body, _ := json.Marshal(req.body)
+				data.Write(body)
+			}
+			for _, want := range []string{"进度：最新摘要", "未完成：读取资料 × 7"} {
+				if !strings.Contains(data.String(), want) {
+					t.Fatalf("missing %q: %s", want, data.String())
+				}
+			}
+			if strings.Contains(data.String(), "旧摘要") || strings.Contains(data.String(), "read_file") {
+				t.Fatalf("unexpected progress: %s", data.String())
+			}
+		})
+	}
+}
+
+func TestLiveCotRejectedCreatePreservesAggregatedStages(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv.cotReply = func(req feishuTestRequest) string {
+		if req.path == feishuCotAPIPath && req.method == http.MethodPost {
+			close(entered)
+			<-release
+			return `{"code":999,"msg":"rejected"}`
+		}
+		return ""
+	}
+	_, stream := openLiveTurn(t, srv)
+	ctx := t.Context()
+	stream.Stage(ctx, bus.StreamStage{Round: 1})
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("native progress creation did not start")
+	}
+	for i := range 7 {
+		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true})
+		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true, Done: true, Failed: i == 2})
+	}
+	stream.Stage(ctx, bus.StreamStage{Round: 4, Tool: "write_file", ShowTools: true})
+	stream.Stage(ctx, bus.StreamStage{Round: 4, Tool: "write_file", ShowTools: true, Done: true})
+	stream.Stage(ctx, bus.StreamStage{Progress: "旧摘要"})
+	stream.Stage(ctx, bus.StreamStage{Progress: "最新摘要"})
+	close(release)
+	if err := stream.Finalize(ctx, "最终回答"); err != nil {
+		t.Fatal(err)
+	}
+	var data strings.Builder
+	for _, req := range srv.snapshot() {
+		if strings.Contains(req.path, "/cards/card_1") {
+			body, _ := json.Marshal(req.body)
+			data.Write(body)
+		}
+	}
+	for _, want := range []string{"4 轮推理", "8 次工具", "未完成：读取资料 × 7", "已更新内容", "最新摘要", "最终回答"} {
+		if !strings.Contains(data.String(), want) {
+			t.Fatalf("missing %q: %s", want, data.String())
+		}
+	}
+	for _, forbidden := range []string{"旧摘要", "read_file", "write_file"} {
+		if strings.Contains(data.String(), forbidden) {
+			t.Fatalf("unexpected %q: %s", forbidden, data.String())
+		}
+	}
+}
+
+func TestLiveCotRejectedCreateRoundAloneDoesNotCreateCard(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv.cotReply = func(req feishuTestRequest) string {
+		if req.path == feishuCotAPIPath && req.method == http.MethodPost {
+			close(entered)
+			<-release
+			return `{"code":999,"msg":"rejected"}`
+		}
+		return ""
+	}
+	_, stream := openLiveTurn(t, srv)
+	stream.Stage(t.Context(), bus.StreamStage{Round: 2})
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("native progress creation did not start")
+	}
+	close(release)
+	<-stream.(*liveCotStreamer).done
+	stream.Cancel(t.Context())
+	if len(srv.requestsMatching(http.MethodPost, func(path string) bool {
+		return path == "/open-apis/cardkit/v1/cards" || path == "/open-apis/im/v1/messages"
+	})) != 0 {
+		t.Fatal("round alone created a fallback card")
+	}
+}
+
 func TestLiveCotKeepsAnswerOutsideProcess(t *testing.T) {
 	srv := newFeishuTestServer(t)
 	progress := make(chan struct{}, 1)

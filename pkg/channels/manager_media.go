@@ -40,7 +40,7 @@ func (m *Manager) preSendMedia(ctx context.Context, name string, msg bus.Outboun
 	}
 
 	// 2. Undo reaction
-	m.undoReaction(key)
+	m.undoDeliveryReaction(key, msg.Context.MessageID)
 
 	// 3. Clear any finalized stream markers for this chat before media delivery.
 	m.streamActive.LoadAndDelete(streamKey)

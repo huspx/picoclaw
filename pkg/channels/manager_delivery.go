@@ -14,11 +14,18 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
-func (m *Manager) undoReaction(key string) {
+func (m *Manager) undoReaction(key reactionKey) {
 	if v, loaded := m.reactionUndos.LoadAndDelete(key); loaded {
 		if entry, ok := v.(reactionEntry); ok {
 			runWithShortTimeout(entry.undo, preSendHookTimeout)
 		}
+	}
+}
+
+func (m *Manager) undoDeliveryReaction(chat, messageID string) {
+	m.undoReaction(reactionKey{chat: chat})
+	if messageID != "" {
+		m.undoReaction(reactionKey{chat: chat, messageID: messageID})
 	}
 }
 
@@ -58,7 +65,7 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 	}
 
 	// 3. Undo reaction
-	m.undoReaction(key)
+	m.undoDeliveryReaction(key, msg.Context.MessageID)
 
 	// 4. If a stream already finalized this turn, skip only the duplicate final
 	// outbound. Earlier queued visible messages must still be delivered.

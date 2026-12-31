@@ -181,6 +181,47 @@ func TestMessagesProgressReceipts(t *testing.T) {
 	}
 }
 
+func TestMessagesProgressFailureReceipts(t *testing.T) {
+	for _, tc := range []struct {
+		name, body  string
+		wantVisible bool
+		wantErr     error
+	}{
+		{name: "accepted", wantVisible: true},
+		{name: "unknown", body: `{}`, wantVisible: true, wantErr: channels.ErrOutcomeUnknown},
+		{name: "rejected", body: `{"code":400}`, wantVisible: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ch, h, ctx := progressTestChannel(t)
+				h.onWrite = func(req feishuTestRequest) string {
+					if req.method == http.MethodPatch {
+						return tc.body
+					}
+					return ""
+				}
+				s := ch.BeginTaskProgress(ctx, time.Now())
+				time.Sleep(31 * time.Second)
+				synctest.Wait()
+				err := s.CloseTurn(ctx, "failed")
+				if (err != nil) != (tc.name != "accepted") || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
+					t.Fatalf("failure receipt: %v", err)
+				}
+				if got := s.Visible(); got != tc.wantVisible {
+					t.Fatalf("visible=%t, want %t", got, tc.wantVisible)
+				}
+				if len(h.writes) != 2 || h.writes[1].method != http.MethodPatch {
+					t.Fatalf("unexpected writes: %+v", h.writes)
+				}
+				content, _ := h.writes[1].body["content"].(string)
+				if !strings.Contains(content, "任务未完成") {
+					t.Fatalf("unexpected failure message: %s", content)
+				}
+			})
+		})
+	}
+}
+
 func TestMessagesProgressOwnsPlaceholderAndStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ch, h, ctx := progressTestChannel(t)
@@ -204,6 +245,64 @@ func TestMessagesProgressOwnsPlaceholderAndStops(t *testing.T) {
 		if !strings.Contains(content, "任务已停止") {
 			t.Fatal("still showing progress after stop")
 		}
+	})
+}
+
+func TestMessageProgressUndoesOnlyItsOwnReaction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ch, h, ctx := progressTestChannel(t)
+		b := bus.NewMessageBus()
+		ch.BaseChannel = channels.NewBaseChannel("office", ch.config, b, []string{"sender"})
+		ch.SetOwner(ch)
+		ch.SetRunning(true)
+		ch.SetPlaceholderRecorder(&channels.Manager{})
+		h.onWrite = func(req feishuTestRequest) string {
+			if strings.HasSuffix(req.path, "/reactions") {
+				return `{"code":0,"data":{"reaction_id":"reaction"}}`
+			}
+			return ""
+		}
+		start := func(id string) bus.TurnProgress {
+			in := bus.InboundContext{ChatType: "group", SenderID: "sender", MessageID: id}
+			if err := ch.HandleInboundContext(ctx, "oc_group", "work", nil, in); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case msg := <-b.InboundChan():
+				target := bus.WithStreamTarget(bus.WithStreamTurnID(ctx, "turn-"+id), &msg.Context)
+				return ch.BeginTaskProgress(target, time.Now())
+			default:
+				t.Fatal("missing inbound message")
+				return nil
+			}
+		}
+		first := start("om_first")
+		time.Sleep(31 * time.Second)
+		synctest.Wait()
+		second := start("om_second")
+		if err := first.Finalize(ctx, "answer"); err != nil {
+			t.Fatal(err)
+		}
+		if err := first.CloseTurn(ctx, "handled"); err != nil {
+			t.Fatal(err)
+		}
+		assertDeleted := func(want string) {
+			t.Helper()
+			var deleted []string
+			for _, req := range h.writes {
+				if req.method == http.MethodDelete {
+					deleted = append(deleted, strings.TrimPrefix(req.path, "/open-apis/im/v1/messages/"))
+				}
+			}
+			if strings.Join(deleted, ",") != want {
+				t.Fatalf("unexpected reaction cleanup %v, want %s", deleted, want)
+			}
+		}
+		assertDeleted("om_first/reactions/reaction")
+		if err := second.CloseTurn(ctx, "stopped"); err != nil {
+			t.Fatal(err)
+		}
+		assertDeleted("om_first/reactions/reaction,om_second/reactions/reaction")
 	})
 }
 
