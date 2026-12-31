@@ -22,8 +22,19 @@ func (s *cardKitStream) sendContinuations(ctx context.Context, parts []string) e
 }
 
 func (s *cardKitStream) sendContinuationsPaced(ctx context.Context, parts []string, interval time.Duration) error {
+	return s.sendPaced(ctx, len(parts), interval, func(i int) (string, error) {
+		return s.c.sendTextWithOptions(ctx, s.chat, parts[i], s.opts)
+	})
+}
+
+func (s *cardKitStream) sendPaced(
+	ctx context.Context,
+	count int,
+	interval time.Duration,
+	send func(int) (string, error),
+) error {
 	var lastAttempt time.Time
-	for i, part := range parts {
+	for i := range count {
 		var receipt string
 		var sendErr error
 		for attempt := 0; ; attempt++ {
@@ -45,7 +56,7 @@ func (s *cardKitStream) sendContinuationsPaced(ctx context.Context, parts []stri
 				break
 			}
 			lastAttempt = time.Now()
-			receipt, sendErr = s.c.sendTextWithOptions(ctx, s.chat, part, s.opts)
+			receipt, sendErr = send(i)
 			if sendErr == nil {
 				break
 			}
@@ -60,7 +71,7 @@ func (s *cardKitStream) sendContinuationsPaced(ctx context.Context, parts []stri
 			}
 		}
 		if sendErr != nil {
-			return fmt.Errorf("continuation %d of %d after %d confirmed parts: %w", i+1, len(parts), i+1, sendErr)
+			return fmt.Errorf("continuation %d of %d after %d confirmed parts: %w", i+1, count, i+1, sendErr)
 		}
 		logger.DebugCF(
 			"feishu",

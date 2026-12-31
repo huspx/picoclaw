@@ -23,6 +23,13 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+func publicToolArguments(name string, args map[string]any) map[string]any {
+	if name == "message" && args["purpose"] == "inline" {
+		return map[string]any{"purpose": "inline"}
+	}
+	return args
+}
+
 func toolErrorSummary(result *tools.ToolResult) string {
 	if result == nil || !result.IsError {
 		return ""
@@ -224,7 +231,7 @@ toolLoop:
 				if toolReq != nil && toolReq.HookResult != nil {
 					hookResult := toolReq.HookResult
 
-					argsJSON, _ := json.Marshal(toolArgs)
+					argsJSON, _ := json.Marshal(publicToolArguments(toolName, toolArgs))
 					argsPreview := utils.Truncate(string(argsJSON), 200)
 					logger.InfoCF("agent", fmt.Sprintf("Tool call (hook respond): %s(%s)", toolName, argsPreview),
 						map[string]any{
@@ -238,7 +245,7 @@ toolLoop:
 						ts.eventMeta("runTurn", "turn.tool.start"),
 						ToolExecStartPayload{
 							Tool:      toolName,
-							Arguments: cloneEventArguments(toolArgs),
+							Arguments: cloneEventArguments(publicToolArguments(toolName, toolArgs)),
 						},
 					)
 
@@ -443,7 +450,7 @@ toolLoop:
 			continue
 		}
 
-		argsJSON, _ := json.Marshal(toolArgs)
+		argsJSON, _ := json.Marshal(publicToolArguments(toolName, toolArgs))
 		argsPreview := utils.Truncate(string(argsJSON), 200)
 		logger.InfoCF("agent", fmt.Sprintf("Tool call: %s(%s)", toolName, argsPreview),
 			map[string]any{
@@ -456,7 +463,7 @@ toolLoop:
 			ts.eventMeta("runTurn", "turn.tool.start"),
 			ToolExecStartPayload{
 				Tool:      toolName,
-				Arguments: cloneEventArguments(toolArgs),
+				Arguments: cloneEventArguments(publicToolArguments(toolName, toolArgs)),
 			},
 		)
 
@@ -569,6 +576,9 @@ toolLoop:
 		})
 		if toolName == "message" && channelTypeForTurn(p.Cfg, ts.channel) == config.ChannelFeishu {
 			execCtx = p.withMessageProgress(execCtx, ts, exec)
+		}
+		if ts.inline != nil && inlineStream(exec.turnStream) != nil {
+			execCtx = ts.withInlineTool(execCtx, toolName)
 		}
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,
@@ -806,6 +816,9 @@ func (p *Pipeline) finalizeToolExecutionResult(
 	}
 
 	if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
+		if ts.inline != nil && !toolResult.IsError && inlineStream(exec.turnStream) != nil {
+			ts.inline.recordMedia(al.mediaStore, toolName, toolResult.Media, ts.media)
+		}
 		toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
 	}
 
@@ -846,7 +859,8 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		)
 	}
 	toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
-	if !p.isProgressCall(ts, toolName, toolArgs) {
+	inlineCall := toolName == "message" && toolArgs["purpose"] == "inline"
+	if !inlineCall && !p.isProgressCall(ts, toolName, toolArgs) {
 		p.streamToolStage(turnCtx, ts, exec, toolName, true, toolResult.IsError)
 	}
 
@@ -875,6 +889,8 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		// to session history, the restore snapshot or the context manager.
 		if quotedRead {
 			toolResultMsg = toolResultPromptMessage(quotedReadReceipt, tc.ID, nil)
+		} else if inlineCall && !toolResult.IsError {
+			toolResultMsg.Content = inlineRegistrationReceipt
 		}
 		ts.agent.Sessions.AddFullMessage(ts.sessionKey, toolResultMsg)
 		ts.recordPersistedMessage(toolResultMsg)

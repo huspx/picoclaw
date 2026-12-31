@@ -635,6 +635,20 @@ func (s *managedTurnStream) Finalize(ctx context.Context, content string) error 
 	return s.TurnStreamer.Finalize(ctx, content)
 }
 
+func (s *managedTurnStream) SupportsInlineImages() bool {
+	stream, ok := s.TurnStreamer.(bus.InlineStreamer)
+	return ok && stream.SupportsInlineImages()
+}
+
+func (s *managedTurnStream) FinalizeInline(ctx context.Context, parts []bus.InlinePart) error {
+	stream, ok := s.TurnStreamer.(bus.InlineStreamer)
+	if !ok || !stream.SupportsInlineImages() {
+		return fmt.Errorf("channel stream does not support inline images")
+	}
+	defer s.finish()
+	return stream.FinalizeInline(ctx, parts)
+}
+
 func (s *managedTurnStream) CloseTurn(ctx context.Context, reason string) error {
 	defer s.finish()
 	return s.TurnStreamer.CloseTurn(ctx, reason)

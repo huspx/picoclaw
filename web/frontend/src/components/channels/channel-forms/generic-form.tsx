@@ -17,6 +17,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuInlineImagesField } from "./feishu-inline-images-field"
 import { FeishuReplyAttachmentsField } from "./feishu-reply-attachments-field"
 import { FeishuStreamingFields } from "./feishu-streaming-fields"
 import { GroupTriggerConfigField } from "./group-trigger-config-field"
@@ -117,7 +118,10 @@ export function GenericForm({
       !k.startsWith("_") &&
       !SKIP_FIELDS.has(k) &&
       !OBJECT_FIELDS.has(k) &&
-      !(feishuChannel && k === "reply_attachments") &&
+      !(
+        feishuChannel &&
+        (k === "reply_attachments" || k === "inline_images")
+      ) &&
       !(
         feishuStreaming &&
         (k === "step_push_mode" ||
@@ -287,6 +291,7 @@ export function GenericForm({
     advancedFields.length > 0 ||
     feishuStreaming ||
     (feishuChannel && !hiddenFieldSet.has("reply_attachments")) ||
+    (feishuChannel && !hiddenFieldSet.has("inline_images")) ||
     showStreamingConfig ||
     (config.allow_from !== undefined && !hiddenFieldSet.has("allow_from")) ||
     (config.allow_origins !== undefined &&
@@ -389,6 +394,10 @@ export function GenericForm({
                 config={config}
                 onChange={onChange}
               />
+            )}
+
+            {feishuChannel && !hiddenFieldSet.has("inline_images") && (
+              <FeishuInlineImagesField config={config} onChange={onChange} />
             )}
 
             {feishuStreaming && (

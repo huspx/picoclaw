@@ -78,14 +78,39 @@ func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 	if !p.final && text == "" {
 		text = "正在整理回答…"
 	}
-	elements = append(elements, map[string]any{"tag": "markdown", "content": text, "element_id": cardKitAnswerID})
+	if len(p.inline) > 0 {
+		for i, part := range p.inline {
+			if part.key != "" && !minimal {
+				elements = append(
+					elements,
+					map[string]any{
+						"tag":     "img",
+						"img_key": part.key,
+						"alt":     map[string]any{"tag": "plain_text", "content": part.caption},
+					},
+				)
+			} else {
+				content := part.text
+				if part.key != "" {
+					content = part.caption
+				}
+				item := map[string]any{"tag": "markdown", "content": content}
+				if i == 0 {
+					item["element_id"] = cardKitAnswerID
+				}
+				elements = append(elements, item)
+			}
+		}
+	} else {
+		elements = append(elements, map[string]any{"tag": "markdown", "content": text, "element_id": cardKitAnswerID})
+	}
 	if p.reason == "handled" && text == "" && (minimal || (p.tools == 0 && p.progress == "")) {
 		elements[0] = map[string]any{"tag": "markdown", "content": "已完成。"}
 	}
 	raw, _ := json.Marshal(
 		map[string]any{
 			"schema": "2.0",
-			"config": map[string]any{"width_mode": "fill", "streaming_mode": true},
+			"config": map[string]any{"width_mode": "fill", "streaming_mode": !p.continuation},
 			"body":   map[string]any{"elements": elements},
 		},
 	)

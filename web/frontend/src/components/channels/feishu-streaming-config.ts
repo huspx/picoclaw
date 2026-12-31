@@ -12,6 +12,10 @@ export function feishuReplyAttachmentsEnabled(config: ChannelConfig): boolean {
   return config.reply_attachments === true
 }
 
+export function feishuInlineImagesEnabled(config: ChannelConfig): boolean {
+  return config.inline_images === true
+}
+
 function feishuPushMode(value: unknown): string {
   return typeof value === "string"
     ? value.trim().toLowerCase() || "card"

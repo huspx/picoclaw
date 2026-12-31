@@ -78,6 +78,19 @@ func promptBuildRequestForTurn(
 				"Omit purpose for independent messages requested by the user. Return the final answer normally.",
 		})
 	}
+	if ts.inline != nil && !turnProfileSystemPromptOff(ts.profile) {
+		req.Overlays = append(req.Overlays, PromptPart{
+			ID: "output.inline_images", Layer: PromptLayerContext, Slot: PromptSlotOutput,
+			Source: PromptSource{ID: PromptSourceOutputPolicy, Name: "feishu.inline_images"},
+			Title:  "Inline images", Cache: PromptCacheNone,
+			Content: "On a supported CardKit stream, place charts inside the final analysis. " +
+				"For a script, write new PNG/JPEG files directly into $PICOCLAW_INLINE_DIR during synchronous exec. " +
+				"Use message with purpose=inline and media=[{\"path\":\"<returned path or media reference>\",\"type\":\"image\"}] " +
+				"without content or a target. This only registers current-turn images. Copy the returned Markdown markers " +
+				"into the final answer, replacing the alt text with a useful caption. Never invent markers or repeat sent attachments. " +
+				"If unavailable, use an independent attachment when requested.",
+		})
+	}
 	if turnProfileToolAllowed(ts.profile, "send_tts") {
 		req.Overlays = append(req.Overlays, voiceReplyOverlays(ts.agent, currentMessage)...)
 		req.Overlays = append(req.Overlays, autoVoiceReplyOverlays(ts.agent, currentMessage, cfg, ts.channel)...)

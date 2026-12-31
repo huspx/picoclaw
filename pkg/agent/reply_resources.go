@@ -15,13 +15,17 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
-const quotedReadReceipt = "[Quoted attachment read for this turn only. Contents omitted.]"
+const (
+	quotedReadReceipt         = "[Quoted attachment read for this turn only. Contents omitted.]"
+	inlineRegistrationReceipt = "[Images registered for this turn only. Not sent separately.]"
+)
 
 // A context-window retry rebuilds the active tail from persisted receipts.
 // Only the matching live turn can supply their temporary contents.
-func restoreQuotedReadResults(tail, live []providers.Message) {
+func restoreTurnToolResults(tail, live []providers.Message) {
 	for i, msg := range tail {
-		if msg.Role != "tool" || msg.Content != quotedReadReceipt || msg.ToolCallID == "" {
+		if msg.Role != "tool" || (msg.Content != quotedReadReceipt && msg.Content != inlineRegistrationReceipt) ||
+			msg.ToolCallID == "" {
 			continue
 		}
 		for _, result := range live {

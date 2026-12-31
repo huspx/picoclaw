@@ -435,6 +435,30 @@ func TestFeishuReplyAttachmentsInstanceSaveAndClear(t *testing.T) {
 	check(true, true)
 	patch(`{"channel_list":{"feishu_work":{"settings":{"reply_attachments":false}}}}`)
 	check(false, true)
+	patch(
+		`{"channel_list":{"feishu_work":{"settings":{"inline_images":true}},"feishu_team":{"settings":{"inline_images":true}}}}`,
+	)
+	check(false, true)
+	checkInline := func(work, team bool) {
+		t.Helper()
+		cfg, err := config.LoadConfig(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]bool{"feishu_work": work, "feishu_team": team} {
+			var settings config.FeishuSettings
+			if err := cfg.Channels[name].Decode(&settings); err != nil {
+				t.Fatal(err)
+			}
+			if settings.InlineImages != want {
+				t.Errorf("%s inline images = %v, want %v", name, settings.InlineImages, want)
+			}
+		}
+	}
+	checkInline(true, true)
+	patch(`{"channel_list":{"feishu_work":{"settings":{"inline_images":false}}}}`)
+	checkInline(false, true)
+	check(false, true)
 }
 
 func TestHandleGetChannelConfig_MultiBotInstanceMasksSecrets(t *testing.T) {

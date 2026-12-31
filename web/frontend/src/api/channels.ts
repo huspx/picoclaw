@@ -2,6 +2,7 @@ import { requestJson } from "@/api/http"
 
 export type ChannelConfig = Record<string, unknown> & {
   reply_attachments?: boolean
+  inline_images?: boolean
 }
 export type AppConfig = Record<string, unknown>
 

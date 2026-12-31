@@ -1398,13 +1398,12 @@ func (c *FeishuChannel) sendTextWithOptions(
 	return msgID, nil
 }
 
-// sendImage uploads an image and sends it as a message.
-func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.File) (string, error) {
-	// Upload image to get image_key
+// uploadImage uploads an image without publishing a message.
+func (c *FeishuChannel) uploadImage(ctx context.Context, image io.Reader) (string, error) {
 	uploadReq := larkim.NewCreateImageReqBuilder().
 		Body(larkim.NewCreateImageReqBodyBuilder().
 			ImageType("message").
-			Image(file).
+			Image(image).
 			Build()).
 		Build()
 
@@ -1420,8 +1419,15 @@ func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.F
 		return "", fmt.Errorf("feishu image upload: no image_key returned")
 	}
 
-	imageKey := *uploadResp.Data.ImageKey
+	return *uploadResp.Data.ImageKey, nil
+}
 
+// sendImage uploads an image and sends it as a message.
+func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.File) (string, error) {
+	imageKey, err := c.uploadImage(ctx, file)
+	if err != nil {
+		return "", err
+	}
 	// Send image message
 	content, _ := json.Marshal(map[string]string{"image_key": imageKey})
 	req := larkim.NewCreateMessageReqBuilder().

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolResult {
@@ -131,6 +133,35 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		cmd.Dir = cwd
 	}
 
+	inlineDir, recordInline := toolshared.InlineOutput(ctx)
+	var inlineDirInfo os.FileInfo
+	var previousEntries map[string]struct{}
+	var inlineWorkspace string
+	if inlineDir != "" && recordInline != nil {
+		var err error
+		inlineWorkspace, err = filepath.Abs(t.workingDir)
+		if err != nil || t.workingDir == "" || !filepath.IsAbs(inlineDir) {
+			return ErrorResult("invalid inline output directory")
+		}
+		rel, err := filepath.Rel(inlineWorkspace, inlineDir)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			return ErrorResult("invalid inline output directory")
+		}
+		inlineDirInfo, err = os.Lstat(inlineDir)
+		if err != nil || !inlineDirInfo.IsDir() || inlineDirInfo.Mode()&os.ModeSymlink != 0 {
+			return ErrorResult("invalid inline output directory")
+		}
+		entries, err := os.ReadDir(inlineDir)
+		if err != nil {
+			return ErrorResult("cannot read inline output directory")
+		}
+		previousEntries = make(map[string]struct{}, len(entries))
+		for _, entry := range entries {
+			previousEntries[entry.Name()] = struct{}{}
+		}
+		cmd.Env = append(os.Environ(), "PICOCLAW_INLINE_DIR="+inlineDir)
+	}
+
 	prepareCommandForTermination(cmd)
 	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
 	cmd.WaitDelay = 2 * time.Second
@@ -235,9 +266,42 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		}
 	}
 
+	userOutput := output
+	if inlineDirInfo != nil {
+		currentInfo, statErr := os.Lstat(inlineDir)
+		if statErr == nil && currentInfo.IsDir() && os.SameFile(inlineDirInfo, currentInfo) {
+			entries, readErr := os.ReadDir(inlineDir)
+			if readErr == nil {
+				var paths []string
+				for _, entry := range entries {
+					if _, existed := previousEntries[entry.Name()]; existed {
+						continue
+					}
+					path := filepath.Join(inlineDir, entry.Name())
+					info, infoErr := os.Lstat(path)
+					if infoErr != nil || !info.Mode().IsRegular() {
+						continue
+					}
+					rel, relErr := filepath.Rel(inlineWorkspace, path)
+					if relErr != nil || !filepath.IsLocal(rel) {
+						continue
+					}
+					recordInline(path)
+					paths = append(paths, filepath.ToSlash(rel))
+					if len(paths) == 5 {
+						break
+					}
+				}
+				if len(paths) > 0 {
+					userOutput = ""
+					output += "\n\nFiles created for inline registration (not sent):\n" + strings.Join(paths, "\n")
+				}
+			}
+		}
+	}
 	return &ToolResult{
 		ForLLM:  output,
-		ForUser: output,
+		ForUser: userOutput,
 		IsError: false,
 	}
 }

@@ -494,7 +494,7 @@ func (p *Pipeline) CallLLM(
 				ts.persistedMessagesSnapshot(),
 			)
 			if ts.replyResources != nil {
-				restoreQuotedReadResults(protectedTurnTail, currentTurnMessages(exec.messages, exec.currentTurnStart))
+				restoreTurnToolResults(protectedTurnTail, currentTurnMessages(exec.messages, exec.currentTurnStart))
 			}
 			buildMessages := func(trimmedHistory []providers.Message) []providers.Message {
 				fullHistory := append(append([]providers.Message(nil), trimmedHistory...), protectedTurnTail...)
@@ -804,6 +804,10 @@ func (p *Pipeline) CallLLM(
 	}
 	exec.messages = append(exec.messages, assistantMsg)
 	if !ts.opts.NoHistory {
+		if ts.inline != nil && len(ts.inline.registered) > 0 {
+			assistantMsg.Content = inlineCaptions(assistantMsg.Content, true)
+			assistantMsg.ReasoningContent = inlineCaptions(assistantMsg.ReasoningContent, true)
+		}
 		ts.agent.Sessions.AddFullMessage(ts.sessionKey, assistantMsg)
 		ts.recordPersistedMessage(assistantMsg)
 		ts.ingestMessage(turnCtx, al, assistantMsg)

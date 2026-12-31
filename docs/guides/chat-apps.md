@@ -77,6 +77,10 @@ Group history is never read automatically unless `inject_into_context` is enable
 | Channel CLI probes | CLI | Available | `picoclaw channel list [--json]` lists configured channels with `type`, `enabled` and `dm_policy`; `picoclaw channel test [name] [--json]` probes one channel (or all enabled channels) |
 | Pico Web upgrades & native approval cards | Built-in for Pico Web | On | Adds non-image file uploads, session search/rename/export/fork/truncate, and native in-chat approval cards via `POST /pico/approval` and WebSocket `approval.resolve` |
 
+## Feishu inline charts
+
+Enable `channels.<id>.settings.inline_images` (off by default), model and channel streaming, and `tools.message.media_enabled`. Allow `message` for this chat. On a CardKit reply, `message` with `purpose=inline` registers a current-turn PNG or JPEG for placement in the final answer. It sends nothing on its own. Native `live`, `messages` and non-streaming replies require an explicit attachment. Ordinary `message` attachments and `send_file` still send separately.
+
 ## New IM capabilities in 1.3.1
 
 | Feature | Configuration | Default | Notes |

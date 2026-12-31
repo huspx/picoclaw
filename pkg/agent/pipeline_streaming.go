@@ -345,6 +345,7 @@ func finalizeConfiguredStreamingLLM(
 	exec *turnExecution,
 	content string,
 	contextUsage *bus.ContextUsage,
+	parts []bus.InlinePart,
 ) error {
 	if exec != nil && exec.turnStream != nil {
 		// A pre-visible provider failure may have finished via a non-streaming
@@ -352,7 +353,12 @@ func finalizeConfiguredStreamingLLM(
 		stream := exec.turnStream
 		exec.turnStream = nil
 		exec.streamingPublisher = nil
-		err := stream.Finalize(ctx, content)
+		var err error
+		if rich := inlineStream(stream); len(parts) != 0 && rich != nil {
+			err = rich.FinalizeInline(ctx, parts)
+		} else {
+			err = stream.Finalize(ctx, content)
+		}
 		if err != nil && !errors.Is(err, bus.ErrStreamFallback) {
 			return turnStreamError{configuredStreamingVisibleError{err: err}}
 		}
@@ -520,6 +526,12 @@ func (p *streamingChunkPublisher) Update(ctx context.Context, accumulated string
 		return
 	}
 	accumulated = GuardAssistantText(accumulated, p.language)
+	if p.ts != nil && p.ts.inline != nil && len(p.ts.inline.registered) > 0 {
+		accumulated = inlineCaptions(accumulated, false)
+		if strings.TrimSpace(accumulated) == "" {
+			return
+		}
+	}
 	if !p.published && p.ts != nil && p.ts.matchesConfirmedText(accumulated, true) {
 		return
 	}

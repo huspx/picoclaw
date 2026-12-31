@@ -191,7 +191,7 @@ func TestReplyResourceRetryRestoresOnlyActiveRead(t *testing.T) {
 		{Role: "tool", ToolCallID: "active", Content: quotedReadReceipt},
 	}
 	_, tail := splitHistoryForActiveTurn(persisted, persisted[1:])
-	restoreQuotedReadResults(tail, []providers.Message{
+	restoreTurnToolResults(tail, []providers.Message{
 		{Role: "tool", ToolCallID: "other", Content: "other document"},
 		{Role: "tool", ToolCallID: "active", Content: "current document"},
 	})

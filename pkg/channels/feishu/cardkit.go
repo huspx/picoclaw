@@ -49,6 +49,8 @@ type cardKitStep struct {
 
 type cardKitSnapshot struct {
 	text                 string
+	inline               []cardKitInlinePart
+	continuation         bool
 	progress             string
 	steps                []cardKitStep
 	rounds, tools, older int
@@ -389,11 +391,22 @@ func (s *cardKitStream) flush(ctx context.Context) error {
 }
 
 func (s *cardKitStream) Finalize(ctx context.Context, content string) error {
-	return s.finish(ctx, content, "")
+	return s.finish(ctx, content, "", nil)
+}
+
+func (s *cardKitStream) SupportsInlineImages() bool {
+	return s.c != nil && s.c.config != nil && s.c.config.InlineImages
+}
+
+func (s *cardKitStream) FinalizeInline(ctx context.Context, parts []bus.InlinePart) error {
+	if !s.SupportsInlineImages() {
+		return fmt.Errorf("feishu: inline images unavailable")
+	}
+	return s.finish(ctx, "", "", parts)
 }
 
 func (s *cardKitStream) CloseTurn(ctx context.Context, reason string) error {
-	return s.finish(ctx, "", reason)
+	return s.finish(ctx, "", reason, nil)
 }
 
 func (s *cardKitStream) Cancel(ctx context.Context) {
@@ -404,7 +417,7 @@ func (s *cardKitStream) Cancel(ctx context.Context) {
 	}
 }
 
-func (s *cardKitStream) finish(ctx context.Context, content, reason string) error {
+func (s *cardKitStream) finish(ctx context.Context, content, reason string, parts []bus.InlinePart) error {
 	s.mu.Lock()
 	if s.finished {
 		s.mu.Unlock()
@@ -420,7 +433,20 @@ func (s *cardKitStream) finish(ctx context.Context, content, reason string) erro
 	s.mu.Unlock()
 	defer close(s.done)
 	<-s.workerDone
-	s.result = s.finishCard(ctx, content, reason)
+	var inline []cardKitInlinePart
+	if len(parts) > 0 && ctx.Err() == nil {
+		inline = s.prepareInline(ctx, parts)
+	}
+	if len(parts) > 0 && ctx.Err() != nil {
+		s.result = ctx.Err()
+		if s.cardID != "" {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+			s.result = errors.Join(s.result, s.settings(cleanup, false))
+			cancel()
+		}
+	} else {
+		s.result = s.finishCard(ctx, content, reason, inline)
+	}
 	if s.result != nil {
 		logger.WarnCF("feishu", "CardKit final delivery incomplete", s.logFields(s.result))
 	}
@@ -455,7 +481,7 @@ func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) err
 	return errors.Join(updateErr, s.settings(ctx, false))
 }
 
-func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) error {
+func (s *cardKitStream) finishCard(ctx context.Context, content, reason string, inline []cardKitInlinePart) error {
 	if s.messageID == "" && s.createErr == nil &&
 		(reason == "handled" || (s.suppressEmptyClose && reason != "" && s.snapshot.tools == 0 && s.snapshot.progress == "" && s.snapshot.text == "")) {
 		return nil
@@ -481,7 +507,16 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	if reason != "" && reason != "handled" {
 		p.text = s.confirmedText
 	}
-	first, rest := cardKitFit(p)
+	var first cardKitSnapshot
+	var rest []string
+	var continuations []cardKitSnapshot
+	if len(inline) > 0 {
+		p.inline = inline
+		cards := cardKitFitInline(p)
+		first, continuations = cards[0], cards[1:]
+	} else {
+		first, rest = cardKitFit(p)
+	}
 	err := s.updateCard(ctx, encodeCardKit(first, false))
 	if err != nil && !errors.Is(err, channels.ErrOutcomeUnknown) && ctx.Err() == nil {
 		// A simpler replacement can recover from a rejected layout. Never
@@ -490,7 +525,8 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	}
 	s.mu.Lock()
 	if err == nil {
-		s.visible, s.unknown = first.text != "" || reason == "failed" || reason == "stopped", false
+		s.visible, s.unknown = len(first.inline) > 0 || first.text != "" || reason == "failed" ||
+			reason == "stopped", false
 	} else if errors.Is(err, channels.ErrOutcomeUnknown) {
 		s.unknown = true
 	}
@@ -517,6 +553,9 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) 
 	// A failed close must not replay the first part or discard remaining text.
 	if closeErr != nil {
 		logger.WarnCF("feishu", "CardKit close_unknown", s.logFields(closeErr))
+	}
+	if len(continuations) > 0 {
+		return s.sendInlineContinuations(ctx, continuations)
 	}
 	return s.sendContinuations(ctx, rest)
 }

@@ -528,6 +528,12 @@ func TestLoadConfig_FeishuReplyAttachmentsDefaultsOff(t *testing.T) {
 	if settings.ReplyAttachments {
 		t.Fatal("legacy configuration unexpectedly enables reply attachments")
 	}
+	if settings.InlineImages {
+		t.Fatal("legacy configuration unexpectedly enables inline images")
+	}
+	if settings.AppID != "legacy" {
+		t.Fatalf("legacy app_id = %q, want legacy", settings.AppID)
+	}
 }
 
 func TestLoadConfig_EvolutionEnabledWithoutModeUsesObserveSemantics(t *testing.T) {
