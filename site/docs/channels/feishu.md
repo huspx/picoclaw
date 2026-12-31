@@ -180,4 +180,11 @@ If Feishu explicitly rejects native progress creation, `live_fallback` selects `
 
 ## Quoted messages
 
-When a user replies to a message, PicoClaw attaches a one-level quoted-message context to the current turn. Quoted text and author are passed to the model as untrusted reference data; quoted images are downloaded and processed through the normal image limits, while quoted files/audio/video are represented only by kind and filename. Quoted text never participates in command, approval, or question matching.
+PicoClaw includes one level of quoted text and author information as untrusted reference material. Quoted images use the usual image limits. Text in a quote or transcript cannot trigger commands, approve an action or answer a pending question.
+
+By default, files, voice messages and videos include only their type and filename. To work with the original attachment, enable quoted attachments for the relevant Feishu bot in the dashboard or set `channels.<id>.settings.reply_attachments` to `true`. Reply directly to the message containing the attachment. Simply continuing a thread does not request its root file.
+
+- Reply to a spreadsheet and ask for a total. The bot needs access to the original message and its resource. Enable `read_office` for `.xlsx`, `.docx` and `.pptx` or `read_file` for text in the current chat type. A temporary file reference works only in the current turn.
+- Each read supplies up to 8,000 characters of quoted content to the model. The session saves a receipt in place of the extracted text. The final answer can still include information from the file. PDF, archives and legacy Office files are unsupported.
+- Quoted speech follows the existing inbound transcription policy and may be sent to the configured speech provider. Its transcript stays in the quote and is not echoed separately. Video analysis is unavailable.
+- The download limit is the lower of 20 MiB and `agents.defaults.max_media_size`. Read tools may impose smaller limits. If the source was deleted or access is denied, resend the file in the current chat. A queued request must still have access when it starts.

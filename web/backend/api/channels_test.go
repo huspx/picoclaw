@@ -383,6 +383,60 @@ func TestChannelAgentBindingRejectsUnknownAgent(t *testing.T) {
 	}
 }
 
+func TestFeishuReplyAttachmentsInstanceSaveAndClear(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+
+	h := NewHandler(configPath)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	for _, name := range []string{"feishu_work", "feishu_team"} {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/api/channels/instances",
+			bytes.NewBufferString(`{"name":"`+name+`","type":"feishu"}`),
+		)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %s: status %d", name, rec.Code)
+		}
+	}
+	patch := func(body string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPatch, "/api/config", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH status = %d, body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	check := func(work, team bool) {
+		t.Helper()
+		cfg, err := config.LoadConfig(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]bool{"feishu_work": work, "feishu_team": team} {
+			var settings config.FeishuSettings
+			if err := cfg.Channels[name].Decode(&settings); err != nil {
+				t.Fatal(err)
+			}
+			if settings.ReplyAttachments != want {
+				t.Errorf("%s reply attachments = %v, want %v", name, settings.ReplyAttachments, want)
+			}
+		}
+	}
+	patch(
+		`{"channel_list":{"feishu_work":{"settings":{"reply_attachments":true}},"feishu_team":{"settings":{"reply_attachments":true}}}}`,
+	)
+	check(true, true)
+	patch(`{"channel_list":{"feishu_work":{"settings":{"reply_attachments":false}}}}`)
+	check(false, true)
+}
+
 func TestHandleGetChannelConfig_MultiBotInstanceMasksSecrets(t *testing.T) {
 	configPath, cleanup := setupOAuthTestEnv(t)
 	defer cleanup()

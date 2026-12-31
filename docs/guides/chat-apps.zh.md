@@ -83,7 +83,8 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 
 | 能力 | 配置 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| 统一引用消息上下文 | 无需配置 | 支持渠道默认开启 | QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书会把一层引用消息快照附加到当前 turn。模型收到包含引用文字/作者的 `<im_reply_to>` 块；引用图片下载到 MediaStore 并沿用现有图片限制，引用文件/语音/视频只显示类型和文件名。引用内容不参与命令、审批、问题回答或批量输入判定。Slack、OneBot、Matrix、钉钉已于 1.4.0 接入（共 11 个渠道）；目前仅剩企业微信自建应用（`wecomapp`）、Email、LINE 暂不支持，见 `docs/design/im-reply-reference-followup.zh.md`。 |
+| 统一引用消息上下文 | 无需配置 | 支持渠道默认开启 | QQ 原生（群聊/C2C）、企业微信 AI Bot、微信个人号、WhatsApp Native、Telegram、Discord、飞书、Slack、OneBot、Matrix 和钉钉支持一层引用。引用文字和作者进入 `<im_reply_to>`，图片沿用现有图片限制，其他附件默认只显示类型和文件名。引用内容不参与命令、审批、问题回答或批量输入判定。 |
+| 飞书引用附件 | `channels.<id>.settings.reply_attachments` | 关闭 | 直接回复文件时，已授权的 `read_file` 可读取文本，`read_office` 可读取 `.xlsx`、`.docx`、`.pptx`。每次最多向模型提供 8000 个字符，历史保留读取回执和最终回答。引用语音遵循入站转写策略，可能发送至已配置的转写服务。暂不支持视频分析。 |
 
 ### 1.3.0 新增 IM 能力
 

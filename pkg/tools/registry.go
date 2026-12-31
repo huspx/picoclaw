@@ -12,6 +12,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 type ToolEntry struct {
@@ -460,7 +461,12 @@ func (r *ToolRegistry) ExecuteWithContext(
 		}
 	}
 
-	result = normalizeToolResult(result, name, r.mediaStore, channel, chatID)
+	store := r.mediaStore
+	if toolshared.IsReplyRead(name, args) {
+		// Inline data in a quoted document must not become a separate media attachment.
+		store = nil
+	}
+	result = normalizeToolResult(result, name, store, channel, chatID)
 
 	duration := time.Since(start)
 

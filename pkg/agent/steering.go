@@ -196,6 +196,11 @@ func (r steeringRoute) matches(other steeringRoute) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
+	// Injection only carries providers.Message. Preserve the original sender,
+	// resource authorization and reply target by reserving a separate turn.
+	if needsReplyAttachment(a) || needsReplyAttachment(b) {
+		return false
+	}
 	if a.Channel != b.Channel || a.ChatID != b.ChatID || r.threaded != other.threaded {
 		return false
 	}
@@ -440,6 +445,11 @@ func (al *AgentLoop) continueWithSteeringMessages(
 	}
 	if inbound != nil {
 		dispatch.InboundContext = inbound
+		if len(steeringMsgs) == 1 && needsReplyAttachment(inbound) {
+			dispatch.UserMessage = steeringMsgs[0].Content
+			dispatch.Media = steeringMsgs[0].Media
+			steeringMsgs = nil
+		}
 	} else if channel != "" || chatID != "" {
 		dispatch.InboundContext = &bus.InboundContext{
 			Channel:  channel,

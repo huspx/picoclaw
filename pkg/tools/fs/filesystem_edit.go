@@ -104,7 +104,7 @@ func (t *ReadFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to read.",
+				"description": "Path to the file to read, or a reply:// attachment reference for this request.",
 			},
 			"offset": map[string]any{
 				"type":        "integer",
@@ -127,7 +127,7 @@ func (t *ReadFileLinesTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to read.",
+				"description": "Path to the file to read, or a reply:// attachment reference for this request.",
 			},
 			"start_line": map[string]any{
 				"type":        "integer",
@@ -143,11 +143,16 @@ func (t *ReadFileLinesTool) Parameters() map[string]any {
 	}
 }
 
-func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) (result *ToolResult) {
 	path, ok := args["path"].(string)
 	if !ok {
 		return ErrorResult("path is required")
 	}
+	readPath, attachment, authorized := resolveReplyPath(ctx, path)
+	if !authorized {
+		return ErrorResult("reply attachment is unavailable or unauthorized")
+	}
+	defer hideReplyReadError(&result, attachment)
 
 	// offset (optional, default 0)
 	offset, err := getInt64Arg(args, "offset", 0)
@@ -170,7 +175,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		length = t.maxSize
 	}
 
-	file, err := t.fs.Open(path)
+	file, err := t.fs.Open(readPath)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
@@ -185,7 +190,15 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	// sniff the first 512 bytes to detect binary content before loading
 	// it into the LLM context. Seeking back to 0 afterwards restores state.
 	sniff := make([]byte, 512)
-	sniffN, _ := file.Read(sniff)
+	sniffN, sniffErr := file.Read(sniff)
+	if attachment {
+		if sniffErr != nil && sniffErr != io.EOF {
+			return ErrorResult(sniffErr.Error())
+		}
+		if isBinaryReplyData(sniff[:sniffN]) {
+			return ErrorResult(unsupportedReplyBinary)
+		}
+	}
 
 	var reader io.Reader = file
 	if seeker, ok := file.(io.Seeker); ok {
@@ -269,11 +282,16 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	return NewToolResult(header + "\n\n" + string(data))
 }
 
-func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
+func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) (result *ToolResult) {
 	path, ok := args["path"].(string)
 	if !ok {
 		return ErrorResult("path is required")
 	}
+	readPath, attachment, authorized := resolveReplyPath(ctx, path)
+	if !authorized {
+		return ErrorResult("reply attachment is unavailable or unauthorized")
+	}
+	defer hideReplyReadError(&result, attachment)
 
 	startLine, err := getInt64Arg(args, "start_line", 1)
 	if err != nil {
@@ -303,7 +321,7 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 		}
 	}
 
-	file, err := t.fs.Open(path)
+	file, err := t.fs.Open(readPath)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
@@ -319,7 +337,10 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 		return ErrorResult(fmt.Sprintf("failed to read file: %v", readErr))
 	}
 	sample = sample[:sampleN]
-	if isBinaryReadFileData(sample) {
+	if attachment && isBinaryReplyData(sample) {
+		return ErrorResult(unsupportedReplyBinary)
+	}
+	if !attachment && isBinaryReadFileData(sample) {
 		return ErrorResult("file appears to be binary; switch read_file mode to 'bytes' for byte-based inspection")
 	}
 
@@ -445,6 +466,29 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 
 func formatReadFileLinePrefix(lineNumber int64) string {
 	return strconv.FormatInt(lineNumber, 10) + "|"
+}
+
+// A quoted file can have no extension or a misleading one. Reject known
+// binary formats even when their prefix (notably PDF) happens to be ASCII.
+func isBinaryReplyData(sample []byte) bool {
+	if isBinaryReadFileData(sample) {
+		return true
+	}
+	switch http.DetectContentType(sample) {
+	case "application/pdf", "application/zip", "application/x-rar-compressed", "application/x-gzip":
+		return true
+	}
+	// A 512-byte probe may end in the middle of a multi-byte character.
+	if len(sample) == 512 {
+		i := len(sample) - 1
+		for i > len(sample)-utf8.UTFMax && !utf8.RuneStart(sample[i]) {
+			i--
+		}
+		if !utf8.FullRune(sample[i:]) {
+			sample = sample[:i]
+		}
+	}
+	return !utf8.Valid(sample)
 }
 
 func isBinaryReadFileData(data []byte) bool {

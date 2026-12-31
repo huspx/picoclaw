@@ -1,7 +1,15 @@
 import type { ChannelConfig, SupportedChannel } from "@/api/channels"
 
+export function isFeishuChannel(channel: SupportedChannel): boolean {
+  return (channel.type || channel.name) === "feishu"
+}
+
 export function isFeishuInstance(channel: SupportedChannel): boolean {
-  return channel.instance === true && channel.type === "feishu"
+  return channel.instance === true && isFeishuChannel(channel)
+}
+
+export function feishuReplyAttachmentsEnabled(config: ChannelConfig): boolean {
+  return config.reply_attachments === true
 }
 
 function feishuPushMode(value: unknown): string {

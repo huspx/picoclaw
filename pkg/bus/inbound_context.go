@@ -78,10 +78,9 @@ func normalizeReplyReference(ref *ReplyReference) *ReplyReference {
 	if len(ref.Attachments) > 0 {
 		cloned.Attachments = make([]ReplyAttachment, len(ref.Attachments))
 		for i, attachment := range ref.Attachments {
-			cloned.Attachments[i] = ReplyAttachment{
-				Kind: strings.ToLower(strings.TrimSpace(attachment.Kind)),
-				Name: strings.TrimSpace(attachment.Name),
-			}
+			attachment.Kind = strings.ToLower(strings.TrimSpace(attachment.Kind))
+			attachment.Name = strings.TrimSpace(attachment.Name)
+			cloned.Attachments[i] = attachment
 		}
 	} else {
 		cloned.Attachments = nil

@@ -29,6 +29,7 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 	// Inject turnState and AgentLoop into context so tools (e.g. spawn) can retrieve them.
 	isIncognito := al.isIncognitoSession(ts.sessionKey)
+	turnCtx = toolshared.WithReplyAttachments(turnCtx, nil)
 	turnCtx = withTurnState(turnCtx, ts)
 	turnCtx = WithAgentLoop(turnCtx, al)
 	if isIncognito {
@@ -106,6 +107,10 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 	// The progress deadline includes prompt assembly and context compaction.
 	progress := pipeline.beginTaskProgress(turnCtx, ts)
+	if needsReplyAttachment(ts.opts.Dispatch.InboundContext) {
+		ts.replyResources = al.prepareReplyResources(turnCtx, ts)
+		defer ts.replyResources.release(al.mediaStore)
+	}
 	exec, err := pipeline.SetupTurn(turnCtx, ts)
 	if err != nil {
 		if progress != nil {

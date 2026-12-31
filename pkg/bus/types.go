@@ -13,11 +13,18 @@ type SenderInfo struct {
 	DisplayName string `json:"display_name,omitempty"` // display name
 }
 
-// ReplyAttachment summarizes a quoted attachment without carrying its bytes.
-// Only images are downloaded into the media store; other kinds stay summaries.
+// ReplyAttachment keeps only the quoted resource's identity across queue replay.
+// The channel must verify access again before returning a turn-local resource.
 type ReplyAttachment struct {
-	Kind string `json:"kind"`           // file / audio / video / other
-	Name string `json:"name,omitempty"` // basename only
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	Fetchable bool   `json:"fetchable,omitempty"`
+
+	ResourceRef       string `json:"-"`
+	ResourceScope     string `json:"-"`
+	ContentType       string `json:"-"`
+	Size              int64  `json:"-"`
+	UnavailableReason string `json:"-"`
 }
 
 // ReplyReference is the one-level quoted-message snapshot attached to the
