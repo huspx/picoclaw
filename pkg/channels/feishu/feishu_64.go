@@ -98,6 +98,16 @@ func NewFeishuChannel(bc *config.Channel, cfg *config.FeishuSettings, bus *bus.M
 	return ch, nil
 }
 
+func (c *FeishuChannel) newEventDispatcher() *larkdispatcher.EventDispatcher {
+	// Acknowledge receipts and reaction echoes without starting an agent turn.
+	return larkdispatcher.NewEventDispatcher(c.config.VerificationToken.String(), c.config.EncryptKey.String()).
+		OnP2MessageReceiveV1(c.handleMessageReceive).
+		OnP2MessageReadV1(func(context.Context, *larkim.P2MessageReadV1) error { return nil }).
+		OnP2MessageReactionCreatedV1(func(context.Context, *larkim.P2MessageReactionCreatedV1) error { return nil }).
+		OnP2MessageReactionDeletedV1(func(context.Context, *larkim.P2MessageReactionDeletedV1) error { return nil }).
+		OnP2CardActionTrigger(c.handleCardActionTrigger)
+}
+
 func (c *FeishuChannel) Start(ctx context.Context) error {
 	if c.config.AppID == "" || c.config.AppSecret.String() == "" {
 		return fmt.Errorf("feishu app_id or app_secret is empty")
@@ -110,10 +120,6 @@ func (c *FeishuChannel) Start(ctx context.Context) error {
 		})
 	}
 
-	dispatcher := larkdispatcher.NewEventDispatcher(c.config.VerificationToken.String(), c.config.EncryptKey.String()).
-		OnP2MessageReceiveV1(c.handleMessageReceive).
-		OnP2CardActionTrigger(c.handleCardActionTrigger)
-
 	runCtx, cancel := context.WithCancel(ctx)
 
 	c.mu.Lock()
@@ -125,7 +131,7 @@ func (c *FeishuChannel) Start(ctx context.Context) error {
 	c.wsClient = larkws.NewClient(
 		c.config.AppID,
 		c.config.AppSecret.String(),
-		larkws.WithEventHandler(dispatcher),
+		larkws.WithEventHandler(c.newEventDispatcher()),
 		larkws.WithDomain(domain),
 	)
 	wsClient := c.wsClient

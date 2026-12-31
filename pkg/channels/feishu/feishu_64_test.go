@@ -597,6 +597,43 @@ func TestFeishuSendMediaResult(t *testing.T) {
 	}
 }
 
+func TestFeishuDispatcherAcknowledgesReceiptsAndReactions(t *testing.T) {
+	messageBus := bus.NewMessageBus()
+	defer messageBus.Close()
+	ch, err := NewFeishuChannel(&config.Channel{}, &config.FeishuSettings{}, messageBus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatcher := ch.newEventDispatcher()
+	for _, eventType := range []string{
+		"im.message.message_read_v1",
+		"im.message.reaction.created_v1",
+		"im.message.reaction.deleted_v1",
+	} {
+		t.Run(eventType, func(t *testing.T) {
+			payload := []byte(`{
+				"schema":"2.0",
+				"header":{"event_id":"evt_` + eventType + `","event_type":"` + eventType + `"},
+				"event":{"message_id":"om_1","message_id_list":["om_1"]}
+			}`)
+			for attempt := range 2 {
+				if _, err := dispatcher.Do(t.Context(), payload); err != nil {
+					t.Fatalf("delivery %d failed: %v", attempt+1, err)
+				}
+			}
+			select {
+			case <-messageBus.InboundChan():
+				t.Fatal("notification started an agent turn")
+			case <-messageBus.OutboundChan():
+				t.Fatal("notification triggered a reply")
+			case <-messageBus.OutboundMediaChan():
+				t.Fatal("notification triggered a media reply")
+			default:
+			}
+		})
+	}
+}
+
 func TestHandleMessageReceive_IgnoresBotSender(t *testing.T) {
 	messageBus := bus.NewMessageBus()
 	ch := newTestFeishuChannel(t, "http://127.0.0.1:1", nil)
