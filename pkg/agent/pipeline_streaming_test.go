@@ -388,6 +388,103 @@ func TestConfiguredStreamingEligibilityGates(t *testing.T) {
 	}
 }
 
+func TestToolReceiptOnlyHoldsMatchingStreamPrefix(t *testing.T) {
+	ts := &turnState{agentID: "work", sessionKey: "session", channel: "office", chatID: "chat"}
+	msg := bus.OutboundMessage{
+		Channel:    "office",
+		ChatID:     "chat",
+		AgentID:    "work",
+		SessionKey: "session",
+		Content:    "reply",
+	}
+	stream := &recordingStreamer{}
+	publisher := &streamingChunkPublisher{ts: ts, streamer: stream}
+	ts.recordConfirmedText(msg)
+	publisher.Update(t.Context(), "re")
+	publisher.Update(t.Context(), "reply")
+	publisher.Update(t.Context(), "reply with details")
+	if len(stream.updates) != 1 || stream.updates[0] != "reply with details" {
+		t.Fatalf("unexpected visible stream text: %v", stream.updates)
+	}
+}
+
+func TestRoutedTurnFinalDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		channelAgent string
+		chatAgent    string
+		wantAgent    string
+		failFlush    bool
+	}{
+		{"channel only", "work", "", "work", false},
+		{"dispatch only", "", "", "work", false},
+		{"chat overrides channel", "work", "main", "main", false},
+		{"invisible stream fallback", "work", "", "work", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := newConfiguredStreamingTestConfig(t, true, true, nil)
+			cfg.Agents.List = []config.AgentConfig{
+				{ID: "main", Default: true, Workspace: t.TempDir()},
+				{ID: "work", Workspace: t.TempDir()},
+			}
+			cfg.Channels["office"] = &config.Channel{
+				Type: "feishu", Enabled: true, AgentID: tc.channelAgent,
+				Settings: config.RawNode(`{"streaming":{"enabled":true}}`),
+			}
+			if err := config.InitChannelList(cfg.Channels); err != nil {
+				t.Fatal(err)
+			}
+			if tc.channelAgent == "" {
+				cfg.Agents.Dispatch = &config.DispatchConfig{Rules: []config.DispatchRule{{
+					Name: "work-bot", Agent: "work", When: config.DispatchSelector{Channel: "office"},
+				}}}
+			}
+			msgBus := bus.NewMessageBus()
+			stream := &recordingStreamer{}
+			delegate := configuredStreamingDelegate{streamer: stream}
+			if tc.failFlush {
+				delegate.streamer = &failingFinalizeStreamer{err: errors.New("not sent")}
+			}
+			msgBus.SetStreamDelegate(delegate)
+			al := NewAgentLoop(cfg, msgBus, &configuredStreamingProvider{})
+			t.Cleanup(al.Close)
+			msg := testInboundMessage(bus.InboundMessage{
+				Channel: "office", ChatID: "oc_1", SenderID: "ou_1", Content: "hello",
+			})
+			if tc.chatAgent != "" {
+				al.setChatAgent(msg, tc.chatAgent)
+			}
+			target, err := al.resolveMessageTarget(msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target.agent.ID != tc.wantAgent || target.allocation.Scope.AgentID != tc.wantAgent {
+				t.Fatalf("wrong owner %q / %q", target.agent.ID, target.allocation.Scope.AgentID)
+			}
+			al.runTurnWithSteering(t.Context(), msg, target)
+			if tc.failFlush {
+				select {
+				case out := <-msgBus.OutboundChan():
+					if out.Content != "stream response" || out.SessionKey != target.sessionKey ||
+						out.AgentID != tc.wantAgent ||
+						out.TurnID == "" {
+						t.Fatalf("wrong fallback: %+v", out)
+					}
+				default:
+					t.Fatal("missing fallback after invisible stream failure")
+				}
+			} else if len(stream.finalized) != 1 || stream.finalized[0] != "stream response" {
+				t.Fatalf("stream finals = %v", stream.finalized)
+			}
+			select {
+			case out := <-msgBus.OutboundChan():
+				t.Fatalf("unexpected second answer: %+v", out)
+			default:
+			}
+		})
+	}
+}
+
 func TestConfiguredStreamingPreChunkFailureFallsBackToChat(t *testing.T) {
 	cfg := newConfiguredStreamingTestConfig(t, true, true, nil)
 	msgBus := bus.NewMessageBus()

@@ -297,8 +297,18 @@ func registerSharedTools(
 					Content:          content,
 					ReplyToMessageID: replyToMessageID,
 				}
+				ts := turnStateFromContext(ctx)
+				if ts != nil {
+					outboundMessage.TurnID = ts.turnID
+				}
 				if al.channelManager != nil && channel != "" {
-					return al.channelManager.SendMessage(ctx, outboundMessage)
+					if err := al.channelManager.SendMessage(ctx, outboundMessage); err != nil {
+						return err
+					}
+					if ts != nil {
+						ts.recordConfirmedText(outboundMessage)
+					}
+					return nil
 				}
 				pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer pubCancel()

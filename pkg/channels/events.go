@@ -73,6 +73,13 @@ func setAttrString(attrs map[string]any, key, value string) {
 	}
 }
 
+func outboundEventScope(msg bus.OutboundMessage) runtimeevents.Scope {
+	scope := scopeFromOutboundContext(msg.Context)
+	scope.TurnID = msg.TurnID
+	scope.AgentID = msg.AgentID
+	return scope
+}
+
 func (m *Manager) publishOutboundSent(
 	channelName string,
 	msg bus.OutboundMessage,
@@ -81,7 +88,7 @@ func (m *Manager) publishOutboundSent(
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundSent,
 		channelName,
-		scopeFromOutboundContext(msg.Context),
+		outboundEventScope(msg),
 		runtimeevents.SeverityInfo,
 		ChannelOutboundPayload{
 			ContentLen:       len([]rune(msg.Content)),
@@ -98,7 +105,7 @@ func (m *Manager) publishOutboundQueued(
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundQueued,
 		channelName,
-		scopeFromOutboundContext(msg.Context),
+		outboundEventScope(msg),
 		runtimeevents.SeverityInfo,
 		ChannelOutboundPayload{
 			ContentLen:       len([]rune(msg.Content)),
@@ -137,7 +144,7 @@ func (m *Manager) publishOutboundFailed(
 	m.publishChannelEvent(
 		runtimeevents.KindChannelMessageOutboundFailed,
 		channelName,
-		scopeFromOutboundContext(msg.Context),
+		outboundEventScope(msg),
 		runtimeevents.SeverityError,
 		payload,
 	)

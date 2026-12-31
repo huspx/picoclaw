@@ -99,6 +99,7 @@ type ContextUsage struct {
 }
 
 type OutboundMessage struct {
+	TurnID           string         `json:"-"` // In-process correlation only. Never reuse after an outbox replay.
 	Channel          string         `json:"channel"`
 	ChatID           string         `json:"chat_id"`
 	Context          InboundContext `json:"context"`

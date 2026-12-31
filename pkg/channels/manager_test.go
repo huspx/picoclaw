@@ -1896,6 +1896,37 @@ func TestGetStreamer_FinalizeDismissesTrackedToolFeedback(t *testing.T) {
 	}
 }
 
+func TestFinalizedTurnDropsOnlyItsOwnLateFeedback(t *testing.T) {
+	m := newTestManager()
+	ch := &mockStreamingChannel{streamer: &mockStreamer{}}
+	m.channels["test"] = ch
+	ctx := bus.WithStreamTurnID(t.Context(), "turn-1")
+	stream, ok := m.GetStreamer(ctx, "test", "123", "same-session")
+	if !ok {
+		t.Fatal("stream unavailable")
+	}
+	if err := stream.Finalize(ctx, "first answer"); err != nil {
+		t.Fatal(err)
+	}
+	feedback := testOutboundMessage(bus.OutboundMessage{
+		Channel: "test", ChatID: "123", SessionKey: "same-session", TurnID: "turn-1",
+		Context: bus.InboundContext{Channel: "test", ChatID: "123", Raw: map[string]string{"message_kind": "thought"}},
+		Content: "processing",
+	})
+	if _, handled := m.preSend(ctx, "test", feedback, ch); !handled {
+		t.Fatal("late thought from completed turn leaked")
+	}
+	feedback.TurnID = "turn-2"
+	if _, handled := m.preSend(ctx, "test", feedback, ch); handled {
+		t.Fatal("new turn feedback suppressed by previous turn")
+	}
+	feedback.Context.Raw = map[string]string{"outbound_kind": "final"}
+	feedback.Content = "second answer"
+	if _, handled := m.preSend(ctx, "test", feedback, ch); handled {
+		t.Fatal("new turn answer suppressed by previous turn")
+	}
+}
+
 func TestGetStreamer_FinalizeCleansPlaceholderImmediately(t *testing.T) {
 	m := newTestManager()
 	m.RecordPlaceholder("test", "123", "placeholder-1")

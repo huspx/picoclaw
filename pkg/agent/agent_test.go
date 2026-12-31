@@ -73,6 +73,7 @@ func (f *fakeMediaChannel) sentMessagesSnapshot() []bus.OutboundMessage {
 
 type recordingChannelManager struct {
 	dismissed []string
+	confirmed []bus.OutboundMessage
 }
 
 func (m *recordingChannelManager) GetChannel(name string) (channels.Channel, bool) {
@@ -86,6 +87,7 @@ func (m *recordingChannelManager) GetEnabledChannels() []string {
 func (m *recordingChannelManager) InvokeTypingStop(channel, chatID string) {}
 
 func (m *recordingChannelManager) SendMessage(ctx context.Context, msg bus.OutboundMessage) error {
+	m.confirmed = append(m.confirmed, msg)
 	return nil
 }
 
@@ -426,45 +428,59 @@ func TestNewAgentLoop_DoesNotRegisterWebSearchTool_WhenNoReadyProviders(t *testi
 	}
 }
 
-func TestPublishResponseIfNeeded_DismissesToolFeedbackWhenMessageToolAlreadySent(t *testing.T) {
-	al, msgBus, provider, sessions, cleanup := newTestAgentLoop(t)
-	defer cleanup()
-	_ = msgBus
-	_ = provider
-	_ = sessions
-
-	cm := &recordingChannelManager{}
-	al.channelManager = cm
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-	mt := tools.NewMessageTool()
-	mt.SetSendCallback(func(
-		ctx context.Context,
-		channel, chatID, content, replyToMessageID string,
-		mediaParts []bus.MediaPart,
-	) error {
-		return nil
-	})
-	defaultAgent.Tools.Register(mt)
-
-	result := mt.Execute(
-		tools.WithToolSessionContext(context.Background(), "main", "session-1", nil),
-		map[string]any{
-			"content": "ack",
-			"channel": "telegram",
-			"chat_id": "-100123",
-		},
-	)
-	if result == nil || result.IsError {
-		t.Fatalf("message tool execute failed: %+v", result)
-	}
-	al.PublishResponseIfNeeded(context.Background(), "telegram", "-100123", "session-1", "final reply")
-
-	if got := cm.dismissed; len(got) != 1 || got[0] != "telegram:-100123" {
-		t.Fatalf("dismissed = %v, want [telegram:-100123]", got)
+func TestMessageToolFinalDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		answer     string
+		queuedOnly bool
+		wantFinal  bool
+	}{
+		{"progress preserves answer", "final reply", false, true},
+		{"confirmed answer", "direct tool message", false, false},
+		{"queue admission is not confirmation", "direct tool message", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.Agents.Defaults.Workspace = t.TempDir()
+			cfg.Agents.Defaults.ModelName = "test-model"
+			cfg.Agents.List = []config.AgentConfig{
+				{ID: "main", Default: true, Workspace: t.TempDir()},
+				{ID: "work", Workspace: t.TempDir()},
+			}
+			msgBus := bus.NewMessageBus()
+			al := NewAgentLoop(cfg, msgBus, &messageToolProvider{answer: tc.answer})
+			t.Cleanup(al.Close)
+			cm := &recordingChannelManager{}
+			if !tc.queuedOnly {
+				al.channelManager = cm
+			}
+			msg := testInboundMessage(bus.InboundMessage{
+				Channel: "telegram", ChatID: "chat-1", SenderID: "user-1", Content: "send a direct message",
+			})
+			al.setChatAgent(msg, "work")
+			al.processMessageSync(t.Context(), msg)
+			var finals []bus.OutboundMessage
+			sends := cm.confirmed
+			for len(msgBus.OutboundChan()) > 0 {
+				out := <-msgBus.OutboundChan()
+				if out.Context.Raw[metadataKeyOutboundKind] == outboundKindFinal {
+					finals = append(finals, out)
+				} else if out.Content == "direct tool message" {
+					sends = append(sends, out)
+				}
+			}
+			if len(sends) != 1 || sends[0].Content != "direct tool message" || sends[0].AgentID != "work" {
+				t.Fatalf("unexpected tool deliveries: %+v", sends)
+			}
+			if !tc.wantFinal {
+				if len(finals) != 0 || !slices.Contains(cm.dismissed, "telegram:chat-1") {
+					t.Fatalf("unexpected finals %v or missing cleanup %v", finals, cm.dismissed)
+				}
+			} else if len(finals) != 1 || finals[0].Content != tc.answer || finals[0].AgentID != "work" ||
+				finals[0].TurnID == "" || finals[0].TurnID != sends[0].TurnID || finals[0].SessionKey != sends[0].SessionKey {
+				t.Fatalf("expected one work answer %q, got %+v", tc.answer, finals)
+			}
+		})
 	}
 }
 
@@ -2602,7 +2618,8 @@ func (m *handledUserProvider) GetDefaultModel() string {
 }
 
 type messageToolProvider struct {
-	calls int
+	calls  int
+	answer string
 }
 
 func (m *messageToolProvider) Chat(
@@ -2624,7 +2641,7 @@ func (m *messageToolProvider) Chat(
 			}},
 		}, nil
 	}
-	return &providers.LLMResponse{}, nil
+	return &providers.LLMResponse{Content: m.answer}, nil
 }
 
 func (m *messageToolProvider) GetDefaultModel() string {

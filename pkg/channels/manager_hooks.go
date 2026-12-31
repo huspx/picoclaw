@@ -100,6 +100,14 @@ func streamSuppressionKey(channel, chatID, sessionKey string) string {
 	return key + ":" + sessionKey
 }
 
+func turnStreamKey(channel, chatID, sessionKey, turnID string) string {
+	key := streamSuppressionKey(channel, chatID, sessionKey)
+	if turnID == "" {
+		return key
+	}
+	return key + "\x00" + turnID
+}
+
 func trackedToolFeedbackMessageChatID(ch Channel, chatID string, outboundCtx *bus.InboundContext) string {
 	if resolver, ok := ch.(toolFeedbackMessageTargetResolver); ok {
 		if resolved := strings.TrimSpace(resolver.ToolFeedbackMessageChatID(chatID, outboundCtx)); resolved != "" {
@@ -278,9 +286,8 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 		return nil, false
 	}
 
-	// Mark streamActive on Finalize so preSend knows to clean up the placeholder
-	// and late auxiliary messages cannot leak after streaming produced a final.
-	streamKey := streamSuppressionKey(channelName, chatID, sessionKey)
+	turnID := bus.StreamTurnID(ctx)
+	streamKey := turnStreamKey(channelName, chatID, sessionKey, turnID)
 	placeholderKey := channelName + ":" + chatID
 	clearMarker := func() {
 		m.streamActive.Delete(streamKey)
@@ -315,8 +322,14 @@ func (m *Manager) GetStreamer(ctx context.Context, channelName, chatID, sessionK
 				}
 			}
 		}
-		m.streamActive.Store(streamKey, time.Now())
 		m.streamAuxiliaryTombstones.Store(streamKey, time.Now())
+		if turnID == "" {
+			// Legacy stream callers still enqueue a duplicate final for preSend.
+			m.streamActive.Store(streamKey, time.Now())
+		} else {
+			m.InvokeTypingStop(channelName, chatID)
+			m.undoReaction(placeholderKey)
+		}
 	}
 
 	if m.splitOnMarkerEnabled() {

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/h2non/filetype"
 
@@ -31,12 +30,6 @@ type messageMediaArg struct {
 	Filename string
 }
 
-// sentTarget records the channel+chatID that the message tool sent to.
-type sentTarget struct {
-	Channel string
-	ChatID  string
-}
-
 type MessageTool struct {
 	sendCallback      SendCallbackWithContext
 	workspace         string
@@ -45,14 +38,10 @@ type MessageTool struct {
 	mediaStore        media.MediaStore
 	allowPaths        []*regexp.Regexp
 	localMediaEnabled bool
-	mu                sync.Mutex
-	sentTargets       map[string][]sentTarget
 }
 
 func NewMessageTool() *MessageTool {
-	return &MessageTool{
-		sentTargets: make(map[string][]sentTarget),
-	}
+	return &MessageTool{}
 }
 
 func (t *MessageTool) Name() string {
@@ -142,38 +131,6 @@ func (t *MessageTool) SetMediaStore(store media.MediaStore) {
 	t.mediaStore = store
 }
 
-// ResetSentInRound resets the per-round send tracker for the given session key.
-// Called by the agent loop at the start of each inbound message processing round.
-func (t *MessageTool) ResetSentInRound(sessionKey string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	// Delete the key entirely to prevent unbounded map growth over time
-	// with many unique sessions. Truncating the slice keeps the key alive.
-	delete(t.sentTargets, sessionKey)
-}
-
-// HasSentInRound returns true if the message tool sent a message during the current round.
-func (t *MessageTool) HasSentInRound(sessionKey string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.sentTargets[sessionKey]) > 0
-}
-
-// HasSentTo returns true if the message tool sent to the specific channel+chatID
-// during the current round. Used by PublishResponseIfNeeded to avoid suppressing
-// the final response when the message tool only sent to a different conversation.
-func (t *MessageTool) HasSentTo(sessionKey, channel, chatID string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, st := range t.sentTargets[sessionKey] {
-		if st.Channel == channel && st.ChatID == chatID {
-			return true
-		}
-	}
-	return false
-}
-
 func (t *MessageTool) SetSendCallback(callback SendCallbackWithContext) {
 	t.sendCallback = callback
 }
@@ -252,11 +209,6 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 			Err:     err,
 		}
 	}
-
-	sessionKey := ToolSessionKey(ctx)
-	t.mu.Lock()
-	t.sentTargets[sessionKey] = append(t.sentTargets[sessionKey], sentTarget{Channel: channel, ChatID: chatID})
-	t.mu.Unlock()
 
 	status := fmt.Sprintf("Message sent to %s:%s", channel, chatID)
 	if len(parts) > 0 {

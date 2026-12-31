@@ -46,7 +46,8 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		return nil, false, nil
 	}
 
-	streamer, ok := p.Bus.GetStreamer(ctx, ts.channel, ts.chatID, ts.sessionKey)
+	streamCtx := bus.WithStreamTurnID(ctx, ts.turnID)
+	streamer, ok := p.Bus.GetStreamer(streamCtx, ts.channel, ts.chatID, ts.sessionKey)
 	if !ok || streamer == nil {
 		logger.DebugCF("agent", "configured streaming not used", map[string]any{
 			"agent_id": ts.agent.ID,
@@ -205,6 +206,7 @@ func logConfiguredStreamingSummary(
 	}
 	if ts != nil {
 		fields["agent_id"] = ts.agent.ID
+		fields["turn_id"] = ts.turnID
 		fields["channel"] = ts.channel
 	}
 	if exec != nil {
@@ -411,6 +413,9 @@ func (p *streamingChunkPublisher) Update(ctx context.Context, accumulated string
 		return
 	}
 	accumulated = GuardAssistantText(accumulated, p.language)
+	if !p.published && p.ts != nil && p.ts.matchesConfirmedText(accumulated, true) {
+		return
+	}
 	if setter, ok := p.streamer.(interface{ SetModelName(modelName string) }); ok {
 		setter.SetModelName(p.modelName)
 	}

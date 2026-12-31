@@ -103,6 +103,7 @@ func outboundTurnMetadata(
 func outboundMessageForTurn(ts *turnState, content string) bus.OutboundMessage {
 	agentID, sessionKey, scope := outboundTurnMetadata(ts.agent.ID, ts.sessionKey, ts.opts.Dispatch.SessionScope)
 	return bus.OutboundMessage{
+		TurnID:  ts.turnID,
 		Channel: ts.channel,
 		ChatID:  ts.chatID,
 		Context: outboundContextFromInbound(

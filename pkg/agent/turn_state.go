@@ -221,10 +221,12 @@ type turnState struct {
 	userMessage string
 	media       []string
 
-	phase        TurnPhase
-	iteration    int
-	startedAt    time.Time
-	finalContent string
+	phase          TurnPhase
+	iteration      int
+	startedAt      time.Time
+	finalContent   string
+	finalDelivered bool
+	confirmedTexts []string
 
 	followUps []bus.InboundMessage
 
@@ -304,6 +306,30 @@ func newTurnState(agent *AgentInstance, opts processOptions, scope turnEventScop
 	}
 
 	return ts
+}
+
+// Only a synchronous channel receipt can suppress the same text in this turn.
+func (ts *turnState) recordConfirmedText(msg bus.OutboundMessage) {
+	if msg.Channel != ts.channel || msg.ChatID != ts.chatID || msg.SessionKey != ts.sessionKey ||
+		msg.AgentID != ts.agentID || msg.ReplyToMessageID != ts.opts.Dispatch.ReplyToMessageID() {
+		return
+	}
+	ts.mu.Lock()
+	ts.confirmedTexts = append(ts.confirmedTexts, msg.Content)
+	ts.mu.Unlock()
+}
+
+// While streaming, hold a matching prefix until the answer diverges. At
+// finalization only a complete match can take the place of an answer.
+func (ts *turnState) matchesConfirmedText(content string, partial bool) bool {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	for _, sent := range ts.confirmedTexts {
+		if sent == content || (partial && strings.HasPrefix(sent, content)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (al *AgentLoop) registerActiveTurn(ts *turnState) {

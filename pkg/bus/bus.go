@@ -62,6 +62,18 @@ type StreamStats struct {
 	LastDropWaitMillis int64     `json:"last_drop_wait_ms,omitempty"`
 }
 
+type streamTurnKey struct{}
+
+// WithStreamTurnID associates a streamer with the host turn that owns its output.
+func WithStreamTurnID(ctx context.Context, turnID string) context.Context {
+	return context.WithValue(ctx, streamTurnKey{}, turnID)
+}
+
+func StreamTurnID(ctx context.Context) string {
+	id, _ := ctx.Value(streamTurnKey{}).(string)
+	return id
+}
+
 // StreamDelegate is implemented by the channel Manager to provide streaming
 // capabilities to the agent loop without tight coupling.
 type StreamDelegate interface {
