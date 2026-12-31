@@ -165,20 +165,41 @@ func (r *turnInlineImages) toolDefinitions(defs []providers.ToolDefinition) []pr
 // Keep only bytes supplied by the producer of a new ref during this call.
 // No temporary media path is opened by the registration or rendering code.
 type inlineCapture struct {
-	images map[string][]byte
-	bytes  int64
+	images                  map[string]inlineImage
+	remaining               int
+	maxBytes, bytes, pixels int64
+}
+
+type inlineImage struct {
+	data   []byte
+	pixels int64
+}
+
+func (r *turnInlineImages) newCapture() inlineCapture {
+	return inlineCapture{
+		remaining: inlineImageLimit - len(r.snapshots),
+		maxBytes:  r.maxBytes,
+		bytes:     r.bytes,
+		pixels:    r.pixels,
+	}
 }
 
 func (c *inlineCapture) add(ref string, data []byte) {
-	if len(c.images) >= inlineImageLimit || len(data) == 0 || len(data) > inlineFileLimit ||
-		int64(len(data))+c.bytes > inlineByteLimit {
+	if len(c.images) >= c.remaining || len(data) == 0 || int64(len(data)) > min(c.maxBytes, inlineByteLimit-c.bytes) {
+		return
+	}
+	img, ok := validateInlineImage(data, c.pixels)
+	if !ok {
 		return
 	}
 	if c.images == nil {
-		c.images = make(map[string][]byte)
+		c.images = make(map[string]inlineImage)
 	}
-	c.images[ref] = data
+	// The producer may reuse its buffer after the tool returns.
+	img.data = bytes.Clone(data)
+	c.images[ref] = img
 	c.bytes += int64(len(data))
+	c.pixels += img.pixels
 }
 
 func (r *turnInlineImages) recordMedia(
@@ -198,8 +219,8 @@ func (r *turnInlineImages) recordMedia(
 		if err != nil || meta.CleanupPolicy == media.CleanupPolicyForgetOnly {
 			continue
 		}
-		if data, ok := captured.images[ref]; ok {
-			r.snapshot(ref, data)
+		if img, ok := captured.images[ref]; ok {
+			r.snapshot(ref, img)
 		} else if meta.Source == "tool:"+tool {
 			r.record(path, ref)
 		}
@@ -231,7 +252,11 @@ func (r *turnInlineImages) record(path, ref string) bool {
 		return false
 	}
 	data := make([]byte, info.Size())
-	if _, err = io.ReadFull(file, data); err != nil || !r.snapshot(rel, data) {
+	if _, err = io.ReadFull(file, data); err != nil {
+		return false
+	}
+	img, ok := validateInlineImage(data, r.pixels)
+	if !ok || !r.snapshot(rel, img) {
 		return false
 	}
 	if ref != "" {
@@ -240,32 +265,33 @@ func (r *turnInlineImages) record(path, ref string) bool {
 	return true
 }
 
-func (r *turnInlineImages) snapshot(source string, data []byte) bool {
-	if !r.acceptsSize(int64(len(data))) {
-		return false
-	}
+func validateInlineImage(data []byte, usedPixels int64) (inlineImage, bool) {
 	dims, err := media.InspectImageBytes(data)
 	if err != nil || (dims.Format != "png" && dims.Format != "jpeg") ||
 		media.ValidateImageDimensions(
 			dims,
 			media.MaxImagePixels,
-		) != nil || dims.Pixels+r.pixels > media.MaxTotalImagePixels ||
+		) != nil || dims.Pixels+usedPixels > media.MaxTotalImagePixels ||
 		(dims.Format == "png" && animatedInlinePNG(data)) {
-		return false
+		return inlineImage{}, false
 	}
 	// DecodeConfig alone accepts truncated files. Validate pixels only after
 	// enforcing byte and dimension bounds, then retain just the original bytes.
 	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
+		return inlineImage{}, false
+	}
+	return inlineImage{data: data, pixels: dims.Pixels}, true
+}
+
+func (r *turnInlineImages) snapshot(source string, img inlineImage) bool {
+	if !r.acceptsSize(int64(len(img.data))) || img.pixels+r.pixels > media.MaxTotalImagePixels {
 		return false
 	}
-	if strings.HasPrefix(source, "media://") {
-		data = bytes.Clone(data)
-	}
 	id := "img" + rand.Text()
-	r.snapshots[id] = data
+	r.snapshots[id] = img.data
 	r.sources[source] = id
-	r.bytes += int64(len(data))
-	r.pixels += dims.Pixels
+	r.bytes += int64(len(img.data))
+	r.pixels += img.pixels
 	return true
 }
 

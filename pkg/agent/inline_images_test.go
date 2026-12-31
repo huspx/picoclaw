@@ -160,7 +160,12 @@ func TestInlineProducedMediaUsesCallBytes(t *testing.T) {
 	registry.SetMediaStore(store)
 	for _, name := range []string{mcpTool.Name(), dataTool.Name()} {
 		t.Run(name, func(t *testing.T) {
-			var capture inlineCapture
+			r := newTurnInlineImages(workspace, inlineFileLimit)
+			defer r.close()
+			capture := r.newCapture()
+			for i := range inlineImageLimit {
+				capture.add(fmt.Sprintf("media://broken%d", i), data[:len(data)/2])
+			}
 			ctx := toolshared.WithInlineCapture(tools.WithToolChatKind(t.Context(), "private"), capture.add)
 			args := map[string]any{}
 			if name == dataTool.Name() {
@@ -177,8 +182,6 @@ func TestInlineProducedMediaUsesCallBytes(t *testing.T) {
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
-			r := newTurnInlineImages(workspace, inlineFileLimit)
-			defer r.close()
 			r.recordMedia(store, name, result.Media, nil, inlineCapture{})
 			r.recordMedia(store, name, result.Media, result.Media, capture)
 			if _, err := r.register(result.Media); err == nil {

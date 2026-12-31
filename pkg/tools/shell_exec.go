@@ -41,13 +41,11 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	isBackground := getBoolArg("background")
 	if strings.Contains(command, "PICOCLAW_INLINE_DIR") {
 		out := toolshared.InlineOutputFromContext(ctx)
-		switch {
-		case isBackground:
-			return ErrorResult("inline images require synchronous exec")
-		case out.Unavailable != "":
+		if out.Unavailable != "" {
 			return ErrorResult(out.Unavailable)
-		case out.Dir == "" || out.Record == nil:
-			return ErrorResult("inline image output unavailable for this delivery; use an explicit attachment instead")
+		}
+		if isBackground && out.Dir != "" {
+			return ErrorResult("inline images require synchronous exec")
 		}
 	}
 

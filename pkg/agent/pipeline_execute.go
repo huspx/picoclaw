@@ -581,7 +581,12 @@ toolLoop:
 		inlineEnabled := ts.inline != nil && inlineStream(exec.turnStream) != nil
 		if inlineEnabled {
 			execCtx = ts.withInlineTool(execCtx, toolName)
+			captured = ts.inline.newCapture()
 			execCtx = toolshared.WithInlineCapture(execCtx, captured.add)
+		} else if ts.inline != nil && toolName == "exec" {
+			execCtx = toolshared.WithInlineOutput(execCtx, toolshared.InlineOutput{
+				Unavailable: "inline image output unavailable for this delivery; use an explicit attachment instead",
+			})
 		}
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,

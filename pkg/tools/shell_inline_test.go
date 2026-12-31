@@ -83,7 +83,11 @@ func TestExecInlineUnavailableDoesNotLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := WithToolChatKind(WithToolContext(t.Context(), "office", "session-1"), "private")
-	for _, reason := range []string{"", "inline image quota exhausted", "cannot create the inline image output directory"} {
+	ordinary := tool.Execute(base, map[string]any{"action": "run", "command": `echo PICOCLAW_INLINE_DIR`})
+	if ordinary.IsError || !strings.Contains(ordinary.ForLLM, "PICOCLAW_INLINE_DIR") {
+		t.Fatal("unrelated exec changed")
+	}
+	for _, reason := range []string{"inline image output unavailable for this delivery", "inline image quota exhausted", "cannot create the inline image output directory"} {
 		ctx := toolshared.WithInlineOutput(base, toolshared.InlineOutput{Unavailable: reason})
 		result := tool.Execute(ctx, map[string]any{"action": "run", "command": `echo "$PICOCLAW_INLINE_DIR" > started`})
 		if !result.IsError || !strings.Contains(result.ForLLM, reason) {
