@@ -327,6 +327,8 @@ func TestSendRepliesInThreadForGroupChat(t *testing.T) {
 	srv := newFeishuTestServer(t)
 	cfg := &config.FeishuSettings{ReplyInThread: true}
 	ch := newTestFeishuChannel(t, srv.server.URL, cfg)
+	// A newer root message in the same group must not redirect this reply.
+	ch.lastInbound.Store("oc_chat", bus.InboundContext{ChatID: "oc_chat", ChatType: "group", MessageID: "om_newer"})
 
 	_, err := ch.Send(context.Background(), bus.OutboundMessage{
 		ChatID:  "oc_chat",

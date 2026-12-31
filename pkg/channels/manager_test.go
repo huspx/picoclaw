@@ -1913,8 +1913,23 @@ func TestFinalizedTurnDropsOnlyItsOwnLateFeedback(t *testing.T) {
 		Context: bus.InboundContext{Channel: "test", ChatID: "123", Raw: map[string]string{"message_kind": "thought"}},
 		Content: "processing",
 	})
-	if _, handled := m.preSend(ctx, "test", feedback, ch); !handled {
-		t.Fatal("late thought from completed turn leaked")
+	m.RecordPlaceholder("test", "123", "next-turn")
+	w := &channelWorker{ch: ch, limiter: rate.NewLimiter(rate.Inf, 1)}
+	for _, kind := range []string{"tool_calls", "approval", "thought", "tool_feedback"} {
+		late := feedback
+		late.Context.Raw = map[string]string{"message_kind": kind}
+		if kind == "tool_calls" {
+			late.Content = ""
+			late.Context.Raw["tool_calls"] = `[{"id":"call_1","type":"function","function":{"name":"read_file"}}]`
+		}
+		m.sendWithRetry(ctx, "test", w, late)
+	}
+	if len(ch.sentMessages) != 2 || !outboundMessageIsToolCalls(ch.sentMessages[0]) ||
+		ch.sentMessages[0].Context.Raw["tool_calls"] == "" || !outboundMessageIsApproval(ch.sentMessages[1]) {
+		t.Fatalf("unexpected late deliveries: %+v", ch.sentMessages)
+	}
+	if _, ok := m.placeholders.Load("test:123"); !ok {
+		t.Fatal("late delivery consumed the next turn's placeholder")
 	}
 	feedback.TurnID = "turn-2"
 	if _, handled := m.preSend(ctx, "test", feedback, ch); handled {

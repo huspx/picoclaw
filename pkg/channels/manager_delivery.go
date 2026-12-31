@@ -49,14 +49,11 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 		}
 	}
 
-	// 2. Discard stale feedback before it can undo the next turn's reaction.
-	// Legacy tool_calls may belong to a new turn with the same session key.
-	if isAuxiliaryMessage && (!isToolCalls || msg.TurnID != "") && !outboundMessageIsApproval(msg) {
-		if _, loaded := m.streamActive.Load(streamKey); loaded {
-			return nil, true
-		}
-		if m.streamAuxiliaryTombstoneActive(streamKey) {
-			return nil, true
+	// Streaming can finish ahead of the queue. Deliver structured records
+	// without touching a newer turn's reaction or placeholder.
+	if isAuxiliaryMessage {
+		if _, active := m.streamActive.Load(streamKey); active || m.streamAuxiliaryTombstoneActive(streamKey) {
+			return nil, !isToolCalls && !outboundMessageIsApproval(msg)
 		}
 	}
 

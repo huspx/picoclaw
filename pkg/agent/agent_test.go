@@ -428,6 +428,65 @@ func TestNewAgentLoop_DoesNotRegisterWebSearchTool_WhenNoReadyProviders(t *testi
 	}
 }
 
+func TestMessageToolPinsTurnReplyTarget(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Agents.Defaults.Workspace = t.TempDir()
+	cfg.Agents.Defaults.ModelName = "test-model"
+	al := NewAgentLoop(cfg, bus.NewMessageBus(), &messageToolProvider{})
+	t.Cleanup(al.Close)
+	cm := &recordingChannelManager{}
+	al.channelManager = cm
+	agent := al.GetRegistry().GetDefaultAgent()
+	tool, ok := agent.Tools.Get("message")
+	if !ok {
+		t.Fatal("missing message tool")
+	}
+	in := &bus.InboundContext{
+		Channel: "office", ChatID: "oc_chat", ChatType: "group", MessageID: "om_a", TopicID: "topic_a", Mentioned: true,
+		Raw:            map[string]string{"root_id": "root_a", "thread_id": "topic_a", "other": "inbound-only"},
+		ReplyReference: &bus.ReplyReference{Content: "quoted text"},
+	}
+	ts := &turnState{agentID: agent.ID, channel: in.Channel, chatID: in.ChatID, sessionKey: "session", turnID: "turn-a"}
+	ts.opts.Dispatch.InboundContext = in
+	ctx := tools.WithToolContext(withTurnState(t.Context(), ts), in.Channel, in.ChatID)
+	ctx = tools.WithToolSessionContext(ctx, agent.ID, ts.sessionKey, nil)
+	result := tool.Execute(ctx, map[string]any{"content": "answer"})
+	if result.IsError || len(cm.confirmed) != 1 {
+		t.Fatalf("message delivery failed: %+v", result)
+	}
+	msg := cm.confirmed[0]
+	out := msg.Context
+	if out.MessageID != "om_a" || out.TopicID != "topic_a" || out.ChatType != "group" || !out.Mentioned ||
+		out.Raw["root_id"] != "root_a" || out.Raw["thread_id"] != "topic_a" || out.ReplyReference != nil || out.Raw["other"] != "" {
+		t.Fatalf("wrong tool reply context: %+v", out)
+	}
+	if !ts.matchesConfirmedText("answer", false) {
+		t.Fatal("same-target receipt should suppress the duplicate")
+	}
+	for _, change := range []func(*bus.InboundContext){
+		func(c *bus.InboundContext) { c.ChatType = "direct" },
+		func(c *bus.InboundContext) { c.Mentioned = false },
+		func(c *bus.InboundContext) { c.MessageID = "om_b" },
+		func(c *bus.InboundContext) { c.TopicID = "topic_b" },
+		func(c *bus.InboundContext) { c.Raw["root_id"] = "root_b" },
+		func(c *bus.InboundContext) { c.Raw["thread_id"] = "topic_b" },
+	} {
+		other := msg
+		other.Context = *cloneInboundContext(&out)
+		other.Content = "another answer"
+		change(&other.Context)
+		ts.recordConfirmedText(other)
+		if ts.matchesConfirmedText(other.Content, false) {
+			t.Fatalf("another reply target suppressed this turn's answer: %+v", other.Context)
+		}
+	}
+	result = tool.Execute(ctx, map[string]any{"content": "explicit", "reply_to_message_id": "om_b"})
+	if result.IsError || len(cm.confirmed) != 2 || cm.confirmed[1].ReplyToMessageID != "om_b" ||
+		cm.confirmed[1].Context.TopicID != "" || ts.matchesConfirmedText("explicit", false) {
+		t.Fatal("explicit reply must keep its own target and cannot replace the turn answer")
+	}
+}
+
 func TestMessageToolFinalDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

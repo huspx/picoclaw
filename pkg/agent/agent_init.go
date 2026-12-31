@@ -287,6 +287,10 @@ func registerSharedTools(
 					defer pubCancel()
 					return msgBus.PublishOutboundMedia(pubCtx, outboundMedia)
 				}
+				ts := turnStateFromContext(ctx)
+				if ts != nil {
+					ts.routeToolMessage(&outboundCtx)
+				}
 				outboundMessage := bus.OutboundMessage{
 					Channel:          channel,
 					ChatID:           chatID,
@@ -295,9 +299,8 @@ func registerSharedTools(
 					SessionKey:       outboundSessionKey,
 					Scope:            outboundScope,
 					Content:          content,
-					ReplyToMessageID: replyToMessageID,
+					ReplyToMessageID: outboundCtx.ReplyToMessageID,
 				}
-				ts := turnStateFromContext(ctx)
 				if ts != nil {
 					outboundMessage.TurnID = ts.turnID
 				}
