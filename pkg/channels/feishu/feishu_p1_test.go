@@ -19,6 +19,7 @@ func strPtr(value string) *string { return &value }
 func TestAutoTopicMentionRequiresKnownRoot(t *testing.T) {
 	ch := &FeishuChannel{config: &config.FeishuSettings{AutoTopicOnMention: true}}
 	message := &larkim.EventMessage{
+		ChatId:   strPtr("oc_group"),
 		ThreadId: strPtr("omt_1"),
 		RootId:   strPtr("om_root_1"),
 	}
@@ -27,7 +28,7 @@ func TestAutoTopicMentionRequiresKnownRoot(t *testing.T) {
 		t.Fatal("unknown thread root must not count as a mention")
 	}
 
-	ch.autoTopicRoots.Store("om_root_1", struct{}{})
+	ch.autoTopicRoots.Store(topicRoot{"oc_group", "om_root_1"}, struct{}{})
 	if !ch.autoTopicMention(message) {
 		t.Fatal("recorded thread root should count as a mention")
 	}
@@ -44,38 +45,26 @@ func TestAutoTopicMentionRequiresKnownRoot(t *testing.T) {
 
 func TestOutboundSendOptionsAutoTopic(t *testing.T) {
 	ch := &FeishuChannel{config: &config.FeishuSettings{AutoTopicOnMention: true}}
-	group := bus.InboundContext{ChatType: "group", MessageID: "om_user_1", Mentioned: true}
-
-	opts := ch.outboundSendOptions(bus.OutboundMessage{Context: group})
-	if !opts.replyInThread || opts.replyToMessageID != "om_user_1" || opts.autoTopicRoot != "om_user_1" {
-		t.Fatalf("opts = %+v", opts)
-	}
-
-	// A later message in the same thread keeps using the original root.
-	threadReply := bus.InboundContext{
-		ChatType:  "group",
-		MessageID: "om_user_2",
-		Raw:       map[string]string{"thread_id": "omt_1", "root_id": "om_user_1"},
-	}
-	opts = ch.outboundSendOptions(bus.OutboundMessage{Context: threadReply})
-	if !opts.replyInThread || opts.replyToMessageID != "om_user_2" || opts.autoTopicRoot != "om_user_1" {
-		t.Fatalf("thread opts = %+v", opts)
-	}
-
-	// A non-mentioned top-level group message is not threaded.
-	opts = ch.outboundSendOptions(bus.OutboundMessage{
-		Context: bus.InboundContext{ChatType: "group", MessageID: "om_user_3"},
-	})
-	if opts.replyInThread {
-		t.Fatalf("non-mention opts = %+v", opts)
-	}
-
-	// Direct chats are never threaded.
-	opts = ch.outboundSendOptions(bus.OutboundMessage{
-		Context: bus.InboundContext{ChatType: "direct", MessageID: "om_user_4", Mentioned: true},
-	})
-	if opts.replyInThread {
-		t.Fatalf("direct opts = %+v", opts)
+	for _, tc := range []struct {
+		name         string
+		in           bus.InboundContext
+		target, root string
+	}{
+		{"mention", bus.InboundContext{ChatType: "group", MessageID: "user", Mentioned: true}, "user", "user"},
+		{"existing topic", bus.InboundContext{ChatType: "group", MessageID: "child", Raw: map[string]string{"thread_id": "topic", "root_id": "root"}}, "child", "root"},
+		{"structured topic", bus.InboundContext{ChatType: "group", TopicID: "topic", MessageID: "child"}, "child", "child"},
+		{"missing message", bus.InboundContext{ChatType: "group", TopicID: "topic", Raw: map[string]string{"root_id": "root"}}, "root", "root"},
+		{"reply only", bus.InboundContext{ChatType: "group", TopicID: "topic", ReplyToMessageID: "parent"}, "parent", "parent"},
+		{"plain group", bus.InboundContext{ChatType: "group", MessageID: "user"}, "", ""},
+		{"direct", bus.InboundContext{ChatType: "direct", MessageID: "user", Mentioned: true}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := ch.outboundSendOptions(bus.OutboundMessage{Context: tc.in})
+			if err != nil || opts.replyInThread != (tc.target != "") || opts.replyToMessageID != tc.target ||
+				opts.autoTopicRoot != tc.root {
+				t.Fatalf("opts = %+v, err = %v", opts, err)
+			}
+		})
 	}
 }
 
@@ -193,21 +182,12 @@ func TestIsNewSessionCommand(t *testing.T) {
 	}
 }
 
-func TestOutboundSendOptionsUsesLastInboundFallback(t *testing.T) {
-	ch := &FeishuChannel{config: &config.FeishuSettings{AutoTopicOnMention: true}}
-	ch.lastInbound.Store("oc_chat", bus.InboundContext{
-		Channel:   "feishu",
-		ChatID:    "oc_chat",
-		ChatType:  "group",
-		MessageID: "om_inbound",
-		Mentioned: true,
-		Raw:       map[string]string{"thread_id": "", "root_id": ""},
-	})
-
-	opts := ch.outboundSendOptions(bus.OutboundMessage{
-		Context: bus.InboundContext{Channel: "feishu", ChatID: "oc_chat", ChatType: "group"},
-	})
-	if !opts.replyInThread || opts.replyToMessageID != "om_inbound" || opts.autoTopicRoot != "om_inbound" {
-		t.Fatalf("opts = %+v", opts)
+func TestUnrelatedOutboundDoesNotAdoptLastMention(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{AutoTopicOnMention: true})
+	ch.lastInbound.Store("oc_chat", bus.InboundContext{ChatType: "group", MessageID: "om_later", Mentioned: true})
+	_, err := ch.Send(t.Context(), bus.OutboundMessage{ChatID: "oc_chat", Content: "scheduled update"})
+	if err != nil || len(srv.creates()) != 1 || len(srv.replies()) != 0 {
+		t.Fatalf("unrelated message used the latest mention: %v, %v", srv.snapshot(), err)
 	}
 }

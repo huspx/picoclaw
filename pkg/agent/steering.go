@@ -42,15 +42,20 @@ func parseSteeringMode(s string) SteeringMode {
 
 // steeringQueue is a thread-safe queue of user messages that can be injected
 // into a running agent loop to interrupt it between tool calls.
+type steeringMessage struct {
+	message providers.Message
+	inbound *bus.InboundContext
+}
+
 type steeringQueue struct {
 	mu     sync.Mutex
-	queues map[string][]providers.Message
+	queues map[string][]steeringMessage
 	mode   SteeringMode
 }
 
 func newSteeringQueue(mode SteeringMode) *steeringQueue {
 	return &steeringQueue{
-		queues: make(map[string][]providers.Message),
+		queues: make(map[string][]steeringMessage),
 		mode:   mode,
 	}
 }
@@ -70,6 +75,10 @@ func (sq *steeringQueue) push(msg providers.Message) error {
 
 // pushScope enqueues a steering message for the provided scope.
 func (sq *steeringQueue) pushScope(scope string, msg providers.Message) error {
+	return sq.pushScopeWithContext(scope, msg, nil)
+}
+
+func (sq *steeringQueue) pushScopeWithContext(scope string, msg providers.Message, inbound *bus.InboundContext) error {
 	sq.mu.Lock()
 	defer sq.mu.Unlock()
 
@@ -78,7 +87,7 @@ func (sq *steeringQueue) pushScope(scope string, msg providers.Message) error {
 	if len(queue) >= MaxQueueSize {
 		return fmt.Errorf("steering queue is full")
 	}
-	sq.queues[scope] = append(queue, msg)
+	sq.queues[scope] = append(queue, steeringMessage{message: msg, inbound: cloneInboundContext(inbound)})
 	return nil
 }
 
@@ -94,12 +103,16 @@ func (sq *steeringQueue) dequeueScope(scope string) []providers.Message {
 	sq.mu.Lock()
 	defer sq.mu.Unlock()
 
-	return sq.dequeueLocked(normalizeSteeringScope(scope))
+	return steeringMessages(sq.dequeueLocked(normalizeSteeringScope(scope)))
 }
 
 // dequeueScopeWithFallback drains the scoped queue first and falls back to the
 // legacy manual scope for backwards compatibility.
 func (sq *steeringQueue) dequeueScopeWithFallback(scope string) []providers.Message {
+	return steeringMessages(sq.dequeueEntriesWithFallback(scope))
+}
+
+func (sq *steeringQueue) dequeueEntriesWithFallback(scope string) []steeringMessage {
 	sq.mu.Lock()
 	defer sq.mu.Unlock()
 
@@ -113,7 +126,7 @@ func (sq *steeringQueue) dequeueScopeWithFallback(scope string) []providers.Mess
 	return sq.dequeueLocked(manualSteeringScope)
 }
 
-func (sq *steeringQueue) dequeueLocked(scope string) []providers.Message {
+func (sq *steeringQueue) dequeueLocked(scope string) []steeringMessage {
 	queue := sq.queues[scope]
 	if len(queue) == 0 {
 		return nil
@@ -121,20 +134,96 @@ func (sq *steeringQueue) dequeueLocked(scope string) []providers.Message {
 
 	switch sq.mode {
 	case SteeringAll:
-		msgs := append([]providers.Message(nil), queue...)
-		delete(sq.queues, scope)
+		count := 1
+		for count < len(queue) && sameSteeringTarget(queue[0].inbound, queue[count].inbound) {
+			count++
+		}
+		msgs := append([]steeringMessage(nil), queue[:count]...)
+		if count == len(queue) {
+			delete(sq.queues, scope)
+		} else {
+			clear(queue[:count])
+			sq.queues[scope] = queue[count:]
+		}
 		return msgs
 	default:
 		msg := queue[0]
-		queue[0] = providers.Message{} // Clear reference for GC
+		queue[0] = steeringMessage{} // Clear reference for GC
 		queue = queue[1:]
 		if len(queue) == 0 {
 			delete(sq.queues, scope)
 		} else {
 			sq.queues[scope] = queue
 		}
-		return []providers.Message{msg}
+		return []steeringMessage{msg}
 	}
+}
+
+// A top-level group mention opens a new thread, so its message ID is part of
+// the destination. Existing threads and ordinary chats share their destination.
+func sameSteeringTarget(a, b *bus.InboundContext) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	if a.Channel != b.Channel || a.ChatID != b.ChatID {
+		return false
+	}
+	if (a.ChatType == "group" && a.Mentioned && a.TopicID == "" && a.Raw["thread_id"] == "" && a.Raw["root_id"] == "" && a.MessageID == "") ||
+		(b.ChatType == "group" && b.Mentioned && b.TopicID == "" && b.Raw["thread_id"] == "" && b.Raw["root_id"] == "" && b.MessageID == "") {
+		return false
+	}
+	target := func(in *bus.InboundContext) string {
+		if in.TopicID != "" {
+			return "topic:" + in.TopicID
+		}
+		if in.Raw["thread_id"] != "" {
+			return "topic:" + in.Raw["thread_id"]
+		}
+		if in.Raw["root_id"] != "" {
+			return "topic:" + in.Raw["root_id"]
+		}
+		if in.ChatType == "group" && in.Mentioned {
+			return "mention:" + in.MessageID
+		}
+		return "chat"
+	}
+	return target(a) == target(b)
+}
+
+func (sq *steeringQueue) nextInbound(scope string) *bus.InboundContext {
+	sq.mu.Lock()
+	defer sq.mu.Unlock()
+	queue := sq.queues[normalizeSteeringScope(scope)]
+	if len(queue) == 0 {
+		return nil
+	}
+	return cloneInboundContext(queue[0].inbound)
+}
+
+func (sq *steeringQueue) dequeueForTurn(scope string, inbound *bus.InboundContext, fallback bool) []providers.Message {
+	sq.mu.Lock()
+	defer sq.mu.Unlock()
+	scope = normalizeSteeringScope(scope)
+	queue := sq.queues[scope]
+	if len(queue) == 0 && fallback {
+		scope = manualSteeringScope
+		queue = sq.queues[scope]
+	}
+	if len(queue) == 0 || (queue[0].inbound != nil && !sameSteeringTarget(queue[0].inbound, inbound)) {
+		return nil
+	}
+	return steeringMessages(sq.dequeueLocked(scope))
+}
+
+func steeringMessages(entries []steeringMessage) []providers.Message {
+	if len(entries) == 0 {
+		return nil
+	}
+	messages := make([]providers.Message, len(entries))
+	for i := range entries {
+		messages[i] = entries[i].message
+	}
+	return messages
 }
 
 // len returns the number of queued messages across all scopes.
@@ -196,12 +285,20 @@ func (al *AgentLoop) Steer(msg providers.Message) error {
 }
 
 func (al *AgentLoop) enqueueSteeringMessage(scope, agentID string, msg providers.Message) error {
+	return al.enqueueSteeringMessageWithContext(scope, agentID, msg, nil)
+}
+
+func (al *AgentLoop) enqueueSteeringMessageWithContext(
+	scope, agentID string,
+	msg providers.Message,
+	inbound *bus.InboundContext,
+) error {
 	if al.steering == nil {
 		return fmt.Errorf("steering queue is not initialized")
 	}
 
 	msg = steeringPromptMessage(msg)
-	if err := al.steering.pushScope(scope, msg); err != nil {
+	if err := al.steering.pushScopeWithContext(scope, msg, inbound); err != nil {
 		logger.WarnCF("agent", "Failed to enqueue steering message", map[string]any{
 			"error": err.Error(),
 			"role":  msg.Role,
@@ -295,6 +392,13 @@ func (al *AgentLoop) dequeueSteeringMessagesForScopeWithFallback(scope string) [
 	return al.steering.dequeueScopeWithFallback(scope)
 }
 
+func (al *AgentLoop) dequeueSteeringForTurn(ts *turnState, fallback bool) []providers.Message {
+	if al.steering == nil {
+		return nil
+	}
+	return al.steering.dequeueForTurn(ts.sessionKey, ts.opts.Dispatch.InboundContext, fallback)
+}
+
 func (al *AgentLoop) pendingSteeringCountForScope(scope string) int {
 	if al.steering == nil {
 		return 0
@@ -315,13 +419,16 @@ func (al *AgentLoop) continueWithSteeringMessages(
 	sessionKey, channel, chatID string,
 	scope *session.SessionScope,
 	steeringMsgs []providers.Message,
+	inbound *bus.InboundContext,
 	delivery *turnDelivery,
 ) (string, error) {
 	dispatch := DispatchRequest{
 		SessionKey:   sessionKey,
 		SessionScope: session.CloneScope(scope),
 	}
-	if channel != "" || chatID != "" {
+	if inbound != nil {
+		dispatch.InboundContext = inbound
+	} else if channel != "" || chatID != "" {
 		dispatch.InboundContext = &bus.InboundContext{
 			Channel:  channel,
 			ChatID:   chatID,
@@ -402,8 +509,11 @@ func (al *AgentLoop) continueSession(
 		return "", err
 	}
 
-	steeringMsgs := al.dequeueSteeringMessagesForScopeWithFallback(sessionKey)
-	if len(steeringMsgs) == 0 {
+	var entries []steeringMessage
+	if al.steering != nil {
+		entries = al.steering.dequeueEntriesWithFallback(sessionKey)
+	}
+	if len(entries) == 0 {
 		al.activeTurnStates.Delete(sessionKey)
 		return "", nil
 	}
@@ -421,7 +531,8 @@ func (al *AgentLoop) continueSession(
 		scope = metaStore.GetSessionScope(sessionKey)
 	}
 
-	return al.continueWithSteeringMessages(ctx, agent, sessionKey, channel, chatID, scope, steeringMsgs, delivery)
+	return al.continueWithSteeringMessages(ctx, agent, sessionKey, channel, chatID, scope,
+		steeringMessages(entries), entries[len(entries)-1].inbound, delivery)
 }
 
 func (al *AgentLoop) InterruptGraceful(hint string) error {

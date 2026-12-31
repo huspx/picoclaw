@@ -167,11 +167,13 @@ Set `messages_progress` to `true` in the Feishu instance's `settings` with `step
 
 The `message` tool can mark short public text for the current conversation with `purpose=progress`. The latest summary joins the progress display. With no display, it is recorded for the turn without sending a message. An unmarked message, attachment or explicit reply is sent independently. A progress update never replaces the final answer.
 
-If Feishu explicitly rejects the creation of native progress, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and still sends the final answer as a normal reply. Group replies that require a topic use a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.
+If Feishu explicitly rejects native progress creation, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and sends the final answer as a normal reply. `card_menu` enables the interactive `/menu` card.
+
+`reply_in_thread` sends group replies in threads. When a reply needs a thread, `card` keeps the progress card, the answer and any additional text in that thread. Native `live` cannot target a thread, so PicoClaw uses `live_fallback` before creating a progress bubble. With `messages`, it sends a normal thread reply. If the target message cannot be determined, delivery fails to keep the reply out of the main chat.
 
 ## 1.1.0 topics and command panel
 
-- `auto_topic_on_mention` opens a thread when a group message mentions the bot and treats later messages in that thread as mentions.
+- `auto_topic_on_mention` opens a thread when you mention the bot in a group. Once Feishu confirms the reply, that bot remembers the thread root for this group. You can follow up there without mentioning it again. The record is kept in memory. Mention the bot again after a restart or cache eviction.
 - `native_command_panel` wires `/menu` card buttons to command callbacks; only the menu command whitelist is accepted.
 - `assistant_center_card` sends the command menu card after `/new`.
 - With the channel-level `voice_enabled` switch on, transcribed voice input asks the model to answer through `send_tts`; if TTS is unavailable it falls back to text.

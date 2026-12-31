@@ -37,7 +37,7 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, msg bus.InboundMes
 		response = ""
 	}
 
-	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery)
+	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery, &response)
 	if continueErr != nil {
 		logger.WarnCF("agent", "Failed to continue queued steering", map[string]any{
 			"channel": msg.Channel, "error": continueErr.Error(),
@@ -60,12 +60,27 @@ func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery,
 }
 
 func (al *AgentLoop) drainQueuedSteeringContinuations(
-	ctx context.Context, target *messageTarget, msg bus.InboundMessage, delivery *turnDelivery,
+	ctx context.Context,
+	target *messageTarget,
+	msg bus.InboundMessage,
+	delivery *turnDelivery,
+	previousResponse *string,
 ) (string, error) {
 	var response string
+	current := &msg.Context
 	for al.pendingSteeringCountForScope(target.sessionKey) > 0 {
 		if err := ctx.Err(); err != nil {
 			return response, err
+		}
+		inbound := al.steering.nextInbound(target.sessionKey)
+		if inbound != nil && !sameSteeringTarget(current, inbound) {
+			if response != "" {
+				al.finishTurnReply(ctx, *delivery, response)
+				response = ""
+			} else if *previousResponse != "" {
+				al.finishTurnReply(ctx, *delivery, *previousResponse)
+				*previousResponse = ""
+			}
 		}
 		var next turnDelivery
 		continued, err := al.continueSession(ctx, target.sessionKey, msg.Channel, msg.ChatID, target.agent, &next)
@@ -74,9 +89,18 @@ func (al *AgentLoop) drainQueuedSteeringContinuations(
 		}
 		// Never use the previous turn's stream or tool receipt for this answer.
 		if al.channelManager != nil && delivery.msg.TurnID != "" {
-			al.channelManager.DismissTurnPlaceholder(ctx, msg.Channel, msg.ChatID, delivery.msg.TurnID)
+			al.channelManager.DismissTurnPlaceholder(
+				ctx,
+				delivery.msg.Channel,
+				delivery.msg.ChatID,
+				delivery.msg.TurnID,
+			)
 		}
 		response, *delivery = continued, next
+		*previousResponse = ""
+		if inbound != nil {
+			current = inbound
+		}
 	}
 	return response, nil
 }

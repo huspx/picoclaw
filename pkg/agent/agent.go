@@ -300,11 +300,15 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 
 				// Another turn is already active (or reserved) for this session — enqueue
-				if err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
+				var steeringInbound *bus.InboundContext
+				if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+					steeringInbound = &msg.Context
+				}
+				if err := al.enqueueSteeringMessageWithContext(sessionKey, agentID, providers.Message{
 					Role:    "user",
 					Content: msg.Content,
 					Media:   append([]string(nil), msg.Media...),
-				}); err != nil {
+				}, steeringInbound); err != nil {
 					logger.WarnCF("agent", "Failed to enqueue steering message",
 						map[string]any{
 							"error":       err.Error(),
@@ -405,7 +409,14 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
 					var delivery turnDelivery
-					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target, m, &delivery)
+					var previousResponse string
+					continued, continueErr := al.drainQueuedSteeringContinuations(
+						runCtx,
+						target,
+						m,
+						&delivery,
+						&previousResponse,
+					)
 					if continueErr != nil {
 						al.maybePublishError(runCtx, &m, sessionKey, continueErr)
 						return

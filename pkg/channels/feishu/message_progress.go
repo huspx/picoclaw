@@ -40,8 +40,8 @@ func (c *FeishuChannel) BeginTaskProgress(ctx context.Context, started time.Time
 	if turnID == "" || in.ChatID == "" || in.MessageID == "" || in.ChatType == "" {
 		return nil
 	}
-	opts := c.outboundSendOptions(bus.OutboundMessage{Context: in, ReplyToMessageID: in.ReplyToMessageID})
-	if c.requiresThreadReply(in) && !opts.replyInThread {
+	opts, err := c.outboundSendOptions(bus.OutboundMessage{ChatID: in.ChatID, Context: in, TurnID: turnID})
+	if err != nil {
 		return nil
 	}
 	s := &messageProgress{

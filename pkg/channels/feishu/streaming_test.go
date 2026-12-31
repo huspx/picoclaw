@@ -245,8 +245,9 @@ func TestFeishuDeferredPlaceholder(t *testing.T) {
 		{"card ordinary reply", "card", "direct", true, false, true},
 		{"live ordinary reply", "live", "direct", true, false, true},
 		{"threaded reply", "card", "group", true, false, false},
-		{"messages mode", "messages", "direct", true, true, false},
-		{"channel streaming off", "card", "direct", false, true, false},
+		{"messages mode", "messages", "direct", true, false, true},
+		{"channel streaming off", "card", "direct", false, false, true},
+		{"messages thread", "messages", "group", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newFeishuTestServer(t)
@@ -279,16 +280,26 @@ func TestFeishuDeferredPlaceholder(t *testing.T) {
 	}
 }
 
-func TestStreamKeepsThreadedRepliesOnOrdinaryPath(t *testing.T) {
+func TestInvalidThreadRouteNeverSendsToGroup(t *testing.T) {
 	for _, mode := range []string{"card", "live"} {
 		srv := newFeishuTestServer(t)
 		ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{
 			Streaming: config.StreamingConfig{Enabled: true}, StepPushMode: mode, ReplyInThread: true,
 		})
-		in := bus.InboundContext{Channel: "office", ChatID: "oc_chat", ChatType: "group", MessageID: "om_a"}
-		ctx := bus.WithStreamTarget(t.Context(), &in)
-		if _, err := ch.BeginStream(ctx, in.ChatID); err == nil || len(srv.snapshot()) != 0 {
-			t.Fatalf("%s attempted delivery outside the thread", mode)
+		ch.lastInbound.Store("oc_chat", bus.InboundContext{ChatType: "group", MessageID: "om_later"})
+		for _, in := range []bus.InboundContext{
+			{Channel: "other", ChatID: "oc_chat", ChatType: "group", MessageID: "om_a"},
+			{ChatID: "other", ChatType: "group", MessageID: "om_b"},
+			{ChatID: "oc_chat", ChatType: "group", TopicID: "omt_topic", MessageID: " "},
+		} {
+			ctx := bus.WithStreamTarget(t.Context(), &in)
+			if _, err := ch.BeginStream(ctx, "oc_chat"); !errors.Is(err, channels.ErrSendFailed) {
+				t.Fatalf("%s accepted invalid stream route: %v", mode, err)
+			}
+			msg := bus.OutboundMessage{ChatID: "oc_chat", Context: in, Content: "answer"}
+			if _, err := ch.Send(ctx, msg); !errors.Is(err, channels.ErrSendFailed) || len(srv.snapshot()) != 0 {
+				t.Fatalf("%s attempted ordinary delivery outside the thread: %v", mode, err)
+			}
 		}
 	}
 }

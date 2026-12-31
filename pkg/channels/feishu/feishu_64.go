@@ -56,9 +56,8 @@ type FeishuChannel struct {
 	// autoTopicRoots records thread roots opened by auto_topic_on_mention so
 	// later messages in the same thread do not need another @mention.
 	autoTopicRoots sync.Map
-	// lastInbound keeps the latest inbound context per chat. Agent final
-	// replies only carry channel/chat, so this restores the reply target,
-	// mention flag and thread fields used by reply_in_thread/auto topics.
+	// Menus and approvals need the chat type only. A chat-wide cache cannot
+	// identify which concurrent thread owns a reply.
 	lastInbound sync.Map
 	approvals   channels.ApprovalRequesterStore
 
@@ -186,15 +185,20 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 		return nil, fmt.Errorf("chat ID is empty: %w", channels.ErrSendFailed)
 	}
 
+	sendOpts, err := c.outboundSendOptions(msg)
+	if err != nil {
+		return nil, err
+	}
+	feedbackKey := c.ToolFeedbackMessageChatID(msg.ChatID, &msg.Context)
 	isToolFeedback := outboundMessageIsToolFeedback(msg)
 	if isToolFeedback {
-		if msgID, handled, err := c.progress.Update(ctx, msg.ChatID, msg.Content); handled {
+		if msgID, handled, err := c.progress.Update(ctx, feedbackKey, msg.Content); handled {
 			if err != nil {
 				// Feishu can fall back to plain text for a previous progress
 				// message, and those messages cannot be patched through the card
 				// edit API. Drop the stale tracker and recreate the progress
 				// message so later tool feedback is not blocked.
-				c.resetTrackedToolFeedbackAfterEditFailure(ctx, msg.ChatID)
+				c.resetTrackedToolFeedbackAfterEditFailure(ctx, feedbackKey)
 			} else {
 				return []string{msgID}, nil
 			}
@@ -204,8 +208,7 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 			return msgIDs, nil
 		}
 	}
-	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(msg.ChatID)
-	sendOpts := c.outboundSendOptions(msg)
+	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(feedbackKey)
 
 	// Build interactive card with markdown content
 	sendContent := msg.Content
@@ -220,9 +223,9 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 			return nil, sendErr
 		}
 		if isToolFeedback {
-			c.RecordToolFeedbackMessage(msg.ChatID, msgID, msg.Content)
+			c.RecordToolFeedbackMessage(feedbackKey, msgID, msg.Content)
 		} else if hasTrackedMsg {
-			c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
+			c.dismissTrackedToolFeedbackMessage(ctx, feedbackKey, trackedMsgID)
 		}
 		return []string{msgID}, nil
 	}
@@ -231,9 +234,9 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 	msgID, err := c.sendCardWithOptions(ctx, msg.ChatID, cardContent, sendOpts)
 	if err == nil {
 		if isToolFeedback {
-			c.RecordToolFeedbackMessage(msg.ChatID, msgID, msg.Content)
+			c.RecordToolFeedbackMessage(feedbackKey, msgID, msg.Content)
 		} else if hasTrackedMsg {
-			c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
+			c.dismissTrackedToolFeedbackMessage(ctx, feedbackKey, trackedMsgID)
 		}
 		return []string{msgID}, nil
 	}
@@ -249,9 +252,9 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 		msgID, textErr := c.sendTextWithOptions(ctx, msg.ChatID, sendContent, sendOpts)
 		if textErr == nil {
 			if isToolFeedback {
-				c.RecordToolFeedbackMessage(msg.ChatID, msgID, msg.Content)
+				c.RecordToolFeedbackMessage(feedbackKey, msgID, msg.Content)
 			} else if hasTrackedMsg {
-				c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
+				c.dismissTrackedToolFeedbackMessage(ctx, feedbackKey, trackedMsgID)
 			}
 			return []string{msgID}, nil
 		}
@@ -322,13 +325,19 @@ func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (str
 		return "", nil
 	}
 	target := bus.StreamTarget(ctx)
-	deferred := c.config != nil && c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode)
+	// Even without streaming, defer on thread-capable instances until the
+	// turn owns a target. A chat-wide placeholder could consume another reply.
+	deferred := c.config != nil && (c.config.ReplyInThread || c.config.AutoTopicOnMention ||
+		(c.config.Streaming.Enabled && !isMessagesOnlyPushMode(c.config.StepPushMode)))
 	if target.ChatID == "" {
 		if deferred {
 			return "", nil
 		}
-	} else if !deferred || target.ChatID != chatID || c.requiresThreadReply(target) {
-		return "", nil
+	} else {
+		opts, err := c.outboundSendOptions(bus.OutboundMessage{ChatID: chatID, Context: target})
+		if err != nil || !deferred || opts.replyInThread {
+			return "", err
+		}
 	}
 	if !c.bc.Placeholder.Enabled {
 		logger.DebugCF("feishu", "Placeholder disabled, skipping", map[string]any{
@@ -430,7 +439,8 @@ func (c *FeishuChannel) FinalizeToolFeedbackMessage(ctx context.Context, msg bus
 	if outboundMessageIsToolFeedback(msg) {
 		return nil, false
 	}
-	return c.finalizeTrackedToolFeedbackMessage(ctx, msg.ChatID, msg.Content, c.EditMessage)
+	key := c.ToolFeedbackMessageChatID(msg.ChatID, &msg.Context)
+	return c.finalizeTrackedToolFeedbackMessage(ctx, key, msg.Content, c.EditMessage)
 }
 
 // ReactToMessage implements channels.ReactionCapable.
@@ -526,8 +536,8 @@ func (c *FeishuChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMed
 	if !c.IsRunning() {
 		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrNotRunning}
 	}
-	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(msg.ChatID)
-
+	feedbackKey := c.ToolFeedbackMessageChatID(msg.ChatID, &msg.Context)
+	trackedMsgID, hasTrackedMsg := c.currentToolFeedbackMessage(feedbackKey)
 	if msg.ChatID == "" {
 		return channels.MediaSendResult{
 			State:      channels.DeliveryFailed,
@@ -613,7 +623,7 @@ func (c *FeishuChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMed
 	}
 
 	if hasTrackedMsg {
-		c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
+		c.dismissTrackedToolFeedbackMessage(ctx, feedbackKey, trackedMsgID)
 	}
 
 	return channels.MediaSendResult{
@@ -839,7 +849,7 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		"thread_id":  stringValue(message.ThreadId),
 	})
 
-	storeBoundedSyncMap(&c.lastInbound, chatID, inboundCtx, 1024)
+	storeBoundedSyncMap(&c.lastInbound, chatID, bus.InboundContext{ChatType: inboundCtx.ChatType}, 1024)
 
 	c.HandleInboundContext(ctx, chatID, content, mediaRefs, inboundCtx, senderInfo)
 	if c.config != nil && c.config.AssistantCenterCard && isNewSessionCommand(content) {
@@ -1235,93 +1245,7 @@ type feishuSendOptions struct {
 	autoTopicRoot string
 }
 
-// outboundSendOptions resolves the reply-in-thread behavior for an outbound
-// message. Only group chats are threaded; private chats keep the plain send.
-func (c *FeishuChannel) outboundSendOptions(msg bus.OutboundMessage) feishuSendOptions {
-	if c.config == nil {
-		return feishuSendOptions{}
-	}
-	if strings.TrimSpace(msg.Context.MessageID) == "" || strings.TrimSpace(msg.Context.ChatType) == "" {
-		chatID := strings.TrimSpace(msg.Context.ChatID)
-		if chatID == "" {
-			chatID = strings.TrimSpace(msg.ChatID)
-		}
-		if stored, ok := c.lastInbound.Load(chatID); ok {
-			if inbound, ok := stored.(bus.InboundContext); ok {
-				if strings.TrimSpace(msg.Context.MessageID) == "" {
-					msg.Context.MessageID = inbound.MessageID
-				}
-				if strings.TrimSpace(msg.Context.ChatType) == "" {
-					msg.Context.ChatType = inbound.ChatType
-				}
-				if !msg.Context.Mentioned {
-					msg.Context.Mentioned = inbound.Mentioned
-				}
-				if msg.Context.Raw == nil {
-					msg.Context.Raw = inbound.Raw
-				}
-			}
-		}
-	}
-	chatType := strings.TrimSpace(msg.Context.ChatType)
-	if chatType == "" && msg.Context.Raw != nil {
-		chatType = strings.TrimSpace(msg.Context.Raw["chat_type"])
-	}
-	if !strings.EqualFold(chatType, "group") {
-		return feishuSendOptions{}
-	}
-	target := threadReplyTarget(msg)
-	if target == "" {
-		return feishuSendOptions{}
-	}
-	if c.config.ReplyInThread {
-		return feishuSendOptions{replyToMessageID: target, replyInThread: true}
-	}
-	if !c.config.AutoTopicOnMention {
-		return feishuSendOptions{}
-	}
-	threadID := ""
-	if msg.Context.Raw != nil {
-		threadID = strings.TrimSpace(msg.Context.Raw["thread_id"])
-	}
-	if !msg.Context.Mentioned && threadID == "" {
-		return feishuSendOptions{}
-	}
-	root := target
-	if msg.Context.Raw != nil {
-		if value := strings.TrimSpace(msg.Context.Raw["root_id"]); value != "" {
-			root = value
-		}
-	}
-	return feishuSendOptions{
-		replyToMessageID: target,
-		replyInThread:    true,
-		autoTopicRoot:    root,
-	}
-}
-
-// autoTopicMention reports whether message belongs to a thread opened by
-// auto_topic_on_mention. Such messages are treated as mentions so the group
-// trigger does not drop them.
-func (c *FeishuChannel) autoTopicMention(message *larkim.EventMessage) bool {
-	if c == nil || c.config == nil || !c.config.AutoTopicOnMention || message == nil {
-		return false
-	}
-	if stringValue(message.ThreadId) == "" {
-		return false
-	}
-	rootID := stringValue(message.RootId)
-	if rootID == "" {
-		rootID = stringValue(message.ParentId)
-	}
-	if rootID == "" {
-		return false
-	}
-	_, ok := c.autoTopicRoots.Load(rootID)
-	return ok
-}
-
-func storeBoundedSyncMap(m *sync.Map, key string, val any, maxEntries int) {
+func storeBoundedSyncMap[K comparable](m *sync.Map, key K, val any, maxEntries int) {
 	if _, exists := m.Load(key); !exists {
 		count := 0
 		m.Range(func(_, _ any) bool {
@@ -1341,21 +1265,6 @@ func storeBoundedSyncMap(m *sync.Map, key string, val any, maxEntries int) {
 		}
 	}
 	m.Store(key, val)
-}
-
-// threadReplyTarget keeps the inbound message ID as the thread root. Feishu
-// automatically continues an existing thread when the replied message already
-// belongs to one, so the current inbound message is the correct reply target.
-func threadReplyTarget(msg bus.OutboundMessage) string {
-	if messageID := strings.TrimSpace(msg.Context.MessageID); messageID != "" {
-		return messageID
-	}
-	if msg.Context.Raw != nil {
-		if rootID := strings.TrimSpace(msg.Context.Raw["root_id"]); rootID != "" {
-			return rootID
-		}
-	}
-	return strings.TrimSpace(msg.ReplyToMessageID)
 }
 
 func (c *FeishuChannel) messageReceipt(apiResp *larkcore.ApiResp, msg, operation string) error {
@@ -1403,7 +1312,7 @@ func (c *FeishuChannel) createMessage(
 			return "", &cardKitDeliveryError{unknown: true, operation: "reply"}
 		}
 		if opts.autoTopicRoot != "" {
-			storeBoundedSyncMap(&c.autoTopicRoots, opts.autoTopicRoot, struct{}{}, 2048)
+			storeBoundedSyncMap(&c.autoTopicRoots, topicRoot{chatID, opts.autoTopicRoot}, struct{}{}, 2048)
 		}
 		return *resp.Data.MessageId, nil
 	}

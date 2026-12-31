@@ -61,6 +61,7 @@ func progressTestChannel(t *testing.T) (*FeishuChannel, *progressHTTP, context.C
 		&config.FeishuSettings{StepPushMode: "messages", MessagesProgress: true},
 	)
 	ch.client = lark.NewClient("cli_progress", "test", lark.WithHttpClient(h), lark.WithTokenCache(ch.tokenCache))
+	ch.SetName("office")
 	ch.bc = &config.Channel{}
 	in := &bus.InboundContext{
 		Channel:   "office",

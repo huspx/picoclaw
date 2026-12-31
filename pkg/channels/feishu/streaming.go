@@ -3,12 +3,14 @@
 package feishu
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 const (
@@ -29,26 +31,32 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 		return nil, fmt.Errorf("feishu streaming unavailable: empty chat id")
 	}
 	target := bus.StreamTarget(ctx)
-	if target.ChatID != "" && target.ChatID != chatID {
-		return nil, fmt.Errorf("feishu stream target does not match chat")
-	}
-	// Until both streaming protocols can guarantee thread delivery, use the
-	// ordinary reply path. Never infer a stream target from lastInbound.
-	if c.requiresThreadReply(target) {
-		return nil, fmt.Errorf("feishu thread requires ordinary reply")
+	turnID := bus.StreamTurnID(ctx)
+	opts, err := c.outboundSendOptions(bus.OutboundMessage{ChatID: chatID, Context: target, TurnID: turnID})
+	if err != nil {
+		return nil, err
 	}
 	var stream bus.TurnStreamer
-	if isLivePushMode(c.config.StepPushMode) {
+	// Native COT accepts a chat ID only. Select the fallback before its first
+	// request so even the initial progress bubble stays in the thread.
+	live := isLivePushMode(c.config.StepPushMode)
+	if opts.replyInThread {
+		ordinary := live && isMessagesOnlyPushMode(c.config.LiveFallback)
+		logger.DebugCF("feishu", "Thread reply selected", map[string]any{
+			"channel": c.Name(), "turn_id": turnID, "chat_id": chatID, "live_fallback": live,
+			"reply_to": opts.replyToMessageID, "root_id": target.Raw["root_id"], "ordinary": ordinary,
+			"thread_id": cmp.Or(target.TopicID, target.Raw["thread_id"]),
+		})
+		if ordinary {
+			return nil, fmt.Errorf("feishu: using ordinary thread reply")
+		}
+	}
+	if live && !opts.replyInThread {
 		stream = newLiveCotStreamer(c, chatID)
 	} else {
-		stream = newCardKitStream(c, chatID, feishuSendOptions{})
+		stream = newCardKitStream(c, chatID, opts)
 	}
 	return &feishuTurnStream{TurnStreamer: stream}, nil
-}
-
-func (c *FeishuChannel) requiresThreadReply(target bus.InboundContext) bool {
-	return target.ChatType == "group" && (c.config.ReplyInThread ||
-		(c.config.AutoTopicOnMention && (target.Mentioned || target.TopicID != "" || target.Raw["thread_id"] != "")))
 }
 
 func isMessagesOnlyPushMode(mode string) bool {

@@ -23,6 +23,7 @@ type turnStreamRecorder struct {
 	finalErr        error
 	finalizeStarted chan struct{}
 	finalizeRelease <-chan struct{}
+	targets         []bus.InboundContext
 }
 
 type recordedTurnStream struct {
@@ -35,7 +36,8 @@ type recordedTurnStream struct {
 	finalizeRelease <-chan struct{}
 }
 
-func (r *turnStreamRecorder) GetStreamer(context.Context, string, string, string) (bus.Streamer, bool) {
+func (r *turnStreamRecorder) GetStreamer(ctx context.Context, _ string, _ string, _ string) (bus.Streamer, bool) {
+	r.targets = append(r.targets, bus.StreamTarget(ctx))
 	s := &recordedTurnStream{
 		visible: r.visible, finalErr: r.finalErr,
 		finalizeStarted: r.finalizeStarted, finalizeRelease: r.finalizeRelease,
