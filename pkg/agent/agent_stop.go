@@ -63,13 +63,11 @@ func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopR
 		return commands.StopResult{}, fmt.Errorf("session key is required")
 	}
 
-	result := commands.StopResult{}
-	cleared := al.clearSteeringMessagesForScope(sessionKey)
+	result := commands.StopResult{QueueCleared: al.clearSteeringMessagesForScope(sessionKey) > 0}
 	al.clearPendingSkills(sessionKey)
 
 	ts := al.getActiveTurnState(sessionKey)
 	if ts == nil {
-		result.Stopped = cleared > 0
 		return result, nil
 	}
 
@@ -87,7 +85,7 @@ func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopR
 
 	if err := al.HardAbort(sessionKey); err != nil {
 		if al.getActiveTurnState(sessionKey) == nil || ts.snapshot().Phase == TurnPhaseCompleted {
-			result.Stopped = cleared > 0
+			result.TaskName = ""
 			return result, nil
 		}
 		return commands.StopResult{}, err

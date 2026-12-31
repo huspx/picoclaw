@@ -113,7 +113,9 @@ func (p *Pipeline) Finalize(
 		}
 	}
 
-	if liveTurn && ts.hardAbortRequested() {
+	// Compact may start a background summary that outlives the turn. Only
+	// expose committed history to it, after /stop can no longer roll it back.
+	if liveTurn && !ts.commitStreamHandoff() {
 		ts.setFinalContent("")
 		return al.abortTurn(ts)
 	}
@@ -156,11 +158,6 @@ func (p *Pipeline) Finalize(
 			Locator: ts.sessionKey, SessionKey: ts.sessionKey, MessageID: nativeMessageID,
 			Role: "user", EventAt: turnAt.UnixMilli(), DomainID: domainID,
 		}, ts.userMessage)
-	}
-
-	if liveTurn && !ts.commitStreamHandoff() {
-		ts.setFinalContent("")
-		return al.abortTurn(ts)
 	}
 
 	// Standalone turns have no outer publisher. Gateway and SendResponse turns

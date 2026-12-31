@@ -225,8 +225,40 @@ func (m *Manager) SendPlaceholder(ctx context.Context, channel, chatID string) b
 	if err != nil || phID == "" {
 		return false
 	}
-	m.RecordPlaceholder(channel, chatID, phID)
+	if turnID := bus.StreamTurnID(ctx); turnID != "" {
+		key := turnPlaceholderKey{channel, chatID, turnID}
+		m.placeholders.Store(key, placeholderEntry{id: phID, createdAt: time.Now()})
+	} else {
+		m.RecordPlaceholder(channel, chatID, phID)
+	}
 	return true
+}
+
+// Keep delayed placeholders out of chat-wide lookup, including replies to
+// another thread and media notifications without a turn ID.
+type turnPlaceholderKey struct {
+	channel, chatID, turnID string
+}
+
+func (m *Manager) DismissTurnPlaceholder(ctx context.Context, channel, chatID, turnID string) {
+	v, loaded := m.placeholders.LoadAndDelete(turnPlaceholderKey{channel, chatID, turnID})
+	if !loaded {
+		return
+	}
+	ch, _ := m.GetChannel(channel)
+	deleter, ok := ch.(MessageDeleter)
+	if !ok {
+		return
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := deleter.DeleteMessage(cleanup, chatID, v.(placeholderEntry).id); err != nil {
+		logger.WarnCF(
+			"channels",
+			"Failed to dismiss turn placeholder",
+			map[string]any{"channel": channel, "turn_id": turnID},
+		)
+	}
 }
 
 // RecordTypingStop registers a typing stop function for later invocation.

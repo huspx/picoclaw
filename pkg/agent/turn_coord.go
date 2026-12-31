@@ -111,6 +111,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	}
 	defer exec.closeOwnedProviders()
 	defer func() {
+		if exec.ordinaryPlaceholder && (retErr != nil || ret.finalContent == "" || ts.finalDelivered) {
+			al.channelManager.DismissTurnPlaceholder(ctx, ts.channel, ts.chatID, ts.turnID)
+		}
 		if exec.turnStream != nil {
 			reason := "failed"
 			if ts.hardAbortRequested() || turnCtx.Err() != nil {

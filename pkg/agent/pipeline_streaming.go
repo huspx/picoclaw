@@ -226,8 +226,8 @@ func (p *Pipeline) sendDeferredPlaceholder(ctx context.Context, ts *turnState, e
 	if ch == nil || ch.Type != config.ChannelFeishu || !ch.Placeholder.Enabled {
 		return
 	}
-	exec.ordinaryPlaceholder = true
-	p.al.channelManager.SendPlaceholder(bus.WithStreamTarget(ctx, in), ts.channel, ts.chatID)
+	target := bus.WithStreamTarget(bus.WithStreamTurnID(ctx, ts.turnID), in)
+	exec.ordinaryPlaceholder = p.al.channelManager.SendPlaceholder(target, ts.channel, ts.chatID)
 }
 
 func (p *Pipeline) streamToolStage(

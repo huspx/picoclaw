@@ -204,6 +204,55 @@ func TestTurnStreamStopAfterHandoff(t *testing.T) {
 	if err != nil || result.Stopped || ts.hardAbortRequested() || ts.isFinished.Load() {
 		t.Fatalf("late stop reported success or rolled back a committed turn: %+v, %v", result, err)
 	}
+	if err = al.enqueueSteeringMessage(
+		ts.sessionKey,
+		"main",
+		providers.Message{Role: "user", Content: "next"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	result, err = al.stopActiveTurnForSession(ts.sessionKey)
+	if err != nil || result.Stopped || !result.QueueCleared || al.pendingSteeringCountForScope(ts.sessionKey) != 0 {
+		t.Fatalf("late stop should only clear the queue: %+v, %v", result, err)
+	}
+	if got := commands.FormatStopReplyForLanguage(result, "zh"); got != "已清空排队消息，没有可停止的活动任务。" {
+		t.Fatalf("misleading stop reply: %q", got)
+	}
+}
+
+type stopAtSummary struct {
+	ContextManager
+	al     *AgentLoop
+	result commands.StopResult
+	err    error
+	called bool
+}
+
+func (m *stopAtSummary) Compact(ctx context.Context, req *CompactRequest) error {
+	if req.Reason == ContextCompressReasonSummarize {
+		m.called = true
+		m.result, m.err = m.al.stopActiveTurnForSession(req.SessionKey)
+		return m.err
+	}
+	return m.ContextManager.Compact(ctx, req)
+}
+
+func TestTurnStreamStopWhenSummaryStarts(t *testing.T) {
+	al, _ := newTurnStreamLoop(t, &turnStreamRecorder{finalErr: bus.ErrStreamFallback}, &configuredStreamingProvider{})
+	cm := &stopAtSummary{ContextManager: al.contextManager, al: al}
+	al.contextManager = cm
+	opts := configuredStreamingProcessOptions("office")
+	opts.NoHistory, opts.EnableSummary = false, true
+	opts.delivery = &turnDelivery{}
+	agent := al.GetRegistry().GetDefaultAgent()
+	answer, err := al.runAgentLoop(t.Context(), agent, opts)
+	if err != nil || !cm.called || cm.err != nil || cm.result.Stopped || answer != "stream response" {
+		t.Fatalf("summary observed an uncommitted answer: %q, %v, stop=%+v, %v", answer, err, cm.result, cm.err)
+	}
+	history := agent.Sessions.GetHistory(opts.SessionKey)
+	if len(history) == 0 || history[len(history)-1].Content != answer {
+		t.Fatal("late stop rolled back the history handed to summarization")
+	}
 }
 
 func TestTurnStreamStopDuringFinalize(t *testing.T) {

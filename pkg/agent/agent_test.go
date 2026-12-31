@@ -72,8 +72,9 @@ func (f *fakeMediaChannel) sentMessagesSnapshot() []bus.OutboundMessage {
 }
 
 type recordingChannelManager struct {
-	dismissed []string
-	confirmed []bus.OutboundMessage
+	dismissedPlaceholders []string
+	dismissed             []string
+	confirmed             []bus.OutboundMessage
 }
 
 func (m *recordingChannelManager) GetChannel(name string) (channels.Channel, bool) {
@@ -97,6 +98,10 @@ func (m *recordingChannelManager) SendMedia(ctx context.Context, msg bus.Outboun
 
 func (m *recordingChannelManager) SendPlaceholder(ctx context.Context, channel, chatID string) bool {
 	return false
+}
+
+func (m *recordingChannelManager) DismissTurnPlaceholder(_ context.Context, _, _, turnID string) {
+	m.dismissedPlaceholders = append(m.dismissedPlaceholders, turnID)
 }
 
 func (m *recordingChannelManager) DismissToolFeedback(

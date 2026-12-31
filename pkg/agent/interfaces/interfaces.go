@@ -48,6 +48,9 @@ type ChannelManager interface {
 	// SendPlaceholder sends a placeholder message (e.g., for audio transcription).
 	SendPlaceholder(ctx context.Context, channel, chatID string) bool
 
+	// DismissTurnPlaceholder removes a deferred placeholder when there is no final text to edit it.
+	DismissTurnPlaceholder(ctx context.Context, channel, chatID, turnID string)
+
 	// DismissToolFeedback clears any tracked tool feedback animation for the
 	// given channel/chat. Call this when a turn ends without a final response
 	// (e.g., ResponseHandled tools) to avoid orphaned animation goroutines.
