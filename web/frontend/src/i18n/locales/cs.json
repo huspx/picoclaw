@@ -416,10 +416,10 @@
       "mode": "Zobrazení průběhu",
       "modeHint": "Zvolte způsob zobrazení streamované odpovědi této instance Feishu.",
       "card": "Karta",
-      "live": "Živě v aplikaci",
+      "live": "Nativní průběh a samostatná odpověď",
       "messages": "Konečná zpráva",
       "fallback": "Náhradní režim",
-      "fallbackHint": "Pokud nelze vytvořit živé zobrazení, použije se karta nebo konečná zpráva."
+      "fallbackHint": "Pokud Feishu odmítne nativní zobrazení průběhu, použije se karta nebo pouze konečná odpověď."
     },
     "loadError": "Načtení kanálů selhalo",
     "name": {

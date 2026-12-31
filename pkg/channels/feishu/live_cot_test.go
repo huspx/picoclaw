@@ -6,257 +6,298 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
-	"reflect"
+	"slices"
+	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 )
 
-func liveEvents(t *testing.T, requests []feishuTestRequest) ([]string, []string) {
+func openLiveTurn(t *testing.T, srv *feishuTestServer) (*FeishuChannel, bus.TurnStreamer) {
 	t.Helper()
-	var kinds, contents []string
-	for _, request := range requests {
-		if request.method != http.MethodPut || request.path != feishuCotAPIPath {
-			continue
-		}
-		events, ok := request.body["events"].([]any)
-		if !ok {
-			t.Fatalf("invalid events: %#v", request.body)
-		}
-		for _, value := range events {
-			event, ok := value.(map[string]any)
-			if !ok {
-				t.Fatalf("invalid event: %#v", value)
-			}
-			kind, _ := event["event_type"].(string)
-			content, _ := event["content"].(string)
-			kinds = append(kinds, kind)
-			contents = append(contents, content)
-		}
-	}
-	return kinds, contents
-}
-
-func TestLiveCotDefersProvisionalTextAndReusesTurn(t *testing.T) {
-	srv := newFeishuTestServer(t)
-	stream := newLiveCotStreamer(newTestFeishuChannel(t, srv.server.URL, nil), "oc_chat")
-	ctx := context.Background()
-	_ = stream.Update(ctx, "private candidate")
-	stream.Stage(ctx, bus.StreamStage{Round: 1, Tool: "sensitive-tool --secret", ShowTools: true})
-	stream.Stage(ctx, bus.StreamStage{Round: 1, Done: true})
-	_ = stream.Update(ctx, "another candidate")
-	if stream.Visible() || len(srv.snapshot()) != 0 {
-		t.Fatal("provisional output created or exposed a message")
-	}
-	if err := stream.Finalize(ctx, "guarded final"); err != nil {
+	ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{
+		StepPushMode: "live", Streaming: config.StreamingConfig{Enabled: true},
+	})
+	stream, err := ch.BeginStream(t.Context(), "oc_chat")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !stream.Visible() {
-		t.Fatal("confirmed final text is not visible")
+	t.Cleanup(func() { stream.Cancel(context.Background()) })
+	return ch, stream.(bus.TurnStreamer)
+}
+
+func (s *feishuTestServer) completions() []feishuTestRequest {
+	return s.requestsMatching(http.MethodPost, func(path string) bool {
+		return strings.HasPrefix(path, feishuCotAPIPath+"/complete/")
+	})
+}
+
+func TestLiveCotKeepsAnswerOutsideProcess(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	progress := make(chan struct{}, 1)
+	srv.cotReply = func(req feishuTestRequest) string {
+		data, _ := json.Marshal(req.body)
+		if strings.Contains(string(data), "读取资料") {
+			select {
+			case progress <- struct{}{}:
+			default:
+			}
+		}
+		return ""
 	}
-	var creates int
-	for _, req := range srv.snapshot() {
-		if req.method == http.MethodPost && req.path == feishuCotAPIPath {
-			creates++
+	ch, stream := openLiveTurn(t, srv)
+	ctx := t.Context()
+	for round := 1; round <= 15; round++ {
+		stream.Stage(ctx, bus.StreamStage{Round: round})
+		if err := stream.Update(ctx, "sensitive candidate"); err != nil {
+			t.Fatal(err)
+		}
+		stream.Stage(ctx, bus.StreamStage{Round: round, Done: true})
+		stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true})
+		stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true, Done: true})
+	}
+	select {
+	case <-progress:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no public progress before final answer")
+	}
+	if stream.Visible() {
+		t.Fatal("a progress update claimed delivery of the answer")
+	}
+	const answer = "final answer"
+	if err := stream.Finalize(ctx, answer); !errors.Is(err, bus.ErrStreamFallback) {
+		t.Fatalf("ordinary answer was not requested: %v", err)
+	}
+	stream.Cancel(ctx)
+	creates := srv.cotCreates()
+	if len(creates) != 1 || creates[0].query.Get("receive_id_type") != "chat_id" ||
+		creates[0].body["cot_hidden"] != false {
+		t.Fatalf("unexpected COT creation: %v", creates)
+	}
+	writes := srv.cotWrites()
+	types := cotEventTypes(t, writes)
+	if len(types) < 7 || types[0] != "RUN_STARTED" || types[len(types)-1] != "RUN_FINISHED" ||
+		slices.Contains(
+			types[1:],
+			"RUN_STARTED",
+		) || slices.Contains(types[:len(types)-1], "RUN_FINISHED") || len(srv.completions()) != 0 {
+		t.Fatalf("unexpected lifecycle: %v", types)
+	}
+	var last int64
+	for _, req := range writes {
+		if req.body["message_id"] != "om_cot" || req.body["cot_id"] != "cot_1" {
+			t.Fatal("lost the original COT target")
+		}
+		for _, item := range req.body["events"].([]any) {
+			event := item.(map[string]any)
+			stamp, err := strconv.ParseInt(event["timestamp"].(string), 10, 64)
+			if err != nil || stamp <= last {
+				t.Fatalf("event order %d after %d", stamp, last)
+			}
+			last = stamp
+			content := event["content"].(string)
+			if strings.Contains(content, "candidate") || strings.Contains(content, "read_file") ||
+				strings.Contains(content, answer) {
+				t.Fatalf("unexpected text in native progress: %s", content)
+			}
 		}
 	}
-	if creates != 1 {
-		t.Fatalf("COT creates = %d, want 1", creates)
+	if len(srv.creates()) != 0 {
+		t.Fatal("progress transport sent its own answer")
 	}
-	kinds, contents := liveEvents(t, srv.snapshot())
-	want := []string{"RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_FINISHED"}
-	if !reflect.DeepEqual(kinds, want) {
-		t.Fatalf("events = %v, want %v", kinds, want)
+	if _, err := ch.Send(ctx, bus.OutboundMessage{ChatID: "oc_chat", Content: answer}); err != nil {
+		t.Fatal(err)
 	}
-	joined := strings.Join(contents, " ")
-	if !strings.Contains(joined, "guarded final") || strings.Contains(joined, "candidate") ||
-		strings.Contains(joined, "sensitive-tool") {
-		t.Fatalf("unexpected event contents: %s", joined)
+	if messages := srv.creates(); len(messages) != 1 ||
+		cardMarkdown(t, messages[0].body["content"].(string)) != answer {
+		t.Fatalf("unexpected ordinary reply: %v", messages)
 	}
 }
 
-func TestLiveCotCancelAfterCreateAndStart(t *testing.T) {
-	for _, started := range []bool{false, true} {
-		t.Run(map[bool]string{false: "created", true: "started"}[started], func(t *testing.T) {
+func TestLiveCotTerminalOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, terminal, complete                     string
+		failStart, failTerminal, failComplete, alreadyClosed bool
+	}{
+		{name: "handled by tool", reason: "handled", terminal: "RUN_FINISHED"},
+		{name: "provider failed", reason: "failed", terminal: "RUN_ERROR", complete: "error"},
+		{name: "native stop won", reason: "stopped", terminal: "RUN_FINISHED", complete: "error", alreadyClosed: true},
+		{name: "start rejected", reason: "done", terminal: "RUN_ERROR", complete: "error", failStart: true},
+		{name: "lost terminal", reason: "done", terminal: "RUN_FINISHED", complete: "done", failTerminal: true},
+		{name: "both receipts lost", reason: "done", terminal: "RUN_FINISHED", complete: "done", failTerminal: true, failComplete: true},
+		{name: "failed cleanup", reason: "failed", terminal: "RUN_ERROR", complete: "error", failComplete: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			srv := newFeishuTestServer(t)
-			ch := newTestFeishuChannel(t, srv.server.URL, nil)
-			ctx := context.Background()
-			handle, err := ch.createCot(ctx, "oc_chat")
-			if err != nil {
-				t.Fatal(err)
+			srv.cotReply = func(req feishuTestRequest) string {
+				if req.method == http.MethodPut {
+					data, _ := json.Marshal(req.body)
+					if tc.failStart && strings.Contains(string(data), "RUN_STARTED") {
+						return `{"code":999}`
+					}
+					if tc.failTerminal && strings.Contains(string(data), tc.terminal) {
+						return `{}`
+					}
+				}
+				if strings.Contains(req.path, "/complete/") {
+					if tc.alreadyClosed {
+						return `{"code":10001,"msg":"ext=CompleteCOT: already in terminal status"}`
+					}
+					if tc.failComplete {
+						return `{"code":10001,"msg":"unrelated error"}`
+					}
+				}
+				return ""
 			}
-			s := newLiveCotStreamer(ch, "oc_chat").(*liveCotStreamer)
-			s.handle = handle
-			if started {
-				if err := s.start(ctx); err != nil {
-					t.Fatal(err)
+			_, stream := openLiveTurn(t, srv)
+			ctx := t.Context()
+			stream.Stage(ctx, bus.StreamStage{Round: 1})
+			stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: false})
+			if tc.reason == "done" {
+				if err := stream.Finalize(ctx, "answer"); !errors.Is(err, bus.ErrStreamFallback) {
+					t.Fatalf("progress failure swallowed final answer: %v", err)
+				}
+			} else if err := stream.CloseTurn(ctx, tc.reason); (err != nil) != tc.failComplete {
+				t.Fatalf("cleanup error: %v", err)
+			}
+			stream.Cancel(ctx)
+			stream.Stage(ctx, bus.StreamStage{Round: 2})
+			writes := srv.cotWrites()
+			kinds := cotEventTypes(t, writes)
+			if len(srv.cotCreates()) != 1 || len(kinds) == 0 || kinds[len(kinds)-1] != tc.terminal ||
+				slices.Contains(kinds[:len(kinds)-1], tc.terminal) || len(srv.creates()) != 0 {
+				t.Fatalf("unexpected lifecycle: %v", kinds)
+			}
+			for _, req := range writes {
+				data, _ := json.Marshal(req.body)
+				if strings.Contains(string(data), "读取资料") || strings.Contains(string(data), "read_file") {
+					t.Fatal("hidden tool detail leaked")
 				}
 			}
-			canceled, cancel := context.WithCancel(ctx)
-			cancel()
-			s.Cancel(canceled)
-			s.Cancel(ctx)
-			if err := s.CloseTurn(ctx, "stopped"); err != nil {
-				t.Fatal(err)
-			}
-			kinds, _ := liveEvents(t, srv.snapshot())
-			if want := []string{"RUN_STARTED", "RUN_ERROR"}; !reflect.DeepEqual(kinds, want) {
-				t.Fatalf("events = %v, want %v", kinds, want)
+			completions := srv.completions()
+			if tc.complete == "" {
+				if len(completions) != 0 {
+					t.Fatal("normal finish sent a second terminal request")
+				}
+			} else if len(completions) != 1 || completions[0].path != feishuCotAPIPath+"/complete/cot_1" ||
+				completions[0].query.Get(
+					"message_id",
+				) != "om_cot" || completions[0].query.Get("reason") != tc.complete {
+				t.Fatalf("wrong complete target or reason: %v", completions)
 			}
 		})
 	}
 }
 
-func TestLiveCotCancelClosesOpenText(t *testing.T) {
+func TestLiveCotUnknownCreationOnlyHandsOffAnswer(t *testing.T) {
 	srv := newFeishuTestServer(t)
-	ch := newTestFeishuChannel(t, srv.server.URL, nil)
-	ctx := context.Background()
-	handle, err := ch.createCot(ctx, "oc_chat")
+	srv.cotReply = func(feishuTestRequest) string { return `{"code":0,"data":{}}` }
+	_, stream := openLiveTurn(t, srv)
+	stream.Stage(t.Context(), bus.StreamStage{Round: 1})
+	err := stream.Finalize(t.Context(), "answer")
+	if !errors.Is(err, bus.ErrStreamFallback) || stream.Visible() || len(srv.cotCreates()) != 1 ||
+		len(srv.creates()) != 0 ||
+		len(srv.cotWrites()) != 0 {
+		t.Fatalf("ambiguous progress creation blocked the answer or replayed progress: %v", err)
+	}
+}
+
+func TestLiveCotCancellationDuringCreate(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv.cotReply = func(req feishuTestRequest) string {
+		if req.path == feishuCotAPIPath && req.method == http.MethodPost {
+			close(entered)
+			<-release
+		}
+		return ""
+	}
+	_, stream := openLiveTurn(t, srv)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stream.Stage(ctx, bus.StreamStage{Round: 1})
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("native progress did not start")
+	}
+	cancel()
+	close(release)
+	stream.Cancel(ctx)
+	stream.Cancel(ctx)
+	if len(srv.completions()) != 1 || len(srv.cotCreates()) != 1 || len(srv.creates()) != 0 {
+		t.Fatal("canceled creation did not settle exactly once")
+	}
+	writes := srv.cotWrites()
+	if len(writes) == 0 {
+		t.Fatal("no terminal event after cancellation")
+	}
+	data, _ := json.Marshal(writes[len(writes)-1].body)
+	if !strings.Contains(string(data), "interrupted") {
+		t.Fatal("cancellation reported successful completion")
+	}
+}
+
+func TestLiveCotLateCancelDoesNotEndReplacement(t *testing.T) {
+	srv := newFeishuTestServer(t)
+	started := make(chan struct{}, 2)
+	srv.cotReply = func(req feishuTestRequest) string {
+		if req.method == http.MethodPost && req.path == feishuCotAPIPath {
+			if len(srv.cotCreates()) == 1 {
+				return `{"code":0,"data":{"cot_id":"old","message_id":"om_old"}}`
+			}
+			return `{"code":0,"data":{"cot_id":"new","message_id":"om_new"}}`
+		}
+		if req.method == http.MethodPut {
+			data, _ := json.Marshal(req.body)
+			if strings.Contains(string(data), "RUN_STARTED") {
+				started <- struct{}{}
+			}
+		}
+		return ""
+	}
+	ch, old := openLiveTurn(t, srv)
+	start := func(stream bus.TurnStreamer) {
+		stream.Stage(t.Context(), bus.StreamStage{Round: 1})
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing start")
+		}
+	}
+	start(old)
+	next, err := ch.BeginStream(t.Context(), "oc_chat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := newLiveCotStreamer(ch, "oc_chat").(*liveCotStreamer)
-	s.handle = handle
-	if err := s.start(ctx); err != nil {
+	defer next.Cancel(context.Background())
+	start(next.(bus.TurnStreamer))
+	old.Cancel(t.Context())
+	if err := next.Finalize(t.Context(), "answer"); !errors.Is(err, bus.ErrStreamFallback) {
 		t.Fatal(err)
 	}
-	if err := s.write(
-		ctx,
-		"TEXT_MESSAGE_START",
-		map[string]any{"messageId": "text-1", "role": "assistant"},
-	); err != nil {
-		t.Fatal(err)
+	closed := srv.completions()
+	if len(closed) != 1 || closed[0].path != feishuCotAPIPath+"/complete/old" ||
+		closed[0].query.Get("message_id") != "om_old" {
+		t.Fatalf("old turn affected another progress bubble: %v", closed)
 	}
-	s.textOpen = true
-	s.Cancel(ctx)
-	s.Cancel(ctx)
-	kinds, _ := liveEvents(t, srv.snapshot())
-	want := []string{"RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_END", "RUN_ERROR"}
-	if !reflect.DeepEqual(kinds, want) {
-		t.Fatalf("events = %v, want %v", kinds, want)
+	writes := srv.cotWrites()
+	last := writes[len(writes)-1]
+	if last.body["cot_id"] != "new" || !slices.Contains(cotEventTypes(t, []feishuTestRequest{last}), "RUN_FINISHED") {
+		t.Fatal("replacement did not complete independently")
 	}
 }
 
-func TestLiveCotCancelBeforeCreate(t *testing.T) {
+func TestLiveCotCancelBeforeStart(t *testing.T) {
 	srv := newFeishuTestServer(t)
-	s := newLiveCotStreamer(newTestFeishuChannel(t, srv.server.URL, nil), "oc_chat")
-	_ = s.Update(context.Background(), "candidate")
-	s.Cancel(context.Background())
-	if s.Visible() || len(srv.snapshot()) != 0 {
-		t.Fatal("cancel created or exposed a message")
-	}
-}
-
-func TestLiveCotCreateRejectionAllowsFallback(t *testing.T) {
-	srv := newFeishuTestServer(t)
-	srv.failCotCreate = true
-	stream := newLiveCotStreamer(newTestFeishuChannel(t, srv.server.URL, nil), "oc_chat")
-	err := stream.Finalize(context.Background(), "answer")
-	if !errors.Is(err, bus.ErrStreamFallback) || stream.Visible() {
-		t.Fatalf("error = %v, visible = %v", err, stream.Visible())
-	}
-	if kinds, _ := liveEvents(t, srv.snapshot()); len(kinds) != 0 {
-		t.Fatalf("events = %v", kinds)
-	}
-}
-
-func TestLiveCotWriteFailureAttemptsTermination(t *testing.T) {
-	srv := newFeishuTestServer(t)
-	srv.failCotWrite = true
-	stream := newLiveCotStreamer(newTestFeishuChannel(t, srv.server.URL, nil), "oc_chat")
-	err := stream.Finalize(context.Background(), "answer")
-	if err == nil || errors.Is(err, bus.ErrStreamFallback) || !stream.Visible() {
-		t.Fatalf("error = %v, visible = %v", err, stream.Visible())
-	}
-	stream.Cancel(context.Background())
-	kinds, _ := liveEvents(t, srv.snapshot())
-	if want := []string{"RUN_STARTED", "RUN_ERROR"}; !reflect.DeepEqual(kinds, want) {
-		t.Fatalf("events = %v, want %v", kinds, want)
-	}
-	if len(srv.creates()) != 0 {
-		t.Fatal("unexpected ordinary message fallback")
-	}
-}
-
-func TestLiveCotUnknownCreateCannotFallback(t *testing.T) {
-	var cotCreates atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
-			_, _ = io.WriteString(w, `{"code":0,"tenant_access_token":"t-test","expire":7200}`)
-			return
-		}
-		if r.URL.Path == feishuCotAPIPath && r.Method == http.MethodPost {
-			cotCreates.Add(1)
-			_, _ = io.WriteString(w, `{"code":0,"data":{}}`)
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer server.Close()
-	stream := newLiveCotStreamer(newTestFeishuChannel(t, server.URL, nil), "oc_chat")
-	err := stream.Finalize(context.Background(), "answer")
-	if err == nil || errors.Is(err, bus.ErrStreamFallback) || !stream.Visible() {
-		t.Fatalf("error = %v, visible = %v", err, stream.Visible())
-	}
-	_ = stream.Finalize(context.Background(), "answer")
-	stream.Cancel(context.Background())
-	if got := cotCreates.Load(); got != 1 {
-		t.Fatalf("create attempts = %d", got)
-	}
-}
-
-func TestLiveCotFailedTextWriteClosesSegment(t *testing.T) {
-	var mu sync.Mutex
-	var requests []feishuTestRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
-			_, _ = io.WriteString(w, `{"code":0,"tenant_access_token":"t-test","expire":7200}`)
-			return
-		}
-		if r.Method == http.MethodPost && r.URL.Path == feishuCotAPIPath {
-			_, _ = io.WriteString(w, `{"code":0,"data":{"cot_id":"cot_1","message_id":"om_cot"}}`)
-			return
-		}
-		if r.Method == http.MethodPut && r.URL.Path == feishuCotAPIPath {
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			mu.Lock()
-			requests = append(requests, feishuTestRequest{method: r.Method, path: r.URL.Path, body: body})
-			mu.Unlock()
-			events, _ := body["events"].([]any)
-			var kind string
-			if len(events) != 0 {
-				event, _ := events[0].(map[string]any)
-				kind, _ = event["event_type"].(string)
-			}
-			if kind == "TEXT_MESSAGE_CONTENT" {
-				_, _ = io.WriteString(w, `{"code":999,"msg":"failed"}`)
-				return
-			}
-			_, _ = io.WriteString(w, `{"code":0}`)
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer server.Close()
-	stream := newLiveCotStreamer(newTestFeishuChannel(t, server.URL, nil), "oc_chat")
-	err := stream.Finalize(context.Background(), "answer")
-	if err == nil || errors.Is(err, bus.ErrStreamFallback) || !stream.Visible() {
-		t.Fatalf("error = %v, visible = %v", err, stream.Visible())
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	kinds, _ := liveEvents(t, requests)
-	want := []string{"RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_ERROR"}
-	if !reflect.DeepEqual(kinds, want) {
-		t.Fatalf("events = %v, want %v", kinds, want)
+	_, stream := openLiveTurn(t, srv)
+	stream.Cancel(t.Context())
+	if len(srv.snapshot()) != 0 {
+		t.Fatal("unused turn created a progress message")
 	}
 }

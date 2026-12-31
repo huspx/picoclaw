@@ -4,7 +4,6 @@ package feishu
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -39,18 +38,13 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 		(c.config.AutoTopicOnMention && (target.Mentioned || target.TopicID != "" || target.Raw["thread_id"] != ""))) {
 		return nil, fmt.Errorf("feishu thread requires ordinary reply")
 	}
-	stream := &feishuTurnStream{}
+	var stream bus.TurnStreamer
 	if isLivePushMode(c.config.StepPushMode) {
-		stream.TurnStreamer = newLiveCotStreamer(c, chatID)
-		if !isMessagesOnlyPushMode(c.config.LiveFallback) {
-			stream.cardFallback = func() bus.TurnStreamer {
-				return newCardKitStream(c, chatID, feishuSendOptions{})
-			}
-		}
+		stream = newLiveCotStreamer(c, chatID)
 	} else {
-		stream.TurnStreamer = newCardKitStream(c, chatID, feishuSendOptions{})
+		stream = newCardKitStream(c, chatID, feishuSendOptions{})
 	}
-	return stream, nil
+	return &feishuTurnStream{TurnStreamer: stream}, nil
 }
 
 func isMessagesOnlyPushMode(mode string) bool {
@@ -59,7 +53,6 @@ func isMessagesOnlyPushMode(mode string) bool {
 
 type feishuTurnStream struct {
 	bus.TurnStreamer
-	cardFallback func() bus.TurnStreamer
 }
 
 // The model emits cumulative strings. Hold back an unfinished marker instead
@@ -87,13 +80,5 @@ func (s *feishuTurnStream) Update(ctx context.Context, content string) error {
 }
 
 func (s *feishuTurnStream) Finalize(ctx context.Context, content string) error {
-	text := cardBody(content, true)
-	err := s.TurnStreamer.Finalize(ctx, text)
-	if s.cardFallback == nil || !errors.Is(err, bus.ErrStreamFallback) || ctx.Err() != nil {
-		return err
-	}
-	// Only an explicit COT creation rejection permits a second transport.
-	s.TurnStreamer = s.cardFallback()
-	s.cardFallback = nil
-	return s.TurnStreamer.Finalize(ctx, text)
+	return s.TurnStreamer.Finalize(ctx, cardBody(content, true))
 }

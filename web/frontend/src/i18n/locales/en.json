@@ -514,10 +514,10 @@
       "mode": "Progress display",
       "modeHint": "Choose how this Feishu instance displays a streaming response.",
       "card": "Card",
-      "live": "Native live",
+      "live": "Native progress and separate answer",
       "messages": "Final message",
       "fallback": "Live fallback",
-      "fallbackHint": "When native live cannot be created, use a card or a final message."
+      "fallbackHint": "If Feishu rejects native progress, use a card or send only the final answer."
     },
     "loadError": "Failed to load channels",
     "name": {

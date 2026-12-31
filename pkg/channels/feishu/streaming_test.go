@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 type feishuTestRequest struct {
 	method string
 	path   string
+	query  url.Values
 	body   map[string]any
 }
 
@@ -33,7 +35,7 @@ type feishuTestServer struct {
 	requests      []feishuTestRequest
 	failCreate    bool
 	failCotCreate bool
-	failCotWrite  bool
+	cotReply      func(feishuTestRequest) string
 }
 
 func newFeishuTestServer(t *testing.T) *feishuTestServer {
@@ -49,14 +51,21 @@ func newFeishuTestServer(t *testing.T) *feishuTestServer {
 			}
 		}
 
+		req := feishuTestRequest{method: r.Method, path: r.URL.Path, query: r.URL.Query(), body: body}
 		s.mu.Lock()
-		s.requests = append(s.requests, feishuTestRequest{method: r.Method, path: r.URL.Path, body: body})
+		s.requests = append(s.requests, req)
 		failCreate := s.failCreate
 		failCotCreate := s.failCotCreate
-		failCotWrite := s.failCotWrite
+		cotReply := s.cotReply
 		s.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
+		if cotReply != nil && strings.HasPrefix(req.path, feishuCotAPIPath) {
+			if response := cotReply(req); response != "" {
+				_, _ = io.WriteString(w, response)
+				return
+			}
+		}
 		switch {
 		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","tenant_access_token":"t-test","expire":7200}`)
@@ -70,11 +79,8 @@ func newFeishuTestServer(t *testing.T) *feishuTestServer {
 				return
 			}
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok","data":{"cot_id":"cot_1","message_id":"om_cot"}}`)
-		case r.Method == http.MethodPut && r.URL.Path == "/open-apis/im/v1/message_cot":
-			if failCotWrite {
-				_, _ = io.WriteString(w, `{"code":999,"msg":"cot write failed"}`)
-				return
-			}
+		case r.Method == http.MethodPut && r.URL.Path == feishuCotAPIPath,
+			r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, feishuCotAPIPath+"/complete/"):
 			_, _ = io.WriteString(w, `{"code":0,"msg":"ok"}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/open-apis/im/v1/messages":
 			if failCreate {
@@ -548,76 +554,6 @@ func cotEventTypes(t *testing.T, requests []feishuTestRequest) []string {
 	return out
 }
 
-func cotEventDeltas(t *testing.T, requests []feishuTestRequest) []string {
-	t.Helper()
-	var out []string
-	for _, req := range requests {
-		events, _ := req.body["events"].([]any)
-		for _, raw := range events {
-			event, ok := raw.(map[string]any)
-			if !ok || event["event_type"] != "TEXT_MESSAGE_CONTENT" {
-				continue
-			}
-			content, _ := event["content"].(string)
-			var payload struct {
-				Delta string `json:"delta"`
-			}
-			if err := json.Unmarshal([]byte(content), &payload); err == nil {
-				out = append(out, payload.Delta)
-			}
-		}
-	}
-	return out
-}
-
-func TestFeishuLiveCotStreaming(t *testing.T) {
-	server := newFeishuTestServer(t)
-	cfg := &config.FeishuSettings{
-		Streaming:    config.StreamingConfig{Enabled: true, ThrottleSeconds: 1, MinGrowthChars: 1},
-		StepPushMode: "live",
-	}
-	ch := newTestFeishuChannel(t, server.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
-	if err != nil {
-		t.Fatalf("BeginStream: %v", err)
-	}
-	if len(server.cotCreates()) != 0 {
-		t.Fatal("live opened before a final answer")
-	}
-	if len(server.creates()) != 0 {
-		t.Fatalf("card creates = %d, want 0 in live mode", len(server.creates()))
-	}
-
-	if err := streamer.Update(context.Background(), "hello"); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	if err := streamer.Finalize(context.Background(), "hello world"); err != nil {
-		t.Fatalf("Finalize: %v", err)
-	}
-
-	types := cotEventTypes(t, server.cotWrites())
-	for _, want := range []string{
-		"RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT",
-		"TEXT_MESSAGE_END", "RUN_FINISHED",
-	} {
-		found := false
-		for _, got := range types {
-			if got == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("missing COT event %q in %v", want, types)
-		}
-	}
-	deltas := strings.Join(cotEventDeltas(t, server.cotWrites()), "")
-	if deltas != "hello world" {
-		t.Fatalf("deltas = %q, want %q", deltas, "hello world")
-	}
-}
-
 func TestFeishuLiveCotCreateRejectionUsesConfiguredFallback(t *testing.T) {
 	for _, mode := range []string{"", "card", "messages"} {
 		srv := newFeishuTestServer(t)
@@ -629,6 +565,7 @@ func TestFeishuLiveCotCreateRejectionUsesConfiguredFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		stream.(bus.TurnStreamer).Stage(t.Context(), bus.StreamStage{Round: 1})
 		err = stream.Finalize(t.Context(), "answer")
 		if len(srv.cotCreates()) != 1 {
 			t.Fatalf("unexpected number of COT creation attempts: %d", len(srv.cotCreates()))
@@ -640,27 +577,5 @@ func TestFeishuLiveCotCreateRejectionUsesConfiguredFallback(t *testing.T) {
 		} else if err != nil || len(srv.creates()) != 1 {
 			t.Fatalf("expected one card, got %v, %v", err, srv.creates())
 		}
-	}
-}
-
-func TestFeishuLiveCotWriteFailureDoesNotReplay(t *testing.T) {
-	server := newFeishuTestServer(t)
-	server.failCotWrite = true
-	cfg := &config.FeishuSettings{
-		Streaming:    config.StreamingConfig{Enabled: true, ThrottleSeconds: 1, MinGrowthChars: 1},
-		StepPushMode: "live",
-	}
-	ch := newTestFeishuChannel(t, server.server.URL, cfg)
-
-	streamer, err := ch.BeginStream(context.Background(), "oc_chat")
-	if err != nil {
-		t.Fatalf("BeginStream: %v", err)
-	}
-	if err := streamer.Update(t.Context(), "partial"); err != nil {
-		t.Fatal(err)
-	}
-	err = streamer.Finalize(t.Context(), "final answer")
-	if err == nil || errors.Is(err, bus.ErrStreamFallback) || len(server.creates()) != 0 {
-		t.Fatalf("write failure replayed the answer: %v, %v", err, server.creates())
 	}
 }

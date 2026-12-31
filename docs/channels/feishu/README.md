@@ -59,12 +59,14 @@ Feishu (international name: Lark) is an enterprise collaboration platform by Byt
 | Value | Behavior |
 | --- | --- |
 | `card` (default) | Uses one CardKit card for progress and the answer across model and tool rounds. |
-| `live` | Uses a native Feishu thinking-process (COT) message. Answer text is buffered until the final response. |
+| `live` | Shows task stages and operation counts in one native Feishu thinking-process (COT) bubble. The final answer arrives separately and stays readable when the bubble is collapsed. |
 | `messages` | Sends only the final answer and does not use CardKit. |
 
 These settings apply per channel instance. `card` and `live` require `streaming.enabled=true`, model streaming enabled, and a provider that supports streaming; otherwise the normal reply path is used. Existing `messages` configurations remain unchanged. For `card`, enable `cardkit:card:write`, `im:message:send_as_bot`, and `im:message` as described in the [CardKit streaming guide](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=en-US). The permissions required by the native COT API should be verified against the app's tenant and current platform documentation.
 
-`live_fallback` selects `card` (default) or `messages` when native live is unavailable or its creation has definitively failed. Once a live message has been created, a later failure does not trigger another final message. When a group reply requires a topic, the native live API cannot target it in this version, so the response uses a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.
+`live` shows locally generated progress. Enabling tool feedback adds tool categories. Raw reasoning, tool arguments and tool results stay out of the bubble. The Feishu client controls expansion and collapse. PicoClaw tries to close the bubble when a task stops or fails. A network outage may leave it showing Working.
+
+If Feishu explicitly rejects the creation of native progress, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and still sends the final answer as a normal reply. Group replies that require a topic use a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.
 
 ## 1.1.0 topics and command panel
 
