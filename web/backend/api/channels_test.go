@@ -383,7 +383,7 @@ func TestChannelAgentBindingRejectsUnknownAgent(t *testing.T) {
 	}
 }
 
-func TestFeishuReplyAttachmentsInstanceSaveAndClear(t *testing.T) {
+func TestFeishuReplyAttachmentsAndInlineImagesInstanceSaveAndClear(t *testing.T) {
 	configPath, cleanup := setupOAuthTestEnv(t)
 	defer cleanup()
 
@@ -439,7 +439,7 @@ func TestFeishuReplyAttachmentsInstanceSaveAndClear(t *testing.T) {
 		`{"channel_list":{"feishu_work":{"settings":{"inline_images":true}},"feishu_team":{"settings":{"inline_images":true}}}}`,
 	)
 	check(false, true)
-	checkInline := func(work, team bool) {
+	checkInline := func(work, team bool) []string {
 		t.Helper()
 		cfg, err := config.LoadConfig(configPath)
 		if err != nil {
@@ -454,10 +454,17 @@ func TestFeishuReplyAttachmentsInstanceSaveAndClear(t *testing.T) {
 				t.Errorf("%s inline images = %v, want %v", name, settings.InlineImages, want)
 			}
 		}
+		return computeChannelSignatures(config.ChannelsConfig{
+			"feishu_team": cfg.Channels["feishu_team"], "feishu_work": cfg.Channels["feishu_work"],
+		})
 	}
-	checkInline(true, true)
+	before := checkInline(true, true)
 	patch(`{"channel_list":{"feishu_work":{"settings":{"inline_images":false}}}}`)
-	checkInline(false, true)
+	after := checkInline(false, true)
+	// Signatures are sorted by name. Only the patched instance should change.
+	if before[0] != after[0] || before[1] == after[1] {
+		t.Fatal("clearing inline images should change only the feishu_work restart signature")
+	}
 	check(false, true)
 }
 
