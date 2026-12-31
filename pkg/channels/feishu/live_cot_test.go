@@ -242,7 +242,9 @@ func TestLiveCotRejectedCreateRoundAloneDoesNotCreateCard(t *testing.T) {
 		}
 		return ""
 	}
-	_, stream := openLiveTurn(t, srv)
+	ch := newTestFeishuChannel(t, srv.server.URL, &config.FeishuSettings{StepPushMode: "live"})
+	stream := newLiveCotStreamer(ch, "oc_chat")
+	t.Cleanup(func() { stream.Cancel(context.Background()) })
 	stream.Stage(t.Context(), bus.StreamStage{Round: 2})
 	select {
 	case <-entered:
@@ -251,7 +253,11 @@ func TestLiveCotRejectedCreateRoundAloneDoesNotCreateCard(t *testing.T) {
 		t.Fatal("native progress creation did not start")
 	}
 	close(release)
-	<-stream.(*liveCotStreamer).done
+	select {
+	case <-stream.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("native progress rejection was not processed")
+	}
 	stream.Cancel(t.Context())
 	if len(srv.requestsMatching(http.MethodPost, func(path string) bool {
 		return path == "/open-apis/cardkit/v1/cards" || path == "/open-apis/im/v1/messages"
