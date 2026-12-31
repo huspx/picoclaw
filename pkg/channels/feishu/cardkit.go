@@ -305,9 +305,22 @@ func (s *cardKitStream) flush(ctx context.Context) error {
 	var apiErr *cardKitDeliveryError
 	if errors.As(err, &apiErr) && apiErr.code == 200850 && !s.reopened {
 		s.reopened = true
-		if err = s.settings(ctx, true); err == nil {
-			err = write()
+		// The answer was explicitly rejected. Reopening only changes the
+		// streaming switch, so even a lost settings receipt cannot expose text.
+		s.mu.Lock()
+		s.writing = false
+		s.mu.Unlock()
+		if reopenErr := s.settings(ctx, true); reopenErr != nil {
+			return reopenErr
 		}
+		s.mu.Lock()
+		if s.finished || generation != s.generation {
+			s.mu.Unlock()
+			return nil
+		}
+		s.writing = p.text != ""
+		s.mu.Unlock()
+		err = write()
 	}
 	s.mu.Lock()
 	s.writing = false
@@ -369,8 +382,15 @@ func (s *cardKitStream) finish(ctx context.Context, content, reason string) erro
 // Only replace a progress label. Never overwrite an answer with an uncertain
 // receipt or let failed cleanup prevent the first delivery of the answer.
 func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) error {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
-	defer cancel()
+	// CloseTurn already supplies a bounded cleanup context for aborts.
+	if reason == "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+		defer cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	label := "请查看后续回复。"
 	switch reason {
 	case "handled":
@@ -380,8 +400,8 @@ func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) err
 	case "failed":
 		label = "回答中断，请重试。"
 	}
-	updateErr := s.content(cleanup, label)
-	return errors.Join(updateErr, s.settings(cleanup, false))
+	updateErr := s.content(ctx, label)
+	return errors.Join(updateErr, s.settings(ctx, false))
 }
 
 func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) error {

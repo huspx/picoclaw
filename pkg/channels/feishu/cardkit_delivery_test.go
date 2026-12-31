@@ -3,6 +3,7 @@
 package feishu
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -46,6 +47,77 @@ func TestCardKitCleanupDoesNotBlockFirstAnswer(t *testing.T) {
 				t.Fatalf("no answer submitted, but fallback blocked: %v", err)
 			}
 			assertPlaceholderClosed(t, h.snapshot())
+		})
+	}
+}
+
+func TestCardKitStopRespectsCleanupCancellation(t *testing.T) {
+	h, url := newCardKitTestServer(t)
+	cleanup, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.fail = func(r *http.Request, _ map[string]any) string {
+		if strings.Contains(r.URL.Path, "/im/v1/messages") {
+			cancel()
+			return `{"code":0,"data":{}}`
+		}
+		return ""
+	}
+	s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
+	if err := s.CloseTurn(cleanup, "stopped"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cleanup cancellation lost: %v", err)
+	}
+	if requests := h.snapshot(); len(requests) != 2 || !strings.Contains(requests[1].path, "/im/v1/messages") {
+		t.Fatalf("cleanup continued past cancellation: %v", requests)
+	}
+}
+
+func TestCardKitReopenReceiptIsNotAnswerReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name, settingsReply string
+		answerUnknown       bool
+	}{
+		{"lost settings", "disconnect", false},
+		{"missing settings code", `{}`, false},
+		{"lost retried answer", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, url := newCardKitTestServer(t)
+			var firstWrite, firstSettings sync.Once
+			h.fail = func(r *http.Request, body map[string]any) string {
+				result := ""
+				switch {
+				case strings.Contains(r.URL.Path, "/elements/") && body["content"] == "candidate":
+					result = "disconnect"
+					firstWrite.Do(func() { result = `{"code":200850}` })
+				case strings.HasSuffix(r.URL.Path, "/settings"):
+					firstSettings.Do(func() { result = tc.settingsReply })
+				case strings.HasSuffix(r.URL.Path, "/cards/card1"):
+					result = `{"code":300305}`
+				}
+				return result
+			}
+			s := newCardKitStream(newTestFeishuChannel(t, url, nil), "chat", feishuSendOptions{})
+			if err := s.Update(t.Context(), "candidate"); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-s.(*cardKitStream).workerDone:
+			case <-time.After(3 * time.Second):
+				t.Fatal("failed update did not stop the writer")
+			}
+			if s.Visible() != tc.answerUnknown {
+				t.Fatalf("unexpected visibility after reopen: %t", s.Visible())
+			}
+			if s.TryDiscardRound() == tc.answerUnknown {
+				t.Fatal("provider switch did not follow the answer receipt")
+			}
+			err := s.Finalize(t.Context(), "final")
+			if err == nil || errors.Is(err, bus.ErrStreamFallback) == tc.answerUnknown {
+				t.Fatalf("incorrect final delivery decision: %v", err)
+			}
+			if !tc.answerUnknown {
+				assertPlaceholderClosed(t, h.snapshot())
+			}
 		})
 	}
 }
