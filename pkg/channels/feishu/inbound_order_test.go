@@ -129,12 +129,18 @@ func TestFeishuInboundMergeStopOnlySameTopic(t *testing.T) {
 	if previous != first.done {
 		t.Fatal("same sender receipts must be sequenced")
 	}
-	_, _, accepted := order.admit("tenant", "chat", "sender", "topic-a", "stop", false, true)
+	stop, _, accepted := order.admit("tenant", "chat", "sender", "topic-a", "stop", false, true)
 	if !accepted || !first.canceled || other.canceled {
 		t.Fatal("stop canceled the wrong topic")
 	}
+	later, previous, ok := order.admit("tenant", "chat", "sender", "topic-a", "later", true, false)
+	if !ok || later.afterStop != stop.done || previous != other.done {
+		t.Fatal("new input can overtake stop or earlier topic")
+	}
+	order.finish(stop)
 	order.finish(first)
 	order.finish(other)
+	order.finish(later)
 }
 
 func TestFeishuInboundMergeOrderingAndStop(t *testing.T) {

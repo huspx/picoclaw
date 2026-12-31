@@ -149,6 +149,12 @@ func (s *Store) Query(channel, scope, platformGroupID string, q Query) (Result, 
 		where += " AND (m.sent_at < ? OR (m.sent_at = ? AND m.id < ?))"
 		args = append(args, cursorTime, cursorTime, cursorID)
 	}
+	// Exclude the live batch before pagination so older context still fills
+	// the requested page, even when the batch alone exceeds the page size.
+	for _, messageID := range q.ExcludeMessageIDs {
+		where += " AND m.platform_message_id <> ?"
+		args = append(args, messageID)
+	}
 	args = append(args, limit+1)
 	rows, err := s.db.Query(`SELECT m.id, m.platform_message_id, COALESCE(m.sender_id,''), COALESCE(m.sender_name,''),
 		m.sent_at, COALESCE(m.type,''), COALESCE(m.text,''), COALESCE(m.thread_id,''), COALESCE(m.reply_to_message_id,'')

@@ -29,6 +29,7 @@ type feishuOrderSlot struct {
 	cancel     context.CancelFunc
 	canceled   bool
 	publishing bool
+	afterStop  <-chan struct{}
 }
 
 type feishuInboundOrder struct {
@@ -36,6 +37,7 @@ type feishuInboundOrder struct {
 	seen            map[string]struct{}
 	seenFIFO        []string
 	tails           map[feishuOrderKey]*feishuOrderSlot
+	stops           map[feishuOrderKey]*feishuOrderSlot
 	pending         map[*feishuOrderSlot]struct{}
 	stopping        bool
 	downloads       chan struct{}
@@ -71,7 +73,7 @@ func (o *feishuInboundOrder) admit(
 	var previous <-chan struct{}
 	if stop {
 		for slot := range o.pending {
-			if slot.key == key && slot.topic == topic {
+			if slot.key == key && slot.topic == topic && slot != o.stops[key] {
 				// Only the head can be publishing. Let that already-committed
 				// event enter the bus before its stop, never wait on a download.
 				if slot.publishing {
@@ -85,7 +87,7 @@ func (o *feishuInboundOrder) admit(
 			}
 		}
 	}
-	if !ordered {
+	if !ordered && !stop {
 		return nil, previous, true
 	}
 	if o.downloads == nil {
@@ -97,11 +99,23 @@ func (o *feishuInboundOrder) admit(
 	if o.pending == nil {
 		o.pending = make(map[*feishuOrderSlot]struct{})
 	}
-	if tail := o.tails[key]; tail != nil {
-		previous = tail.done
-	}
 	slot := &feishuOrderSlot{key: key, topic: topic, received: time.Now(), done: make(chan struct{})}
-	o.tails[key] = slot
+	if prior := o.stops[key]; prior != nil {
+		slot.afterStop = prior.done
+	}
+	if stop {
+		// Later receipts can start downloading, but cannot overtake this
+		// stop while it is being published to the Agent inbox.
+		if o.stops == nil {
+			o.stops = make(map[feishuOrderKey]*feishuOrderSlot)
+		}
+		o.stops[key] = slot
+	} else {
+		if tail := o.tails[key]; tail != nil {
+			previous = tail.done
+		}
+		o.tails[key] = slot
+	}
 	o.pending[slot] = struct{}{}
 	return slot, previous, true
 }
@@ -119,6 +133,9 @@ func (o *feishuInboundOrder) finish(slot *feishuOrderSlot) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	delete(o.pending, slot)
+	if o.stops[slot.key] == slot {
+		delete(o.stops, slot.key)
+	}
 	if o.tails[slot.key] == slot {
 		delete(o.tails, slot.key)
 	}
@@ -210,13 +227,22 @@ func (c *FeishuChannel) handleMergeInbound(
 	if !accepted {
 		return true
 	}
-	if control {
-		if previous != nil {
-			<-previous
-		}
+	if control && !stop {
 		return false
 	}
 	defer c.inboundOrder.finish(slot)
+	if slot.afterStop != nil {
+		<-slot.afterStop
+	}
+	if stop {
+		if previous != nil {
+			<-previous
+		}
+		if err := c.HandleInboundContext(ctx, chatID, content, nil, in, senderInfo); err != nil {
+			logger.Warn("Failed to publish Feishu stop request")
+		}
+		return true
+	}
 	if messageID != "" && senderInfo.PlatformID != "unknown" {
 		in.ReceivedAt = slot.received
 	}

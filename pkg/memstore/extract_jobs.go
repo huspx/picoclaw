@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -46,6 +47,12 @@ func (s *Store) EnqueueExtractionSegmentJob(
 	return s.enqueueExtractionJob(ctx, source, parent[start:end], parent, start, end)
 }
 
+// The ledger normalizes whitespace. Bind the byte offsets and the exact
+// parent bytes so a shifted boundary cannot absorb a neighboring newline.
+func segmentSelector(parent string, start, end int) string {
+	return fmt.Sprintf("segment:%d:%d:%x", start, end, sha256.Sum256([]byte(parent)))
+}
+
 func (s *Store) enqueueExtractionJob(
 	ctx context.Context,
 	source ExtractSource,
@@ -68,7 +75,7 @@ func (s *Store) enqueueExtractionJob(
 	parentDigest := ""
 	if parent != "" {
 		var ok bool
-		parentDigest, _, _, ok = s.ledger.DigestWithKey(keyID, parent)
+		parentDigest, _, _, ok = s.ledger.DigestWithKey(keyID, segmentSelector(parent, start, end))
 		if !ok {
 			return "", fmt.Errorf("memstore: extraction digest key unavailable")
 		}
@@ -118,7 +125,7 @@ func (s *Store) MatchExtractionSource(payload ExtractionJobPayload, text string)
 // source before returning text to the extraction worker.
 func (s *Store) ExtractionSourceFromMessage(payload ExtractionJobPayload, message string) string {
 	if payload.ParentDigest == "" {
-		if s.MatchExtractionSource(payload, message) {
+		if payload.SourceStart == 0 && payload.SourceEnd == 0 && s.MatchExtractionSource(payload, message) {
 			return message
 		}
 		return ""
@@ -127,7 +134,8 @@ func (s *Store) ExtractionSourceFromMessage(payload ExtractionJobPayload, messag
 		payload.SourceEnd > len(message) {
 		return ""
 	}
-	digest, keyID, version, ok := s.ledger.DigestWithKey(payload.KeyID, message)
+	selector := segmentSelector(message, payload.SourceStart, payload.SourceEnd)
+	digest, keyID, version, ok := s.ledger.DigestWithKey(payload.KeyID, selector)
 	if !ok || digest != payload.ParentDigest || keyID != payload.KeyID ||
 		(payload.HashVersion != "" && version != payload.HashVersion) {
 		return ""
