@@ -20,6 +20,7 @@ func TestFeishuStreamingSettingsAffectRestartSignature(t *testing.T) {
 		`{"step_push_mode":"live","streaming":{"enabled":false}}`,
 		`{"step_push_mode":"live","streaming":{"enabled":true},"reply_attachments":true}`,
 		`{"step_push_mode":"live","streaming":{"enabled":true},"inline_images":true}`,
+		`{"step_push_mode":"live","streaming":{"enabled":true},"inbound_merge":{"enabled":true}}`,
 	} {
 		if reflect.DeepEqual(base, computeChannelSignatures(makeChannels(settings))) {
 			t.Errorf("signature unchanged for %s", settings)

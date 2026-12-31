@@ -38,6 +38,7 @@ import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
 import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ChannelPairingPanel } from "@/components/channels/channel-pairing-panel"
+import { validFeishuInboundMerge } from "@/components/channels/feishu-inbound-merge"
 import {
   isFeishuChannel,
   isFeishuInstance,
@@ -666,6 +667,18 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
         nextFieldErrors[key] = requiredFieldError
       }
       setFieldErrors(nextFieldErrors)
+      setServerError("")
+      return
+    }
+
+    if (
+      isFeishuChannel(channel) &&
+      preparedEditConfig.inbound_merge != null &&
+      !validFeishuInboundMerge(preparedEditConfig.inbound_merge)
+    ) {
+      setFieldErrors({
+        inbound_merge: t("channels.form.desc.inboundMergeInvalid"),
+      })
       setServerError("")
       return
     }

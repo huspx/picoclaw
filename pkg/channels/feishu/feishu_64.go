@@ -58,8 +58,9 @@ type FeishuChannel struct {
 	autoTopicRoots sync.Map
 	// Menus and approvals need the chat type only. A chat-wide cache cannot
 	// identify which concurrent thread owns a reply.
-	lastInbound sync.Map
-	approvals   channels.ApprovalRequesterStore
+	lastInbound  sync.Map
+	approvals    channels.ApprovalRequesterStore
+	inboundOrder feishuInboundOrder
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -129,6 +130,7 @@ func (c *FeishuChannel) Start(ctx context.Context) error {
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
+	c.inboundOrder.start()
 
 	c.mu.Lock()
 	c.cancel = cancel
@@ -167,6 +169,7 @@ func (c *FeishuChannel) Stop(ctx context.Context) error {
 	}
 	c.wsClient = nil
 	c.mu.Unlock()
+	stopErr := c.inboundOrder.stop(ctx)
 	if c.progress != nil {
 		c.progress.StopAll()
 	}
@@ -174,7 +177,7 @@ func (c *FeishuChannel) Stop(ctx context.Context) error {
 
 	c.SetRunning(false)
 	logger.InfoC("feishu", "Feishu channel stopped")
-	return nil
+	return stopErr
 }
 
 // Send sends a message using Interactive Card format for markdown rendering.
@@ -757,6 +760,12 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		return nil
 	}
 
+	if c.config != nil && c.config.InboundMerge != nil && c.config.InboundMerge.Enabled {
+		if c.handleMergeInbound(ctx, message, sender, senderInfo) {
+			return nil
+		}
+	}
+
 	// Extract content based on message type
 	content := extractContent(messageType, rawContent)
 
@@ -986,8 +995,14 @@ func (c *FeishuChannel) downloadInboundMedia(
 	chatID, messageID, messageType, rawContent string,
 	store media.MediaStore,
 ) []string {
+	return c.downloadInboundMediaInScope(ctx, messageID, messageType, rawContent, store,
+		channels.BuildMediaScope(c.Name(), chatID, messageID))
+}
+
+func (c *FeishuChannel) downloadInboundMediaInScope(
+	ctx context.Context, messageID, messageType, rawContent string, store media.MediaStore, scope string,
+) []string {
 	var refs []string
-	scope := channels.BuildMediaScope(c.Name(), chatID, messageID)
 
 	switch messageType {
 	case larkim.MsgTypeImage:

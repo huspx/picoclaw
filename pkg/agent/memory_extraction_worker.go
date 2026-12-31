@@ -60,8 +60,7 @@ func (al *AgentLoop) runExtractionJobs(parent context.Context) {
 			if msg.Role != "user" {
 				continue
 			}
-			if store.MatchExtractionSource(payload, msg.Content) {
-				sourceText = msg.Content
+			if sourceText = store.ExtractionSourceFromMessage(payload, msg.Content); sourceText != "" {
 				break
 			}
 		}

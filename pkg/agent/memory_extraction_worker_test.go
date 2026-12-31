@@ -63,6 +63,57 @@ func TestRunExtractionJobsProcessesDurableReference(t *testing.T) {
 	}
 }
 
+func TestInboundMergeExtractionWorkerUsesIndividualSource(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := &config.Config{}
+	cfg.Agents.Defaults.Workspace = workspace
+	cfg.Memory.Enabled = true
+	cfg.Memory.AutoExtract = true
+	al := NewAgentLoop(cfg, bus.NewMessageBus(), &mockProvider{})
+	defer al.Close()
+	const sessionKey = "merge-extraction-session"
+	const first = "以后叫我小舟"
+	const second = "我喜欢喝乌龙茶"
+	parent := first + "\n" + second
+	al.registry.GetDefaultAgent().Sessions.AddMessage(sessionKey, "user", parent)
+	store, err := memstore.OpenForWorkspace(workspace, memstore.Config{Enabled: true, DBPath: "memory/memory.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		id         string
+		start, end int
+	}{{"one", 0, len(first)}, {"two", len(first) + 1, len(parent)}} {
+		source := memstore.ExtractSource{
+			EventID:    memstore.BuildOriginEventID("pico", sessionKey, item.id, "user"),
+			SessionKey: sessionKey, MessageID: item.id, Role: "user", DomainID: memstore.DomainLegacyUnassigned,
+		}
+		if _, err := store.EnqueueExtractionSegmentJob(
+			context.Background(),
+			source,
+			parent,
+			item.start,
+			item.end,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	al.runExtractionJobs(context.Background())
+	jobs, err := store.ListJobs(context.Background(), memstore.JobDone, 10)
+	if err != nil || len(jobs) != 2 {
+		t.Fatalf("done jobs = %+v, err = %v", jobs, err)
+	}
+	for _, query := range []string{"小舟", "乌龙茶"} {
+		entries, err := store.List(
+			context.Background(),
+			memstore.SearchOptions{Query: query, Limit: 10, DomainID: memstore.DomainLegacyUnassigned},
+		)
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("missing %q: entries=%+v err=%v", query, entries, err)
+		}
+	}
+}
+
 func TestRunExtractionJobs_ShortCircuitsSecretAndOffSensitive(t *testing.T) {
 	cases := []struct {
 		name    string

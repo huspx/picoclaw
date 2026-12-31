@@ -1,0 +1,207 @@
+//go:build amd64 || arm64 || riscv64 || mips64 || ppc64
+
+package feishu
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
+)
+
+func mergeEvent(id, kind, content string) *larkim.P2MessageReceiveV1 {
+	return &larkim.P2MessageReceiveV1{Event: &larkim.P2MessageReceiveV1Data{
+		Message: &larkim.EventMessage{
+			MessageId: strPtr(id), ChatId: strPtr("chat"),
+			ChatType: strPtr("group"), MessageType: strPtr(kind), Content: strPtr(content),
+		},
+		Sender: &larkim.EventSender{SenderId: &larkim.UserId{OpenId: strPtr("sender")}, TenantKey: strPtr("tenant")},
+	}}
+}
+
+func mergeTestChannel(t *testing.T, enabled bool, serverURL string) (*FeishuChannel, *bus.MessageBus) {
+	t.Helper()
+	b := bus.NewMessageBus()
+	t.Cleanup(b.Close)
+	cfg := &config.FeishuSettings{InboundMerge: &config.FeishuInboundMergeConfig{Enabled: enabled, MaxWaitMS: 5000}}
+	ch := newTestFeishuChannel(t, serverURL, cfg)
+	ch.BaseChannel = channels.NewBaseChannel("feishu", cfg, b, nil)
+	ch.SetMediaStore(media.NewFileMediaStore())
+	return ch, b
+}
+
+func mergeReceive(t *testing.T, b *bus.MessageBus) bus.InboundMessage {
+	t.Helper()
+	select {
+	case msg := <-b.InboundChan():
+		return msg
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for inbound message")
+	}
+	return bus.InboundMessage{}
+}
+
+func TestFeishuInboundMergeDedupAndDisabled(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			ch, b := mergeTestChannel(t, enabled, "http://127.0.0.1:1")
+			event := mergeEvent("message", "text", `{"text":"hello"}`)
+			for range 2 {
+				if err := ch.handleMessageReceive(context.Background(), event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := mergeReceive(t, b)
+			if got.Content != "hello" || got.Context.SpaceID != "tenant" || got.Context.ReceivedAt.IsZero() == enabled {
+				t.Fatalf("unexpected inbound: %+v", got)
+			}
+			if enabled {
+				select {
+				case got := <-b.InboundChan():
+					t.Fatalf("duplicate published: %+v", got)
+				default:
+				}
+			} else if got := mergeReceive(t, b); got.Content != "hello" {
+				t.Fatalf("second delivery: %+v", got)
+			}
+		})
+	}
+}
+
+func TestFeishuInboundMergeTimeoutKeepsFollowingText(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "tenant_access_token") {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"test","expire":7200}`)
+			return
+		}
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ch, b := mergeTestChannel(t, true, server.URL)
+	ch.inboundOrder.downloadTimeout = 300 * time.Millisecond
+	firstDone := make(chan struct{})
+	go func() {
+		defer close(firstDone)
+		_ = ch.handleMessageReceive(
+			context.Background(),
+			mergeEvent("slow", "file", `{"file_key":"key","file_name":"log.txt"}`),
+		)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("download did not start")
+	}
+	secondDone := make(chan struct{})
+	go func() {
+		defer close(secondDone)
+		_ = ch.handleMessageReceive(context.Background(), mergeEvent("next", "text", `{"text":"supplement"}`))
+	}()
+	first, second := mergeReceive(t, b), mergeReceive(t, b)
+	if first.MessageID != "slow" || first.Content != "log.txt [attachment unavailable]" ||
+		second.Content != "supplement" {
+		t.Fatalf("timed out input lost or reordered: %+v, %+v", first, second)
+	}
+	<-firstDone
+	<-secondDone
+}
+
+func TestFeishuInboundMergeStopOnlySameTopic(t *testing.T) {
+	var order feishuInboundOrder
+	first, _, _ := order.admit("tenant", "chat", "sender", "topic-a", "one", true, false)
+	other, previous, _ := order.admit("tenant", "chat", "sender", "topic-b", "two", true, false)
+	if previous != first.done {
+		t.Fatal("same sender receipts must be sequenced")
+	}
+	_, _, accepted := order.admit("tenant", "chat", "sender", "topic-a", "stop", false, true)
+	if !accepted || !first.canceled || other.canceled {
+		t.Fatal("stop canceled the wrong topic")
+	}
+	order.finish(first)
+	order.finish(other)
+}
+
+func TestFeishuInboundMergeOrderingAndStop(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		t.Run(fmt.Sprint(stop), func(t *testing.T) {
+			entered := make(chan struct{}, 1)
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "tenant_access_token") {
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"code":0,"tenant_access_token":"test","expire":7200}`)
+					return
+				}
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+				w.Header().Set("Content-Type", "application/octet-stream")
+				fmt.Fprint(w, "image")
+			}))
+			defer server.Close()
+			ch, b := mergeTestChannel(t, true, server.URL)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = ch.handleMessageReceive(context.Background(), mergeEvent("first", "image", `{"image_key":"key"}`))
+			}()
+			select {
+			case <-entered:
+			case <-time.After(3 * time.Second):
+				t.Fatal("download did not start")
+			}
+			secondDone := make(chan struct{})
+			go func() {
+				defer close(secondDone)
+				_ = ch.handleMessageReceive(context.Background(), mergeEvent("second", "text", `{"text":"second"}`))
+			}()
+			if stop {
+				_ = ch.handleMessageReceive(context.Background(), mergeEvent("stop", "text", `{"text":"/stop"}`))
+				if got := mergeReceive(t, b); got.Content != "/stop" {
+					t.Fatalf("control delayed: %+v", got)
+				}
+			}
+			close(release)
+			<-done
+			<-secondDone
+			if stop {
+				// A second event admitted after /stop is a new input and may publish.
+				select {
+				case got := <-b.InboundChan():
+					if got.MessageID != "second" {
+						t.Fatalf("canceled input returned: %+v", got)
+					}
+				default:
+				}
+			} else {
+				first, second := mergeReceive(t, b), mergeReceive(t, b)
+				if first.MessageID != "first" || second.Content != "second" ||
+					first.Context.ReceivedAt.After(second.Context.ReceivedAt) {
+					t.Fatalf("out of order: %+v, %+v", first, second)
+				}
+			}
+		})
+	}
+}

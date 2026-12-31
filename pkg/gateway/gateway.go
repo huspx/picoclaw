@@ -1020,6 +1020,9 @@ func shutdownGateway(
 	if agentLoop != nil {
 		agentLoop.Stop()
 		waitCtx, cancelWait := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
+		if err := agentLoop.FlushInboundMerge(waitCtx); err != nil {
+			logger.Warnf("Unable to drain inbound messages on shutdown: %v", err)
+		}
 		if !agentLoop.WaitForWorkers(waitCtx) {
 			logger.Warn("Agent workers still active at gateway shutdown deadline")
 		}
@@ -1265,6 +1268,11 @@ func handleConfigReload(
 		return fmt.Errorf("error starting reload candidates: %w", err)
 	}
 
+	if err = al.FlushInboundMerge(ctx); err != nil {
+		cand.cleanup()
+		restartOldSchedulers()
+		return fmt.Errorf("drain inbound messages before channel reload: %w", err)
+	}
 	if err = runningServices.ChannelManager.Reload(ctx, newCfg); err != nil {
 		cand.cleanup()
 		restartOldSchedulers()
@@ -1273,7 +1281,11 @@ func handleConfigReload(
 
 	reloadCtx, reloadCancel := context.WithTimeout(context.Background(), providerReloadTimeout)
 	defer reloadCancel()
-	if err = al.ReloadProviderAndConfig(reloadCtx, cand.provider, newCfg); err != nil {
+	// Stop on the previous channels can finish publishing admitted downloads.
+	if err = al.FlushInboundMerge(reloadCtx); err == nil {
+		err = al.ReloadProviderAndConfig(reloadCtx, cand.provider, newCfg)
+	}
+	if err != nil {
 		if rollbackErr := runningServices.ChannelManager.Reload(ctx, oldCfg); rollbackErr != nil {
 			logger.Errorf("  ⚠ Failed to restore previous channels: %v", rollbackErr)
 			cand.cleanup()

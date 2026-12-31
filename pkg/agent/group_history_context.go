@@ -47,12 +47,17 @@ func (al *AgentLoop) injectGroupHistoryContext(ctx context.Context, msg bus.Inbo
 	if strings.Contains(msg.Content, "<group_history_context>") {
 		return msg
 	}
-	block, err := al.groupHistory.RecentContext(
+	var excluded []string
+	for _, segment := range msg.Context.Segments {
+		excluded = append(excluded, segment.MessageID)
+	}
+	block, err := al.groupHistory.RecentContextExcluding(
 		msg.Channel,
 		"",
 		msg.ChatID,
 		cfg.EffectiveInjectRecentMessages(),
 		cfg.EffectiveInjectMaxChars(),
+		excluded,
 	)
 	if err != nil || block == "" {
 		return msg

@@ -523,11 +523,17 @@ toolLoop:
 		}
 
 		toolStart := time.Now()
+		messageID := ts.opts.Dispatch.MessageID()
+		if in := ts.opts.Dispatch.InboundContext; toolName == "memory" && in != nil && len(in.Segments) > 1 {
+			// A model-authored memory operation cannot be attributed to the
+			// first event just because it anchors the Feishu reply.
+			messageID = "merged-turn:" + ts.turnID
+		}
 		execCtx := tools.WithToolInboundContext(
 			turnCtx,
 			ts.channel,
 			ts.chatID,
-			ts.opts.Dispatch.MessageID(),
+			messageID,
 			ts.opts.Dispatch.ReplyToMessageID(),
 		)
 		if ts.replyResources != nil && toolshared.IsReplyRead(toolName, toolArgs) {

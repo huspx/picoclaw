@@ -79,6 +79,14 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | 渠道管理 CLI | CLI | 可用 | `picoclaw channel list [--json]` 列出所有已配置渠道（含 `type`、`enabled`、`dm_policy`）；`picoclaw channel test [name] [--json]` 探测指定或全部已启用渠道的连通性 |
 | Pico Web 增强与原生审批卡片 | Pico Web 内建 | 开启 | 新增非图片附件上传、会话搜索/重命名/导出/分叉/截断，以及原生审批卡片（`POST /pico/approval` 与 WebSocket `approval.resolve`） |
 
+### 飞书连续输入
+
+在对应机器人上开启 `channels.<id>.settings.inbound_merge.enabled`（默认关闭），会话空闲时可以连发说明、截图和文件，助手按收到的顺序合成一次请求，回复第一条消息。群内每条消息都要单独符合触发规则。不同用户、租户和话题分开处理，中途首次引用或换成另一条引用也会分开。
+
+默认静默 1.5 秒（`quiet_ms: 1500`）提交，从首条开始最多等 5 秒（`max_wait_ms: 5000`），达到 10 条（`max_messages: 10`）立即提交。可配置范围为 `200 ≤ quiet_ms ≤ max_wait_ms ≤ 10000` 和 2–20 条。附件下载和任务排队可能增加等待时间，下载过慢的附件可能错过本批。
+
+同一来源在原会话或话题发 `/stop` 可取消尚未提交的输入。审批、问题答案和手动 `/batch` 不参加自动收集。忙碌会话沿用原排队或 steering 策略。每个实例最多保留 64 个窗口，满时先提交最早到期的一批。异常断电可能丢失尚在内存中的输入。
+
 ### 飞书图文混排
 
 为对应机器人打开 `channels.<id>.settings.inline_images`（默认关闭），启用模型和渠道流式、`tools.message.media_enabled`，并允许当前会话使用 `message`。实际使用 CardKit 时，`message` 的 `purpose=inline` 只登记本轮生成的 PNG 或 JPEG，由终稿决定展示位置。原生 `live`、`messages` 和非流式回复需显式发送附件。普通 `message` 附件和 `send_file` 仍独立发送。

@@ -121,6 +121,28 @@ func TestCaptureQueryAndMaterialize(t *testing.T) {
 	}
 }
 
+func TestInboundMergeHistoryExcludesEverySegmentBeforeLimit(t *testing.T) {
+	store := openTestStore(t)
+	now := time.Now()
+	for i, message := range []struct{ id, text string }{
+		{"older", "earlier context"}, {"one", "first segment"}, {"two", "second segment"},
+	} {
+		if err := store.Capture(Inbound{
+			Channel: "telegram", GroupID: "chat-1", PlatformMessageID: message.id,
+			SentAt: now.Add(time.Duration(i) * time.Second), Text: message.text,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block, err := store.RecentContextExcluding("telegram", "", "chat-1", 1, 4000, []string{"one", "two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(block, "earlier context") || strings.Contains(block, "segment") {
+		t.Fatalf("history = %q", block)
+	}
+}
+
 func TestRetentionSkipsOldAndSweeps(t *testing.T) {
 	store := openTestStore(t)
 	old := time.Now().Add(-15 * 24 * time.Hour)

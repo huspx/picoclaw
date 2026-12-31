@@ -183,6 +183,7 @@ type MessageBus struct {
 	wg             sync.WaitGroup
 	publishMu      sync.Mutex
 	streamDelegate atomic.Value // stores streamDelegateHolder
+	inboundControl atomic.Value // func(InboundContext, string) bool
 	eventPublisher atomic.Value // stores eventPublisherHolder
 	inboundStats   streamStats
 	outboundStats  streamStats
@@ -289,6 +290,17 @@ func publish[T any](
 	case <-mb.done:
 		return ErrBusClosed
 	}
+}
+
+// SetInboundControlCheck registers the read-only interaction check used
+// before waiting for earlier media downloads.
+func (mb *MessageBus) SetInboundControlCheck(check func(InboundContext, string) bool) {
+	mb.inboundControl.Store(check)
+}
+
+func (mb *MessageBus) IsInboundControl(in InboundContext, content string) bool {
+	check, _ := mb.inboundControl.Load().(func(InboundContext, string) bool)
+	return check != nil && check(in, content)
 }
 
 func (mb *MessageBus) PublishInbound(ctx context.Context, msg InboundMessage) error {

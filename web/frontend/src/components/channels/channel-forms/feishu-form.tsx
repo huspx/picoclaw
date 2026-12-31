@@ -15,6 +15,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuInboundMergeField } from "./feishu-inbound-merge-field"
 import { FeishuInlineImagesField } from "./feishu-inline-images-field"
 import { FeishuReplyAttachmentsField } from "./feishu-reply-attachments-field"
 import { FeishuStreamingFields } from "./feishu-streaming-fields"
@@ -173,6 +174,12 @@ export function FeishuForm({
           <FeishuReplyAttachmentsField config={config} onChange={onChange} />
 
           <FeishuInlineImagesField config={config} onChange={onChange} />
+
+          <FeishuInboundMergeField
+            config={config}
+            onChange={onChange}
+            error={fieldErrors.inbound_merge}
+          />
 
           <div>
             <SwitchCardField

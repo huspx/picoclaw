@@ -27,6 +27,8 @@ func newTurnContext(
 		// TurnContext feeds hooks and runtime events. Quoted content is prompt
 		// data only and must not leak into event payloads or logs.
 		inboundCopy.ReplyReference = nil
+		inboundCopy.Segments = nil
+		inboundCopy.Collected = false
 	}
 	return &TurnContext{
 		Inbound: inboundCopy,
@@ -54,6 +56,7 @@ func cloneInboundContext(ctx *bus.InboundContext) *bus.InboundContext {
 	cloned.ReplyHandles = cloneStringMap(ctx.ReplyHandles)
 	cloned.Raw = cloneStringMap(ctx.Raw)
 	cloned.ReplyReference = cloneReplyReference(ctx.ReplyReference)
+	cloned.Segments = append([]bus.InboundSegment(nil), ctx.Segments...)
 	return &cloned
 }
 

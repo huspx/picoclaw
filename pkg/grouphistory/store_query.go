@@ -19,6 +19,15 @@ import (
 // optional prompt injection. It returns "" when the archive is empty. The
 // block is quoted reference data, never instructions.
 func (s *Store) RecentContext(channel, scope, platformGroupID string, limit, maxChars int) (string, error) {
+	return s.RecentContextExcluding(channel, scope, platformGroupID, limit, maxChars, nil)
+}
+
+// RecentContextExcluding omits the supplied platform message IDs before applying the limit.
+func (s *Store) RecentContextExcluding(
+	channel, scope, platformGroupID string,
+	limit, maxChars int,
+	excluded []string,
+) (string, error) {
 	if s == nil {
 		return "", nil
 	}
@@ -31,7 +40,12 @@ func (s *Store) RecentContext(channel, scope, platformGroupID string, limit, max
 	if maxChars <= 0 {
 		maxChars = 4000
 	}
-	res, err := s.Query(channel, scope, platformGroupID, Query{Kind: "messages", Limit: limit})
+	res, err := s.Query(
+		channel,
+		scope,
+		platformGroupID,
+		Query{Kind: "messages", Limit: limit, ExcludeMessageIDs: excluded},
+	)
 	if err != nil {
 		return "", err
 	}

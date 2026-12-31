@@ -13,6 +13,12 @@ import (
 )
 
 func (al *AgentLoop) transcribeAudioInMessage(ctx context.Context, msg bus.InboundMessage) (bus.InboundMessage, bool) {
+	return al.transcribeAudioInSegment(ctx, msg, nil)
+}
+
+func (al *AgentLoop) transcribeAudioInSegment(
+	ctx context.Context, msg bus.InboundMessage, collected *[]string,
+) (bus.InboundMessage, bool) {
 	if al.transcriber == nil || al.mediaStore == nil || len(msg.Media) == 0 {
 		return msg, false
 	}
@@ -48,7 +54,23 @@ func (al *AgentLoop) transcribeAudioInMessage(ctx context.Context, msg bus.Inbou
 		return msg, false
 	}
 
-	al.sendTranscriptionFeedback(ctx, &msg, transcriptions)
+	if collected == nil {
+		al.sendTranscriptionFeedback(ctx, &msg, transcriptions)
+	} else {
+		*collected = append(*collected, transcriptions...)
+	}
+
+	// Keep the original segment text intact so its durable source can be
+	// verified independently of the transcription.
+	if collected != nil {
+		for _, text := range transcriptions {
+			if text != "" {
+				msg.Content += "\n[voice: " + text + "]"
+			}
+		}
+		msg.Media = keptMedia
+		return msg, true
+	}
 
 	// Replace audio annotations sequentially with transcriptions.
 	idx := 0

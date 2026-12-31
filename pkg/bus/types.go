@@ -1,5 +1,7 @@
 package bus
 
+import "time"
+
 // MetadataSilentStop marks an inbound /stop control message that must not
 // publish a user-visible reply.
 const MetadataSilentStop = "silent_stop"
@@ -40,6 +42,18 @@ type ReplyReference struct {
 	UnavailableReason string            `json:"unavailable_reason,omitempty"`
 }
 
+// InboundSegment retains the source of a merged input. Its media range is
+// relative to InboundMessage.Media, which stays in original arrival order.
+type InboundSegment struct {
+	MessageID  string    `json:"message_id"`
+	SenderID   string    `json:"sender_id"`
+	Content    string    `json:"content"`
+	MediaScope string    `json:"media_scope,omitempty"`
+	MediaStart int       `json:"media_start"`
+	MediaCount int       `json:"media_count"`
+	ReceivedAt time.Time `json:"received_at"`
+}
+
 // InboundContext captures the normalized, platform-agnostic facts about an
 // inbound message. This is the source of truth for routing and session
 // allocation.
@@ -66,6 +80,11 @@ type InboundContext struct {
 	Raw                map[string]string `json:"raw,omitempty"`
 	ReplyReference     *ReplyReference   `json:"reply_reference,omitempty"`
 	AutoReplyCandidate bool              `json:"auto_reply_candidate,omitempty"`
+
+	// Only live receipts carry a monotonic clock and defer visible feedback.
+	ReceivedAt time.Time        `json:"-"`
+	Segments   []InboundSegment `json:"segments,omitempty"`
+	Collected  bool             `json:"collected,omitempty"`
 }
 
 type InboundMessage struct {

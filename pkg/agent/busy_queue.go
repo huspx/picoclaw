@@ -285,6 +285,7 @@ func (q *busyQueue) load() map[string][]bus.InboundMessage {
 
 func queuedPublishMessage(item queuedInbound, restored bool) bus.InboundMessage {
 	msg := item.Message
+	msg.Context.ReceivedAt = time.Time{}
 	// Delivery metadata belongs to this attempt, not the stored item or its
 	// concurrently published queue receipt.
 	msg.Context.Raw = cloneStringMap(item.Message.Context.Raw)

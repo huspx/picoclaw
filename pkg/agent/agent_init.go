@@ -109,6 +109,9 @@ func NewAgentLoop(
 			opt(al)
 		}
 	}
+	if msgBus != nil {
+		msgBus.SetInboundControlCheck(al.isInboundControl)
+	}
 	if al.runtimeEvents == nil {
 		al.runtimeEvents = runtimeevents.NewBus()
 		al.ownsRuntimeEvents = true

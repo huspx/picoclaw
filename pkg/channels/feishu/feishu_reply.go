@@ -32,6 +32,12 @@ func (c *FeishuChannel) buildReplyReference(
 	message *larkim.EventMessage,
 	chatID string,
 ) *bus.ReplyReference {
+	return c.buildReplyReferenceInScope(ctx, message, chatID, "")
+}
+
+func (c *FeishuChannel) buildReplyReferenceInScope(
+	ctx context.Context, message *larkim.EventMessage, chatID, scope string,
+) *bus.ReplyReference {
 	if message == nil {
 		return nil
 	}
@@ -76,14 +82,15 @@ func (c *FeishuChannel) buildReplyReference(
 	switch messageType {
 	case larkim.MsgTypeImage, larkim.MsgTypePost, larkim.MsgTypeInteractive:
 		if store := c.GetMediaStore(); store != nil {
-			ref.Images = append(ref.Images, c.downloadInboundMedia(
-				lookupCtx,
-				chatID,
-				targetMessageID,
-				messageType,
-				rawContent,
-				store,
-			)...)
+			if scope == "" {
+				ref.Images = append(ref.Images, c.downloadInboundMedia(
+					lookupCtx, chatID, targetMessageID, messageType, rawContent, store,
+				)...)
+			} else {
+				ref.Images = append(ref.Images, c.downloadInboundMediaInScope(
+					lookupCtx, targetMessageID, messageType, rawContent, store, scope,
+				)...)
+			}
 		}
 		repliedContent = extractContent(messageType, rawContent)
 		if messageType == larkim.MsgTypeInteractive {

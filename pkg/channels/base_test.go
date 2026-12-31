@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -462,6 +463,38 @@ type noopPlaceholderRecorder struct{}
 func (noopPlaceholderRecorder) RecordPlaceholder(string, string, string)  {}
 func (noopPlaceholderRecorder) RecordTypingStop(string, string, func())   {}
 func (noopPlaceholderRecorder) RecordReactionUndo(string, string, func()) {}
+
+func TestInboundMergeDefersFeedbackToAnchor(t *testing.T) {
+	b := bus.NewMessageBus()
+	defer b.Close()
+	base := NewBaseChannel("office", nil, b, nil)
+	owner := &capTestChannel{BaseChannel: base}
+	base.SetOwner(owner)
+	base.SetPlaceholderRecorder(noopPlaceholderRecorder{})
+	for _, id := range []string{"first", "second"} {
+		in := bus.InboundContext{
+			ChatID:     "chat",
+			ChatType:   "group",
+			SenderID:   "user",
+			MessageID:  id,
+			ReceivedAt: time.Now(),
+		}
+		if err := base.HandleInboundContext(t.Context(), "chat", "body", nil, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if owner.typingCount != 0 || owner.reactCount != 0 || owner.phCount != 0 {
+		t.Fatal("feedback started before submission")
+	}
+	first := <-b.InboundChan()
+	if first.MessageID != "first" {
+		t.Fatalf("anchor %s", first.MessageID)
+	}
+	base.StartInboundFeedback(t.Context(), first)
+	if owner.typingCount != 1 || owner.reactCount != 1 || owner.phCount != 1 {
+		t.Fatal("missing batch feedback")
+	}
+}
 
 func TestBaseChannelPublishDirectInbound(t *testing.T) {
 	nilBusCh := NewBaseChannel("custom_bot", nil, nil, nil)
