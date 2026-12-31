@@ -47,7 +47,7 @@ func (al *AgentLoop) tryHandleStopCommand(
 		al.channelManager.InvokeTypingStop(msg.Channel, msg.ChatID)
 	}
 	if err != nil || !isSilentStopRequest(msg) {
-		al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, reply)
+		al.publishInboundResponse(ctx, &msg, sessionKey, reply)
 	}
 	return true
 }

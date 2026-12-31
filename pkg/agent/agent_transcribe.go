@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -47,7 +48,7 @@ func (al *AgentLoop) transcribeAudioInMessage(ctx context.Context, msg bus.Inbou
 		return msg, false
 	}
 
-	al.sendTranscriptionFeedback(ctx, msg.Channel, msg.ChatID, msg.MessageID, transcriptions)
+	al.sendTranscriptionFeedback(ctx, &msg, transcriptions)
 
 	// Replace audio annotations sequentially with transcriptions.
 	idx := 0
@@ -93,12 +94,9 @@ func (al *AgentLoop) autoTranscriptionAllowed(msg bus.InboundMessage) bool {
 	return cfg.Tools.ToolAllowsChat("transcribe_audio", msg.Context.ChatType)
 }
 
-func (al *AgentLoop) sendTranscriptionFeedback(
-	ctx context.Context,
-	channel, chatID, messageID string,
-	validTexts []string,
-) {
-	if !al.cfg.Voice.EchoTranscription {
+func (al *AgentLoop) sendTranscriptionFeedback(ctx context.Context, msg *bus.InboundMessage, validTexts []string) {
+	cfg := al.GetConfig()
+	if !cfg.Voice.EchoTranscription {
 		return
 	}
 	if al.channelManager == nil {
@@ -119,10 +117,15 @@ func (al *AgentLoop) sendTranscriptionFeedback(
 		feedbackMsg = "No voice detected in the audio"
 	}
 
+	target := bus.NewOutboundContext(msg.Channel, msg.ChatID, msg.MessageID)
+	if channelTypeForTurn(cfg, msg.Channel) == config.ChannelFeishu {
+		target = outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, msg.MessageID)
+		target.ReplyToMessageID = msg.MessageID
+	}
 	err := al.channelManager.SendMessage(ctx, bus.OutboundMessage{
-		Context:          bus.NewOutboundContext(channel, chatID, messageID),
+		Context:          target,
 		Content:          feedbackMsg,
-		ReplyToMessageID: messageID,
+		ReplyToMessageID: msg.MessageID,
 	})
 	if err != nil {
 		logger.WarnCF("voice", "Failed to send transcription feedback", map[string]any{"error": err.Error()})

@@ -112,7 +112,7 @@ func TestFeishuMessageReceipts(t *testing.T) {
 					}
 				}
 				if threaded {
-					_, stored := ch.autoTopicRoots.Load("root")
+					_, stored := ch.autoTopicRoots.Load(topicRoot{"chat", "root"})
 					if stored != tc.ok {
 						t.Fatalf("stored topic root = %v", stored)
 					}

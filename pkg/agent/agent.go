@@ -209,7 +209,18 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	al.cleanupOnce.Do(func() {
 		al.goTracked(trackedLoopWorker, func() { al.runForgetCleanup(runCtx) })
 	})
-	al.goTracked(trackedLoopWorker, func() { al.restorePendingInbound(runCtx) })
+	// Freeze the restart backlog before accepting new messages. Publishing
+	// stays asynchronous because a large backlog can fill the inbound bus.
+	if al.pendingInbound != nil {
+		backlog := al.pendingInbound.claimAll()
+		if len(backlog) > 0 && !al.goTracked(trackedLoopWorker, func() { al.restorePendingInbound(runCtx, backlog) }) {
+			for _, items := range backlog {
+				for _, item := range items {
+					al.pendingInbound.releaseClaim(item.ID)
+				}
+			}
+		}
+	}
 	al.goTracked(trackedLoopWorker, func() { al.runOutboundOutboxReplayer(runCtx) })
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
@@ -286,9 +297,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					if al.enqueuePendingInbound(sessionKey, msg) {
 						receipt := bottext.T(al.botLanguage(), "queue.receipt")
 						if !isSilentStopRequest(msg) {
-							al.PublishResponseIfNeeded(
-								runCtx, msg.Channel, msg.ChatID, sessionKey, receipt,
-							)
+							al.publishInboundResponse(runCtx, &msg, sessionKey, receipt)
 						}
 						continue
 					}
@@ -300,11 +309,15 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 
 				// Another turn is already active (or reserved) for this session — enqueue
-				if err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
+				var steeringInbound *bus.InboundContext
+				if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+					steeringInbound = &msg.Context
+				}
+				if err := al.enqueueSteeringMessageWithContext(sessionKey, agentID, providers.Message{
 					Role:    "user",
 					Content: msg.Content,
 					Media:   append([]string(nil), msg.Media...),
-				}); err != nil {
+				}, steeringInbound); err != nil {
 					logger.WarnCF("agent", "Failed to enqueue steering message",
 						map[string]any{
 							"error":       err.Error(),
@@ -404,15 +417,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
-					var delivery turnDelivery
-					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target, m, &delivery)
-					if continueErr != nil {
-						al.maybePublishError(runCtx, &m, sessionKey, continueErr)
-						return
-					}
-					if continued != "" {
-						al.publishTurnReply(runCtx, delivery, continued)
-					}
+					al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
 					return
 				}
 

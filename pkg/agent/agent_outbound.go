@@ -32,14 +32,18 @@ func (al *AgentLoop) maybePublishError(
 	// The managed card already carries the failure or has an unknown receipt.
 	var streamErr turnStreamError
 	if !errors.As(err, &streamErr) {
-		target := bus.NewOutboundContext(msg.Channel, msg.ChatID, "")
-		if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
-			// A newer message in the group may already belong to another thread.
-			target = outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, "")
-		}
-		al.publishResponseToContext(ctx, target, sessionKey, formatProcessingError(err))
+		al.publishInboundResponse(ctx, msg, sessionKey, formatProcessingError(err))
 	}
 	return true
+}
+
+func (al *AgentLoop) publishInboundResponse(ctx context.Context, msg *bus.InboundMessage, sessionKey, response string) {
+	if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+		target := outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, "")
+		al.publishResponseToContext(ctx, target, sessionKey, response)
+		return
+	}
+	al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, response)
 }
 
 type turnDelivery struct {

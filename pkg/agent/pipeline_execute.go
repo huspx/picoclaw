@@ -658,7 +658,7 @@ toolLoop:
 	}
 
 	// Poll for newly arrived steering
-	if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
+	if steerMsgs := al.dequeueSteeringForTurn(ts, false); len(steerMsgs) > 0 {
 		logger.InfoCF("agent", "Steering arrived after tool delivery; continuing turn",
 			map[string]any{
 				"agent_id":       ts.agent.ID,
@@ -865,7 +865,7 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		ts.ingestMessage(turnCtx, al, toolResultMsg)
 	}
 
-	if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
+	if steerMsgs := al.dequeueSteeringForTurn(ts, false); len(steerMsgs) > 0 {
 		exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
 	}
 

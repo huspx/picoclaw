@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/routing"
@@ -229,10 +230,18 @@ func (al *AgentLoop) processRoutedMessage(
 	msg.SessionKey = sessionKey
 	msg = al.applyPendingQuestionAnswer(msg, sessionKey)
 
+	// Local commands return before runAgentLoop can populate the delivery target.
+	localReply := func(text string) (string, error) {
+		if text != "" && delivery != nil && channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+			delivery.msg.Context = outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, "")
+		}
+		return text, nil
+	}
+
 	// Batch input (/batch, /send, /cancel) is handled before ordinary command
 	// dispatch; /send rewrites Content and falls through as a normal turn.
 	if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
-		return reply, nil
+		return localReply(reply)
 	}
 	if !al.isIncognitoSession(sessionKey) {
 		al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
@@ -277,7 +286,7 @@ func (al *AgentLoop) processRoutedMessage(
 	// context-dependent commands check their own Runtime fields and report
 	// "unavailable" when the required capability is nil.
 	if response, handled := al.handleCommand(ctx, msg, agent, &opts); handled {
-		return response, nil
+		return localReply(response)
 	}
 
 	if pending := al.takePendingSkills(opts.Dispatch.SessionKey); len(pending) > 0 {

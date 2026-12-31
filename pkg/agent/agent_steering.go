@@ -37,16 +37,7 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, msg bus.InboundMes
 		response = ""
 	}
 
-	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery)
-	if continueErr != nil {
-		logger.WarnCF("agent", "Failed to continue queued steering", map[string]any{
-			"channel": msg.Channel, "error": continueErr.Error(),
-		})
-	}
-	if continued != "" {
-		response = continued
-	}
-	al.finishTurnReply(ctx, delivery, response)
+	al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery, response)
 }
 
 func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery, response string) {
@@ -60,25 +51,76 @@ func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery,
 }
 
 func (al *AgentLoop) drainQueuedSteeringContinuations(
-	ctx context.Context, target *messageTarget, msg bus.InboundMessage, delivery *turnDelivery,
-) (string, error) {
-	var response string
-	for al.pendingSteeringCountForScope(target.sessionKey) > 0 {
-		if err := ctx.Err(); err != nil {
-			return response, err
+	ctx context.Context, target *messageTarget, msg bus.InboundMessage, initial *turnDelivery, response string,
+) {
+	// A pending /stop skips the initial turn entirely. Legacy steering batches
+	// have no inbound context, so keep that request as their error destination.
+	var delivery turnDelivery
+	if initial != nil {
+		delivery = *initial
+	}
+	current := al.steeringRoute(&msg.Context)
+	for ctx.Err() == nil && al.pendingSteeringCountForScope(target.sessionKey) > 0 {
+		entries, err := al.claimSteeringBatch(ctx, target.sessionKey, false)
+		if err != nil {
+			logger.WarnCF(
+				"agent",
+				"Failed to claim queued steering",
+				map[string]any{"channel": msg.Channel, "error": err.Error()},
+			)
+			break
+		}
+		if len(entries) == 0 {
+			break
+		}
+		// Only messages for the same destination may supersede an earlier answer.
+		route := entries[len(entries)-1].route
+		if route.inbound != nil && !current.matches(route) {
+			al.finishTurnReply(ctx, delivery, response)
+			response = ""
 		}
 		var next turnDelivery
-		continued, err := al.continueSession(ctx, target.sessionKey, msg.Channel, msg.ChatID, target.agent, &next)
-		if err != nil || continued == "" {
-			return response, err
+		continued, err := al.runSteeringBatch(
+			ctx,
+			target.sessionKey,
+			msg.Channel,
+			msg.ChatID,
+			target.agent,
+			entries,
+			&next,
+		)
+		if err != nil {
+			if in := route.inbound; in != nil {
+				failed := bus.InboundMessage{Channel: in.Channel, ChatID: in.ChatID, Context: *in}
+				al.maybePublishError(ctx, &failed, target.sessionKey, err)
+			} else if initial == nil {
+				al.maybePublishError(ctx, &msg, target.sessionKey, err)
+			} else {
+				logger.WarnCF(
+					"agent",
+					"Failed to continue queued steering",
+					map[string]any{"channel": msg.Channel, "error": err.Error()},
+				)
+			}
+			continue
 		}
-		// Never use the previous turn's stream or tool receipt for this answer.
+		if continued == "" {
+			continue
+		}
 		if al.channelManager != nil && delivery.msg.TurnID != "" {
-			al.channelManager.DismissTurnPlaceholder(ctx, msg.Channel, msg.ChatID, delivery.msg.TurnID)
+			al.channelManager.DismissTurnPlaceholder(
+				ctx,
+				delivery.msg.Channel,
+				delivery.msg.ChatID,
+				delivery.msg.TurnID,
+			)
 		}
-		response, *delivery = continued, next
+		response, delivery = continued, next
+		if route.inbound != nil {
+			current = route
+		}
 	}
-	return response, nil
+	al.finishTurnReply(ctx, delivery, response)
 }
 
 func (al *AgentLoop) resolveSteeringTarget(msg bus.InboundMessage) (string, string, bool) {

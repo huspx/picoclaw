@@ -720,7 +720,7 @@ func (p *Pipeline) CallLLM(
 			exec.turnStream == nil {
 			responseContent = exec.response.ReasoningContent
 		}
-		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
+		if steerMsgs := al.dequeueSteeringForTurn(ts, false); len(steerMsgs) > 0 {
 			p.endModelRound(turnCtx, ts, exec)
 			logger.InfoCF("agent", "Steering arrived after direct LLM response; continuing turn",
 				map[string]any{
