@@ -178,6 +178,16 @@ func ValidateAll(cfg *Config) []string {
 		if err := ValidateDMPolicy(bc.DMPolicy); err != nil {
 			errs = append(errs, fmt.Sprintf("channel %q: %v", name, err))
 		}
+		if bc.Type == ChannelFeishu {
+			decoded, err := bc.GetDecoded()
+			if err != nil {
+				errs = append(errs, err.Error())
+			} else if settings, ok := decoded.(*FeishuSettings); ok {
+				if err := validateFeishuFallback(name, settings); err != nil {
+					errs = append(errs, err.Error())
+				}
+			}
+		}
 		if ar := bc.GroupTrigger.AutoReply; ar != nil {
 			if ar.ConfidenceThreshold != 0 && (ar.ConfidenceThreshold < 0.5 || ar.ConfidenceThreshold > 1.0) {
 				errs = append(errs, fmt.Sprintf(

@@ -44,6 +44,10 @@ func (a *channelManagerAdapter) SendPlaceholder(ctx context.Context, channel, ch
 	return a.inner.SendPlaceholder(ctx, channel, chatID)
 }
 
+func (a *channelManagerAdapter) DismissTurnPlaceholder(ctx context.Context, channel, chatID, turnID string) {
+	a.inner.DismissTurnPlaceholder(ctx, channel, chatID, turnID)
+}
+
 func (a *channelManagerAdapter) DismissToolFeedback(
 	ctx context.Context, channel, chatID string, outboundCtx *bus.InboundContext,
 ) {

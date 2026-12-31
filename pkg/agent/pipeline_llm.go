@@ -207,6 +207,7 @@ func (p *Pipeline) CallLLM(
 		); handled {
 			return response, streamErr
 		}
+		p.sendDeferredPlaceholder(providerCtx, ts, exec)
 
 		runCandidate := func(
 			ctx context.Context,
@@ -428,6 +429,7 @@ func (p *Pipeline) CallLLM(
 			if sleepErr := sleepWithContext(turnCtx, backoff); sleepErr != nil {
 				if ts.hardAbortRequested() {
 					_ = ts.requestHardAbort()
+					exec.abortedByHardAbort = true
 					return ControlBreak, nil
 				}
 				err = sleepErr
@@ -671,7 +673,7 @@ func (p *Pipeline) CallLLM(
 			// thought message in CI even though the LLM produced reasoning content.
 			al.publishPicoReasoning(turnCtx, reasoningContent, ts.chatID, ts.sessionKey, exec.llmModelName)
 		}
-	} else {
+	} else if exec.turnStream == nil {
 		// Reasoning is best-effort, but it must not be dropped merely because
 		// the turn context is canceled as the turn returns. Keep values while
 		// detaching cancellation; handleReasoning applies its own 5s timeout.
@@ -714,11 +716,12 @@ func (p *Pipeline) CallLLM(
 	// No-tool-call path: steering check and direct response
 	if len(exec.response.ToolCalls) == 0 || exec.gracefulTerminal {
 		responseContent := exec.response.Content
-		if responseContent == "" && exec.response.ReasoningContent != "" && ts.channel != "pico" {
+		if responseContent == "" && exec.response.ReasoningContent != "" && ts.channel != "pico" &&
+			exec.turnStream == nil {
 			responseContent = exec.response.ReasoningContent
 		}
 		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
-			cancelConfiguredStreamingLLM(turnCtx, exec)
+			p.endModelRound(turnCtx, ts, exec)
 			logger.InfoCF("agent", "Steering arrived after direct LLM response; continuing turn",
 				map[string]any{
 					"agent_id":       ts.agent.ID,
@@ -738,7 +741,7 @@ func (p *Pipeline) CallLLM(
 			})
 		return ControlBreak, nil
 	}
-	cancelConfiguredStreamingLLM(turnCtx, exec)
+	p.endModelRound(turnCtx, ts, exec)
 
 	// Tool-call path: normalize and prepare for tool execution
 	exec.normalizedToolCalls = make([]providers.ToolCall, 0, len(exec.response.ToolCalls))

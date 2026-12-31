@@ -510,6 +510,15 @@
     }
   },
   "channels": {
+    "feishuStreaming": {
+      "mode": "过程展示方式",
+      "modeHint": "选择此飞书实例的流式回复展示方式。",
+      "card": "卡片",
+      "live": "原生进度和独立回答",
+      "messages": "最终消息",
+      "fallback": "原生展示回退方式",
+      "fallbackHint": "飞书明确拒绝创建原生进度时，改用卡片或仅发送最终消息。"
+    },
     "loadError": "加载频道列表失败",
     "name": {
       "telegram": "Telegram",

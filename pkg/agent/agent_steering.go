@@ -73,6 +73,9 @@ func (al *AgentLoop) drainQueuedSteeringContinuations(
 			return response, err
 		}
 		// Never use the previous turn's stream or tool receipt for this answer.
+		if al.channelManager != nil && delivery.msg.TurnID != "" {
+			al.channelManager.DismissTurnPlaceholder(ctx, msg.Channel, msg.ChatID, delivery.msg.TurnID)
+		}
 		response, *delivery = continued, next
 	}
 	return response, nil

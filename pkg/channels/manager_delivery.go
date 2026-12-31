@@ -112,7 +112,15 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 	// 5. Try editing placeholder.
 	// Approval prompts leave the placeholder untouched so the final reply can edit it.
 	if !outboundMessageIsApproval(msg) {
-		if v, loaded := m.placeholders.LoadAndDelete(key); loaded {
+		var v any
+		var loaded bool
+		if isFinalMessage && msg.TurnID != "" {
+			v, loaded = m.placeholders.LoadAndDelete(turnPlaceholderKey{name, chatID, msg.TurnID})
+		}
+		if !loaded {
+			v, loaded = m.placeholders.LoadAndDelete(key)
+		}
+		if loaded {
 			if entry, ok := v.(placeholderEntry); ok && entry.id != "" {
 				if isToolFeedback && separateToolFeedbackMessages {
 					if deleter, ok := ch.(MessageDeleter); ok {

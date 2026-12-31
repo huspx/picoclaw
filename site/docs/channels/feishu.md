@@ -108,7 +108,7 @@ picoclaw gateway
 
 ### Placeholder
 
-When enabled, PicoClaw sends a placeholder message (e.g., "Thinking...") immediately when a user message is received, then replaces it with the actual response once the agent finishes processing.
+When enabled, PicoClaw sends a placeholder such as "Thinking..." and replaces it with the reply. With channel streaming enabled, `card` and `live` provide their own progress display. If the model or provider cannot stream, PicoClaw sends the placeholder before the ordinary model request. It skips this deferred placeholder for threaded replies to keep progress out of the main chat.
 
 ```json
 "placeholder": {
@@ -155,11 +155,15 @@ This is automatic and has no configuration knobs.
 
 | Value | Behavior |
 | --- | --- |
-| `card` (default) | Sends one interactive card and patches it while the answer streams. |
-| `live` | Opens a native Feishu thinking-process (COT) message and appends RUN/TEXT/REASONING events. If COT creation fails, PicoClaw falls back to the card path. |
-| `messages` | Disables streaming; only the final answer is sent. |
+| `card` (default) | Uses one CardKit card for progress and the answer across model and tool rounds. |
+| `live` | Shows task stages and operation counts in one native Feishu thinking-process (COT) bubble. The final answer arrives separately and stays readable when the bubble is collapsed. |
+| `messages` | Sends only the final answer and does not use CardKit. |
 
-`streaming.enabled` must be true for `card`/`live`. `reply_in_thread` sends group replies in a thread, and `card_menu` enables the interactive `/menu` card.
+These settings apply per channel instance. `card` and `live` require `streaming.enabled=true`, model streaming enabled, and a provider that supports streaming; otherwise the normal reply path is used. Existing `messages` configurations remain unchanged. For `card`, enable `cardkit:card:write`, `im:message:send_as_bot`, and `im:message` as described in the [CardKit streaming guide](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=en-US). The permissions required by the native COT API should be verified against the app's tenant and current platform documentation.
+
+`live` shows locally generated progress. Enabling tool feedback adds tool categories. Raw reasoning, tool arguments and tool results stay out of the bubble. The Feishu client controls expansion and collapse. PicoClaw tries to close the bubble when a task stops or fails. A network outage may leave it showing Working.
+
+If Feishu explicitly rejects the creation of native progress, `live_fallback` selects `card` (default) or `messages`. If the creation receipt is missing or an update fails, PicoClaw skips further progress attempts and still sends the final answer as a normal reply. Group replies that require a topic use a normal topic reply. `reply_in_thread` controls group thread replies, and `card_menu` enables the interactive `/menu` card.
 
 ## 1.1.0 topics and command panel
 

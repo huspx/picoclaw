@@ -1059,6 +1059,50 @@ func (m *mockPreparedToolFeedbackEditor) PrepareToolFeedbackMessageContent(conte
 	return content
 }
 
+func TestDeferredPlaceholderBelongsToItsTurn(t *testing.T) {
+	m := newTestManager()
+	ch := &mockDeletingMessageEditor{}
+	m.channels["office"] = ch
+	var edited string
+	ch.editFn = func(_ context.Context, _, id, content string) error {
+		edited = id + ":" + content
+		return nil
+	}
+	ctx := bus.WithStreamTurnID(t.Context(), "main-turn")
+	if !m.SendPlaceholder(ctx, "office", "group") {
+		t.Fatal("failed to send placeholder")
+	}
+	reply := testOutboundMessage(bus.OutboundMessage{
+		Context: bus.InboundContext{
+			Channel: "office", ChatID: "group", ChatType: "group", TopicID: "topic",
+			Raw: map[string]string{"outbound_kind": "final"},
+		},
+		SessionKey: "topic-session", TurnID: "topic-turn", Content: "thread answer",
+	})
+	if _, handled := m.preSend(t.Context(), "office", reply, ch); handled || edited != "" {
+		t.Fatal("topic answer was edited into the main chat placeholder")
+	}
+	m.DismissTurnPlaceholder(t.Context(), "office", "group", reply.TurnID)
+	reply.Context.TopicID = ""
+	reply.SessionKey, reply.TurnID, reply.Content = "main-session", "main-turn", "main answer"
+	if _, handled := m.preSend(t.Context(), "office", reply, ch); !handled || edited != "mock-ph-123:main answer" {
+		t.Fatalf("main turn lost its placeholder: %q", edited)
+	}
+	if !m.SendPlaceholder(ctx, "office", "group") {
+		t.Fatal("failed to create cancellation placeholder")
+	}
+	m.DismissTurnPlaceholder(t.Context(), "office", "group", reply.TurnID)
+	if _, handled := m.preSend(
+		t.Context(),
+		"office",
+		reply,
+		ch,
+	); handled || ch.deleteCalls != 1 ||
+		ch.deletedMessageID != "mock-ph-123" {
+		t.Fatal("canceled placeholder was not deleted exactly once")
+	}
+}
+
 func TestPreSend_PlaceholderEditSuccess(t *testing.T) {
 	m := newTestManager()
 	var sendCalled bool
@@ -2161,6 +2205,41 @@ func TestGetStreamer_PreservesModelNameSetter(t *testing.T) {
 	}
 	if inner.modelNames[0] != "gpt-5.4" || inner.modelNames[1] != "gpt-5.4" {
 		t.Fatalf("model name calls = %v, want both forwarded as gpt-5.4", inner.modelNames)
+	}
+}
+
+type managedTestStream struct{ mockStreamer }
+
+func (*managedTestStream) Visible() bool                           { return true }
+func (*managedTestStream) TryDiscardRound() bool                   { return false }
+func (*managedTestStream) Stage(context.Context, bus.StreamStage)  {}
+func (*managedTestStream) CloseTurn(context.Context, string) error { return nil }
+
+func TestManagedStreamOwnsSplittingAndSuppressesOnlyItsLateFeedback(t *testing.T) {
+	m := newTestManager()
+	m.config = &config.Config{Agents: config.AgentsConfig{Defaults: config.AgentDefaults{SplitOnMarker: true}}}
+	var opened int
+	var answer string
+	m.channels["test"] = &mockStreamingChannel{beginStreamFn: func(context.Context, string) (Streamer, error) {
+		opened++
+		return &managedTestStream{mockStreamer{finalizeFn: func(_ context.Context, text string) error {
+			answer = text
+			return nil
+		}}}, nil
+	}}
+	ctx := bus.WithStreamTurnID(t.Context(), "turn-1")
+	stream, ok := m.GetStreamer(ctx, "test", "chat", "session")
+	managed, supported := stream.(bus.TurnStreamer)
+	if !ok || !supported || !managed.Visible() {
+		t.Fatal("managed stream capability lost")
+	}
+	text := "one" + MessageSplitMarker + "two"
+	if err := managed.Finalize(ctx, text); err != nil || opened != 1 || answer != text {
+		t.Fatalf("opens=%d answer=%q error=%v", opened, answer, err)
+	}
+	if !m.streamAuxiliaryTombstoneActive(turnStreamKey("test", "chat", "session", "turn-1")) ||
+		m.streamAuxiliaryTombstoneActive(turnStreamKey("test", "chat", "session", "turn-2")) {
+		t.Fatal("late feedback suppression crossed turn boundaries")
 	}
 }
 

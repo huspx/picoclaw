@@ -35,6 +35,9 @@ func FormatStopReply(result StopResult) string {
 // FormatStopReplyForLanguage renders the stop reply in the bot locale.
 func FormatStopReplyForLanguage(result StopResult, language string) string {
 	if !result.Stopped {
+		if result.QueueCleared {
+			return bottext.T(language, "stop.queue_cleared")
+		}
 		return bottext.T(language, "stop.none")
 	}
 

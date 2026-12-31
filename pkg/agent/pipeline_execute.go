@@ -238,7 +238,7 @@ toolLoop:
 						},
 					)
 
-					if shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
+					if !p.streamToolStage(turnCtx, ts, exec, toolName, false, false) && shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
 						toolFeedbackMaxLen := al.cfg.Agents.Defaults.GetToolFeedbackMaxArgsLength()
 						toolFeedbackExplanation := toolFeedbackExplanationForToolCall(
 							exec.response,
@@ -456,7 +456,7 @@ toolLoop:
 			},
 		)
 
-		if shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
+		if !p.streamToolStage(turnCtx, ts, exec, toolName, false, false) && shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
 			toolFeedbackMaxLen := al.cfg.Agents.Defaults.GetToolFeedbackMaxArgsLength()
 			toolFeedbackExplanation := toolFeedbackExplanationForToolCall(
 				exec.response,
@@ -820,6 +820,7 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		toolResultMedia = append(toolResultMedia, toolResult.Media...)
 	}
 	toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
+	p.streamToolStage(turnCtx, ts, exec, toolName, true, toolResult.IsError)
 
 	al.emitEvent(
 		runtimeevents.KindAgentToolExecEnd,

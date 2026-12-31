@@ -15,6 +15,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuStreamingFields } from "./feishu-streaming-fields"
 import { GroupTriggerConfigField } from "./group-trigger-config-field"
 
 interface FeishuFormProps {
@@ -143,6 +144,8 @@ export function FeishuForm({
 
       <Card className="py-3 shadow-sm">
         <CardContent className="divide-border/60 divide-y px-6 py-0 [&>div]:py-5">
+          <FeishuStreamingFields config={config} onChange={onChange} />
+
           <div>
             <GroupTriggerConfigField
               value={config.group_trigger}

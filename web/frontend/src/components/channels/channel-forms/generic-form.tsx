@@ -17,6 +17,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuStreamingFields } from "./feishu-streaming-fields"
 import { GroupTriggerConfigField } from "./group-trigger-config-field"
 import { StreamingConfigField } from "./streaming-config-field"
 
@@ -27,6 +28,7 @@ interface GenericFormProps {
   hiddenKeys?: string[]
   requiredKeys?: string[]
   supportsStreaming?: boolean
+  feishuStreaming?: boolean
   supportsGroupTrigger?: boolean
   fieldErrors?: Record<string, string>
   registerArrayFieldFlusher?: (
@@ -91,6 +93,7 @@ export function GenericForm({
   hiddenKeys = [],
   requiredKeys = [],
   supportsStreaming = false,
+  feishuStreaming = false,
   supportsGroupTrigger = false,
   fieldErrors = {},
   registerArrayFieldFlusher,
@@ -111,6 +114,7 @@ export function GenericForm({
       !k.startsWith("_") &&
       !SKIP_FIELDS.has(k) &&
       !OBJECT_FIELDS.has(k) &&
+      !(feishuStreaming && (k === "step_push_mode" || k === "live_fallback")) &&
       !hiddenFieldSet.has(k),
   )
 
@@ -272,6 +276,8 @@ export function GenericForm({
 
   const hasAdvancedContent =
     advancedFields.length > 0 ||
+    feishuStreaming ||
+    showStreamingConfig ||
     (config.allow_from !== undefined && !hiddenFieldSet.has("allow_from")) ||
     (config.allow_origins !== undefined &&
       !hiddenFieldSet.has("allow_origins")) ||
@@ -368,7 +374,11 @@ export function GenericForm({
               </div>
             )}
 
-            {showStreamingConfig && (
+            {feishuStreaming && (
+              <FeishuStreamingFields config={config} onChange={onChange} />
+            )}
+
+            {showStreamingConfig && !feishuStreaming && (
               <div>
                 <StreamingConfigField
                   value={config.streaming}

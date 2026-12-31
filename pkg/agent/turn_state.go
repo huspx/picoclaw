@@ -143,8 +143,10 @@ type turnExecution struct {
 	response            *providers.LLMResponse
 	normalizedToolCalls []providers.ToolCall
 	allResponsesHandled bool
+	turnStream          bus.TurnStreamer
 	streamingPublisher  *streamingChunkPublisher
 	streamingFallback   bool
+	ordinaryPlaceholder bool
 	suppressReasoning   bool
 	callMessages        []providers.Message
 	rawProviderToolDefs []providers.ToolDefinition // unfiltered defs, reused across the turn
@@ -696,9 +698,21 @@ func (ts *turnState) markGracefulTerminalUsed() {
 	ts.gracefulTerminalUsed = true
 }
 
+// The ordinary publisher runs outside the turn context. Whichever acquires
+// the turn lock first owns the outcome, including the reply to /stop.
+func (ts *turnState) commitStreamHandoff() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.hardAbort {
+		return false
+	}
+	ts.phase = TurnPhaseCompleted
+	return true
+}
+
 func (ts *turnState) requestHardAbort() bool {
 	ts.mu.Lock()
-	if ts.hardAbort {
+	if ts.hardAbort || ts.phase == TurnPhaseCompleted {
 		ts.mu.Unlock()
 		return false
 	}

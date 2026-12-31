@@ -40,8 +40,9 @@ type ContextStats struct {
 
 // StopResult describes the outcome of a stop request for the current session.
 type StopResult struct {
-	Stopped  bool
-	TaskName string
+	Stopped      bool
+	QueueCleared bool
+	TaskName     string
 }
 
 // SessionInfo describes one session for /session and /status.

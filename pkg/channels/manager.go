@@ -169,7 +169,7 @@ type Manager struct {
 	httpListeners                []net.Listener
 	mu                           sync.RWMutex
 	stopMu                       sync.Mutex
-	placeholders                 sync.Map          // "channel:chatID" → placeholderID (string)
+	placeholders                 sync.Map          // chat key or turnPlaceholderKey → placeholderEntry
 	typingStops                  sync.Map          // "channel:chatID" → func()
 	reactionUndos                sync.Map          // "channel:chatID" → reactionEntry
 	streamActive                 sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)

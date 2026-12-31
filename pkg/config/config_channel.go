@@ -918,6 +918,19 @@ func applyTelegramStreamingEnvCompat(target any) {
 	}
 }
 
+func validateFeishuFallback(name string, settings *FeishuSettings) error {
+	switch settings.LiveFallback {
+	case "", "card", "messages":
+		return nil
+	default:
+		return fmt.Errorf(
+			"channel %q settings.live_fallback %q is not supported (want card or messages)",
+			name,
+			settings.LiveFallback,
+		)
+	}
+}
+
 func validateChannelStreamingConfig(channelName string, target any) error {
 	var streaming StreamingConfig
 	switch settings := target.(type) {
@@ -927,6 +940,8 @@ func validateChannelStreamingConfig(channelName string, target any) error {
 		streaming = settings.Streaming
 	case *WeComSettings:
 		streaming = settings.Streaming
+	case *FeishuSettings:
+		return validateFeishuFallback(channelName, settings)
 	default:
 		return nil
 	}

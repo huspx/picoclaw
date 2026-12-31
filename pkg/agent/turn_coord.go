@@ -17,7 +17,7 @@ import (
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
-func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (turnResult, error) {
+func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (ret turnResult, retErr error) {
 	if ts != nil && ts.agent != nil {
 		modelMu := ts.agent.modelStateMutex()
 		modelMu.RLock()
@@ -46,6 +46,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	defer func() {
 		if isIncognito {
 			return
+		}
+		if ret.status == TurnEndStatusAborted {
+			turnStatus = TurnEndStatusAborted
 		}
 		attemptedSkills := ts.attemptedSkillsSnapshot()
 		skillContextSnapshots := ts.skillContextSnapshotsSnapshot()
@@ -107,6 +110,22 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		return turnResult{}, err
 	}
 	defer exec.closeOwnedProviders()
+	defer func() {
+		if exec.ordinaryPlaceholder && (retErr != nil || ret.finalContent == "" || ts.finalDelivered) {
+			al.channelManager.DismissTurnPlaceholder(ctx, ts.channel, ts.chatID, ts.turnID)
+		}
+		if exec.turnStream != nil {
+			reason := "failed"
+			if ts.hardAbortRequested() || turnCtx.Err() != nil {
+				reason = "stopped"
+			}
+			stream := exec.turnStream
+			exec.closeTurnStream(turnCtx, ts, reason)
+			if retErr != nil && stream.Visible() {
+				retErr = turnStreamError{retErr}
+			}
+		}
+	}()
 
 	// Convenience references to exec fields used throughout the turn loop.
 	messages := exec.messages
