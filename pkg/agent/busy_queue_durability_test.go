@@ -56,6 +56,41 @@ func TestBusyQueueAckByIDPreservesNewMessages(t *testing.T) {
 	}
 }
 
+func TestRestartBacklogExcludesLiveQueueAndLeavesOriginalContextUntouched(t *testing.T) {
+	q := newBusyQueue()
+	b := bus.NewMessageBus()
+	defer b.Close()
+	al := &AgentLoop{bus: b, pendingInbound: q}
+	old := feishuDeliveryMessage("office", "om_old", "topic_a")
+	live := feishuDeliveryMessage("office", "om_live", "topic_b")
+	if ok, err := q.push("session", old); !ok || err != nil {
+		t.Fatalf("queue old: %v", err)
+	}
+	backlog := q.claimAll()
+	if ok, err := q.push("session", live); !ok || err != nil {
+		t.Fatalf("queue live: %v", err)
+	}
+	al.restorePendingInbound(t.Context(), backlog)
+	select {
+	case restored := <-b.InboundChan():
+		assertFeishuDeliveryTarget(t, restored.Context, old.Context)
+		if restored.Context.Raw["queue_restored"] != "true" || old.Context.Raw["queue_restored"] != "" {
+			t.Fatal("restore marker must only accompany the republished message")
+		}
+	default:
+		t.Fatal("missing restart message")
+	}
+	select {
+	case extra := <-b.InboundChan():
+		t.Fatalf("restored live message %s", extra.MessageID)
+	default:
+	}
+	remaining := q.claimSession("session")
+	if len(remaining) != 1 || remaining[0].Message.MessageID != live.MessageID {
+		t.Fatal("live message did not remain queued")
+	}
+}
+
 func TestBusyQueueRepublishFailureKeepsEntry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pending-inbound.json")
 	first := newBusyQueue(path)
@@ -69,7 +104,7 @@ func TestBusyQueueRepublishFailureKeepsEntry(t *testing.T) {
 	msgBus := bus.NewMessageBus()
 	msgBus.Close()
 	al := &AgentLoop{bus: msgBus, pendingInbound: newBusyQueue(path)}
-	al.restorePendingInbound(context.Background())
+	al.restorePendingInbound(context.Background(), al.pendingInbound.claimAll())
 	remaining := newBusyQueue(path).load()["sk_v1_test"]
 	if len(remaining) != 1 || remaining[0].Content != "queued" {
 		t.Fatalf("failed republish lost entry: %+v", remaining)

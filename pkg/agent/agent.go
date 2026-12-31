@@ -209,7 +209,18 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 	al.cleanupOnce.Do(func() {
 		al.goTracked(trackedLoopWorker, func() { al.runForgetCleanup(runCtx) })
 	})
-	al.goTracked(trackedLoopWorker, func() { al.restorePendingInbound(runCtx) })
+	// Freeze the restart backlog before accepting new messages. Publishing
+	// stays asynchronous because a large backlog can fill the inbound bus.
+	if al.pendingInbound != nil {
+		backlog := al.pendingInbound.claimAll()
+		if len(backlog) > 0 && !al.goTracked(trackedLoopWorker, func() { al.restorePendingInbound(runCtx, backlog) }) {
+			for _, items := range backlog {
+				for _, item := range items {
+					al.pendingInbound.releaseClaim(item.ID)
+				}
+			}
+		}
+	}
 	al.goTracked(trackedLoopWorker, func() { al.runOutboundOutboxReplayer(runCtx) })
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)

@@ -285,6 +285,9 @@ func (q *busyQueue) load() map[string][]bus.InboundMessage {
 
 func queuedPublishMessage(item queuedInbound, restored bool) bus.InboundMessage {
 	msg := item.Message
+	// Delivery metadata belongs to this attempt, not the stored item or its
+	// concurrently published queue receipt.
+	msg.Context.Raw = cloneStringMap(item.Message.Context.Raw)
 	if msg.Context.Raw == nil {
 		msg.Context.Raw = map[string]string{}
 	}
@@ -333,11 +336,7 @@ func (al *AgentLoop) enqueuePendingInbound(sessionKey string, msg bus.InboundMes
 // restorePendingInbound republishes messages persisted by a previous process.
 // Each item is claimed by stable ID and acked individually; failures stay in
 // the queue and concurrently pushed messages are never cleared.
-func (al *AgentLoop) restorePendingInbound(ctx context.Context) {
-	if al == nil || al.pendingInbound == nil {
-		return
-	}
-	claimed := al.pendingInbound.claimAll()
+func (al *AgentLoop) restorePendingInbound(ctx context.Context, claimed map[string][]queuedInbound) {
 	for sessionKey, items := range claimed {
 		for _, item := range items {
 			msg := queuedPublishMessage(item, true)
