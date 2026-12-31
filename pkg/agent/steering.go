@@ -315,6 +315,7 @@ func (al *AgentLoop) continueWithSteeringMessages(
 	sessionKey, channel, chatID string,
 	scope *session.SessionScope,
 	steeringMsgs []providers.Message,
+	delivery *turnDelivery,
 ) (string, error) {
 	dispatch := DispatchRequest{
 		SessionKey:   sessionKey,
@@ -332,6 +333,7 @@ func (al *AgentLoop) continueWithSteeringMessages(
 		DefaultResponse:         defaultResponse,
 		EnableSummary:           true,
 		SendResponse:            false,
+		delivery:                delivery,
 		InitialSteeringMessages: steeringMsgs,
 		SkipInitialSteeringPoll: true,
 	})
@@ -369,6 +371,12 @@ func (al *AgentLoop) agentForSession(sessionKey string) *AgentInstance {
 //
 // If no steering messages are pending, it returns an empty string.
 func (al *AgentLoop) Continue(ctx context.Context, sessionKey, channel, chatID string) (string, error) {
+	return al.continueSession(ctx, sessionKey, channel, chatID, nil, nil)
+}
+
+func (al *AgentLoop) continueSession(
+	ctx context.Context, sessionKey, channel, chatID string, agent *AgentInstance, delivery *turnDelivery,
+) (string, error) {
 	// Claim the session with a unique placeholder to prevent a TOCTOU race where two
 	// concurrent Continue calls for the same session both pass the active-turn
 	// check and create parallel turns. The placeholder is replaced by the real
@@ -400,16 +408,12 @@ func (al *AgentLoop) Continue(ctx context.Context, sessionKey, channel, chatID s
 		return "", nil
 	}
 
-	agent := al.agentForSession(sessionKey)
+	if agent == nil {
+		agent = al.agentForSession(sessionKey)
+	}
 	if agent == nil {
 		al.activeTurnStates.Delete(sessionKey)
 		return "", fmt.Errorf("no agent available for session %q", sessionKey)
-	}
-
-	if tool, ok := agent.Tools.Get("message"); ok {
-		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
-			resetter.ResetSentInRound(sessionKey)
-		}
 	}
 
 	var scope *session.SessionScope
@@ -417,7 +421,7 @@ func (al *AgentLoop) Continue(ctx context.Context, sessionKey, channel, chatID s
 		scope = metaStore.GetSessionScope(sessionKey)
 	}
 
-	return al.continueWithSteeringMessages(ctx, agent, sessionKey, channel, chatID, scope, steeringMsgs)
+	return al.continueWithSteeringMessages(ctx, agent, sessionKey, channel, chatID, scope, steeringMsgs, delivery)
 }
 
 func (al *AgentLoop) InterruptGraceful(hint string) error {

@@ -12,7 +12,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
-	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -24,19 +23,37 @@ func (al *AgentLoop) maybePublishError(ctx context.Context, channel, chatID, ses
 	return true
 }
 
-func (al *AgentLoop) publishResponseOrError(
-	ctx context.Context,
-	channel, chatID, sessionKey string,
-	response string,
-	err error,
-) {
-	if err != nil {
-		if !al.maybePublishError(ctx, channel, chatID, sessionKey, err) {
-			return
-		}
-		response = ""
+type turnDelivery struct {
+	msg     bus.OutboundMessage
+	handled bool
+}
+
+func newTurnDelivery(msg bus.InboundMessage) turnDelivery {
+	return turnDelivery{msg: bus.OutboundMessage{
+		Context:    bus.InboundContext{Channel: msg.Channel, ChatID: msg.ChatID, ChatType: msg.Context.ChatType},
+		SessionKey: msg.SessionKey,
+	}}
+}
+
+func (al *AgentLoop) publishTurnReply(ctx context.Context, delivery turnDelivery, response string) {
+	if delivery.handled {
+		return
 	}
-	al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
+	msg := delivery.msg
+	msg.Content = GuardAssistantText(response, al.botLanguage())
+	if msg.Content == "" {
+		return
+	}
+	markFinalOutbound(&msg)
+	fields := map[string]any{
+		"channel": msg.Context.Channel, "agent_id": msg.AgentID, "turn_id": msg.TurnID,
+		"session_digest": logSafeDigest(msg.SessionKey),
+	}
+	if err := al.bus.PublishOutbound(ctx, msg); err != nil {
+		logger.WarnCF("agent", "Failed to queue final response", fields)
+		return
+	}
+	logger.InfoCF("agent", "Queued final response", fields)
 }
 
 func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string) {
@@ -50,40 +67,9 @@ func (al *AgentLoop) PublishResponseIfNeededWithChatType(
 	ctx context.Context,
 	channel, chatID, chatType, sessionKey, response string,
 ) {
-	response = GuardAssistantText(response, al.botLanguage())
 	if response == "" {
 		return
 	}
-
-	alreadySentToSameChat := false
-	defaultAgent := al.GetRegistry().GetDefaultAgent()
-	if defaultAgent != nil {
-		if tool, ok := defaultAgent.Tools.Get("message"); ok {
-			if mt, ok := tool.(*tools.MessageTool); ok {
-				alreadySentToSameChat = mt.HasSentTo(sessionKey, channel, chatID)
-			}
-		}
-	}
-
-	if alreadySentToSameChat {
-		if al.channelManager != nil && channel != "" && chatID != "" {
-			dismissCtx, dismissCancel := context.WithTimeout(ctx, 5*time.Second)
-			al.channelManager.DismissToolFeedback(
-				dismissCtx,
-				channel,
-				chatID,
-				nil,
-			)
-			dismissCancel()
-		}
-		logger.DebugCF(
-			"agent",
-			"Skipped outbound (message tool already sent to same chat)",
-			map[string]any{"channel": channel, "chat_id": chatID},
-		)
-		return
-	}
-
 	outboundCtx := bus.NewOutboundContext(channel, chatID, "")
 	if normalized := normalizeDirectChatType(chatType); chatType != "" {
 		outboundCtx.ChatType = normalized
@@ -91,19 +77,11 @@ func (al *AgentLoop) PublishResponseIfNeededWithChatType(
 	msg := bus.OutboundMessage{
 		Context:    outboundCtx,
 		SessionKey: sessionKey,
-		Content:    response,
 	}
 	if sessionKey != "" {
 		msg.ContextUsage = computeContextUsage(al.agentForSession(sessionKey), sessionKey)
 	}
-	markFinalOutbound(&msg)
-	al.bus.PublishOutbound(ctx, msg)
-	logger.InfoCF("agent", "Published outbound response",
-		map[string]any{
-			"channel":     channel,
-			"chat_id":     chatID,
-			"content_len": len(response),
-		})
+	al.publishTurnReply(ctx, turnDelivery{msg: msg}, response)
 }
 
 func (al *AgentLoop) targetReasoningChannelID(channelName string) (chatID string) {
@@ -136,7 +114,12 @@ func (al *AgentLoop) publishPicoReasoning(
 		raw["model_name"] = trimmedModelName
 	}
 
+	var turnID string
+	if ts := turnStateFromContext(ctx); ts != nil {
+		turnID = ts.turnID
+	}
 	if err := al.bus.PublishOutbound(pubCtx, bus.OutboundMessage{
+		TurnID: turnID,
 		Context: bus.InboundContext{
 			Channel: "pico",
 			ChatID:  chatID,

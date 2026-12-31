@@ -125,6 +125,7 @@ type AgentLoop struct {
 
 // processOptions configures how a message is processed
 type processOptions struct {
+	delivery                *turnDelivery   // Caller owns the final outbound when set.
 	Dispatch                DispatchRequest // Normalized routed request boundary for this turn
 	SessionKey              string          // Session identifier for history/context
 	BaseSessionKey          string          // Deterministic route key before per-chat overrides
@@ -154,12 +155,6 @@ type processOptions struct {
 	InboundContext          *bus.InboundContext    // Normalized inbound facts for events/hooks
 	RouteResult             *routing.ResolvedRoute // Route decision snapshot for events/hooks
 	SessionScope            *session.SessionScope  // Session scope snapshot for events/hooks
-}
-
-type continuationTarget struct {
-	SessionKey string
-	Channel    string
-	ChatID     string
 }
 
 const (
@@ -252,15 +247,16 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				continue
 			}
 
-			// Resolve the session key for this message
-			sessionKey, agentID, ok := al.resolveSteeringTarget(msg)
-			if !ok {
-				// Non-routable message (e.g., system) — process immediately.
-				// Note: system messages are processed in the main goroutine,
-				// so they block the receive loop but guarantee session serialization.
+			if msg.Channel == "system" {
 				al.processMessageSync(runCtx, msg)
 				continue
 			}
+			target, routeErr := al.resolveMessageTarget(msg)
+			if routeErr != nil {
+				al.maybePublishError(runCtx, msg.Channel, msg.ChatID, msg.SessionKey, routeErr)
+				continue
+			}
+			sessionKey, agentID := target.sessionKey, target.agent.ID
 
 			// Atomically claim the session key with a unique placeholder sentinel
 			// to prevent a TOCTOU race where multiple messages for the same session
@@ -408,23 +404,19 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
-					target := &continuationTarget{
-						SessionKey: sessionKey,
-						Channel:    m.Channel,
-						ChatID:     m.ChatID,
-					}
-					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target)
+					var delivery turnDelivery
+					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target, m, &delivery)
 					if continueErr != nil {
 						al.maybePublishError(runCtx, m.Channel, m.ChatID, sessionKey, continueErr)
 						return
 					}
 					if continued != "" {
-						al.PublishResponseIfNeeded(runCtx, target.Channel, target.ChatID, target.SessionKey, continued)
+						al.publishTurnReply(runCtx, delivery, continued)
 					}
 					return
 				}
 
-				al.runTurnWithSteering(runCtx, m)
+				al.runTurnWithSteering(runCtx, m, target)
 			})
 			if !started {
 				al.releaseSessionTurnState(sessionKey, placeholder)
@@ -853,37 +845,21 @@ func (al *AgentLoop) runAgentLoop(
 		}
 	}
 
-	if opts.SendResponse && result.finalContent != "" {
-		agentID, sessionKey, scope := outboundTurnMetadata(
-			agent.ID,
-			opts.Dispatch.SessionKey,
-			opts.Dispatch.SessionScope,
-		)
-		usage := result.contextUsage
-		if usage == nil {
-			usage = computeContextUsage(agent, opts.Dispatch.SessionKey)
+	if result.finalContent != "" && (opts.SendResponse || opts.delivery != nil) {
+		delivery := turnDelivery{handled: ts.finalDelivered}
+		if !delivery.handled {
+			delivery.msg = outboundMessageForTurnWithOptions(ts, "", outboundTurnMessageOptions{
+				modelName: result.modelName,
+			})
+			delivery.msg.ContextUsage = result.contextUsage
+		} else {
+			delivery.msg.SessionKey = ts.sessionKey
 		}
-		msg := bus.OutboundMessage{
-			Context: outboundContextFromInbound(
-				opts.Dispatch.InboundContext,
-				opts.Dispatch.Channel(),
-				opts.Dispatch.ChatID(),
-				opts.Dispatch.ReplyToMessageID(),
-			),
-			AgentID:      agentID,
-			SessionKey:   sessionKey,
-			Scope:        scope,
-			Content:      result.finalContent,
-			ContextUsage: usage,
+		if opts.delivery != nil {
+			*opts.delivery = delivery
+		} else {
+			al.publishTurnReply(ctx, delivery, result.finalContent)
 		}
-		if modelName := strings.TrimSpace(result.modelName); modelName != "" {
-			if msg.Context.Raw == nil {
-				msg.Context.Raw = make(map[string]string, 1)
-			}
-			msg.Context.Raw["model_name"] = modelName
-		}
-		markFinalOutbound(&msg)
-		al.bus.PublishOutbound(ctx, msg)
 	}
 
 	if result.finalContent != "" {

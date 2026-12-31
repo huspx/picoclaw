@@ -14,12 +14,20 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
+func (m *Manager) undoReaction(key string) {
+	if v, loaded := m.reactionUndos.LoadAndDelete(key); loaded {
+		if entry, ok := v.(reactionEntry); ok {
+			runWithShortTimeout(entry.undo, preSendHookTimeout)
+		}
+	}
+}
+
 // preSend handles typing stop, reaction undo, and placeholder editing before sending a message.
 // Returns the delivered message IDs and true when delivery completed before a normal Send.
 func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMessage, ch Channel) ([]string, bool) {
 	chatID := outboundMessageChatID(msg)
 	key := name + ":" + chatID
-	streamKey := streamSuppressionKey(name, chatID, msg.SessionKey)
+	streamKey := turnStreamKey(name, chatID, msg.SessionKey, msg.TurnID)
 
 	isToolFeedback := outboundMessageIsToolFeedback(msg)
 	isToolCalls := outboundMessageIsToolCalls(msg)
@@ -41,28 +49,16 @@ func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMess
 		}
 	}
 
-	// 2. Undo reaction
-	if v, loaded := m.reactionUndos.LoadAndDelete(key); loaded {
-		if entry, ok := v.(reactionEntry); ok {
-			runWithShortTimeout(entry.undo, preSendHookTimeout) // idempotent, safe
+	// Streaming can finish ahead of the queue. Deliver structured records
+	// without touching a newer turn's reaction or placeholder.
+	if isAuxiliaryMessage {
+		if _, active := m.streamActive.Load(streamKey); active || m.streamAuxiliaryTombstoneActive(streamKey) {
+			return nil, !isToolCalls && !outboundMessageIsApproval(msg)
 		}
 	}
 
-	// 3. If a stream already finalized this chat, stale auxiliary messages must
-	// be dropped without consuming the final-response marker. Streaming
-	// finalization bypasses the worker queue, so older queued feedback/thoughts
-	// can arrive before the normal final outbound message that cleans up the
-	// marker and placeholder.
-	// Note: tool_calls messages must NOT be dropped as they represent new tool
-	// invocations for the current turn that must be delivered to the UI.
-	if isAuxiliaryMessage && !isToolCalls {
-		if _, loaded := m.streamActive.Load(streamKey); loaded {
-			return nil, true
-		}
-		if m.streamAuxiliaryTombstoneActive(streamKey) {
-			return nil, true
-		}
-	}
+	// 3. Undo reaction
+	m.undoReaction(key)
 
 	// 4. If a stream already finalized this turn, skip only the duplicate final
 	// outbound. Earlier queued visible messages must still be delivered.
@@ -174,7 +170,7 @@ func (m *Manager) finalizedStreamActiveForMessage(channelName string, msg bus.Ou
 	if strings.TrimSpace(channelName) == "" || strings.TrimSpace(chatID) == "" {
 		return false
 	}
-	_, active := m.streamActive.Load(streamSuppressionKey(channelName, chatID, msg.SessionKey))
+	_, active := m.streamActive.Load(turnStreamKey(channelName, chatID, msg.SessionKey, msg.TurnID))
 	return active
 }
 

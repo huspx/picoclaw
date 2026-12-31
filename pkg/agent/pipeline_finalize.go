@@ -64,7 +64,27 @@ func (p *Pipeline) Finalize(
 	// the final assistant message because it was added above.
 	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
 	exec.contextUsage = contextUsage
-	streamErr := finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
+	var streamErr error
+	if ts.matchesConfirmedText(finalContent, false) &&
+		(exec.streamingPublisher == nil || !exec.streamingPublisher.Published()) {
+		cancelConfiguredStreamingLLM(turnCtx, exec)
+		ts.finalDelivered = true
+		if al.channelManager != nil {
+			al.channelManager.DismissToolFeedback(turnCtx, ts.channel, ts.chatID, ts.opts.Dispatch.InboundContext)
+		}
+		logger.InfoCF("agent", "Final response already confirmed by message tool", map[string]any{
+			"turn_id": ts.turnID, "agent_id": ts.agentID, "channel": ts.channel,
+		})
+	} else {
+		hasStream := exec.streamingPublisher != nil
+		streamErr = finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
+		ts.finalDelivered = hasStream && streamErr == nil && finalContent != ""
+		if ts.finalDelivered {
+			logger.InfoCF("agent", "Final response delivered by stream", map[string]any{
+				"turn_id": ts.turnID, "agent_id": ts.agentID, "channel": ts.channel,
+			})
+		}
+	}
 
 	var saveErr error
 	if !ts.opts.NoHistory {
@@ -121,16 +141,15 @@ func (p *Pipeline) Finalize(
 		}, ts.userMessage)
 	}
 
-	// If streaming never became visible, keep the legacy Pico interim publish path
-	// so the final answer is still delivered outside normal SendResponse.
-	if ((streamErr != nil && !isConfiguredStreamingVisibleError(streamErr)) || exec.streamingFallback) &&
-		!ts.opts.SendResponse && ts.opts.AllowInterimPicoPublish && finalContent != "" {
+	// Standalone turns have no outer publisher. Gateway and SendResponse turns
+	// use their normal final path even when the stream never became visible.
+	if ts.opts.delivery == nil && !ts.finalDelivered && !ts.opts.SendResponse && ts.opts.AllowInterimPicoPublish &&
+		((streamErr != nil && !isConfiguredStreamingVisibleError(streamErr)) || exec.streamingFallback) && finalContent != "" {
 		msg := outboundMessageForTurnWithOptions(ts, finalContent, outboundTurnMessageOptions{
 			modelName: exec.llmModelName,
 		})
 		msg.ContextUsage = contextUsage
-		markFinalOutbound(&msg)
-		_ = al.bus.PublishOutbound(turnCtx, msg)
+		al.publishTurnReply(turnCtx, turnDelivery{msg: msg}, finalContent)
 	}
 	if streamErr != nil && isConfiguredStreamingVisibleError(streamErr) {
 		ts.setPhase(TurnPhaseCompleted)

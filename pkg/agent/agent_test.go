@@ -73,6 +73,7 @@ func (f *fakeMediaChannel) sentMessagesSnapshot() []bus.OutboundMessage {
 
 type recordingChannelManager struct {
 	dismissed []string
+	confirmed []bus.OutboundMessage
 }
 
 func (m *recordingChannelManager) GetChannel(name string) (channels.Channel, bool) {
@@ -86,6 +87,7 @@ func (m *recordingChannelManager) GetEnabledChannels() []string {
 func (m *recordingChannelManager) InvokeTypingStop(channel, chatID string) {}
 
 func (m *recordingChannelManager) SendMessage(ctx context.Context, msg bus.OutboundMessage) error {
+	m.confirmed = append(m.confirmed, msg)
 	return nil
 }
 
@@ -426,45 +428,118 @@ func TestNewAgentLoop_DoesNotRegisterWebSearchTool_WhenNoReadyProviders(t *testi
 	}
 }
 
-func TestPublishResponseIfNeeded_DismissesToolFeedbackWhenMessageToolAlreadySent(t *testing.T) {
-	al, msgBus, provider, sessions, cleanup := newTestAgentLoop(t)
-	defer cleanup()
-	_ = msgBus
-	_ = provider
-	_ = sessions
-
+func TestMessageToolPinsTurnReplyTarget(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Agents.Defaults.Workspace = t.TempDir()
+	cfg.Agents.Defaults.ModelName = "test-model"
+	al := NewAgentLoop(cfg, bus.NewMessageBus(), &messageToolProvider{})
+	t.Cleanup(al.Close)
 	cm := &recordingChannelManager{}
 	al.channelManager = cm
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
+	agent := al.GetRegistry().GetDefaultAgent()
+	tool, ok := agent.Tools.Get("message")
+	if !ok {
+		t.Fatal("missing message tool")
 	}
-	mt := tools.NewMessageTool()
-	mt.SetSendCallback(func(
-		ctx context.Context,
-		channel, chatID, content, replyToMessageID string,
-		mediaParts []bus.MediaPart,
-	) error {
-		return nil
-	})
-	defaultAgent.Tools.Register(mt)
-
-	result := mt.Execute(
-		tools.WithToolSessionContext(context.Background(), "main", "session-1", nil),
-		map[string]any{
-			"content": "ack",
-			"channel": "telegram",
-			"chat_id": "-100123",
-		},
-	)
-	if result == nil || result.IsError {
-		t.Fatalf("message tool execute failed: %+v", result)
+	in := &bus.InboundContext{
+		Channel: "office", ChatID: "oc_chat", ChatType: "group", MessageID: "om_a", TopicID: "topic_a", Mentioned: true,
+		Raw:            map[string]string{"root_id": "root_a", "thread_id": "topic_a", "other": "inbound-only"},
+		ReplyReference: &bus.ReplyReference{Content: "quoted text"},
 	}
-	al.PublishResponseIfNeeded(context.Background(), "telegram", "-100123", "session-1", "final reply")
+	ts := &turnState{agentID: agent.ID, channel: in.Channel, chatID: in.ChatID, sessionKey: "session", turnID: "turn-a"}
+	ts.opts.Dispatch.InboundContext = in
+	ctx := tools.WithToolContext(withTurnState(t.Context(), ts), in.Channel, in.ChatID)
+	ctx = tools.WithToolSessionContext(ctx, agent.ID, ts.sessionKey, nil)
+	result := tool.Execute(ctx, map[string]any{"content": "answer"})
+	if result.IsError || len(cm.confirmed) != 1 {
+		t.Fatalf("message delivery failed: %+v", result)
+	}
+	msg := cm.confirmed[0]
+	out := msg.Context
+	if out.MessageID != "om_a" || out.TopicID != "topic_a" || out.ChatType != "group" || !out.Mentioned ||
+		out.Raw["root_id"] != "root_a" || out.Raw["thread_id"] != "topic_a" || out.ReplyReference != nil || out.Raw["other"] != "" {
+		t.Fatalf("wrong tool reply context: %+v", out)
+	}
+	if !ts.matchesConfirmedText("answer", false) {
+		t.Fatal("same-target receipt should suppress the duplicate")
+	}
+	for _, change := range []func(*bus.InboundContext){
+		func(c *bus.InboundContext) { c.ChatType = "direct" },
+		func(c *bus.InboundContext) { c.Mentioned = false },
+		func(c *bus.InboundContext) { c.MessageID = "om_b" },
+		func(c *bus.InboundContext) { c.TopicID = "topic_b" },
+		func(c *bus.InboundContext) { c.Raw["root_id"] = "root_b" },
+		func(c *bus.InboundContext) { c.Raw["thread_id"] = "topic_b" },
+	} {
+		other := msg
+		other.Context = *cloneInboundContext(&out)
+		other.Content = "another answer"
+		change(&other.Context)
+		ts.recordConfirmedText(other)
+		if ts.matchesConfirmedText(other.Content, false) {
+			t.Fatalf("another reply target suppressed this turn's answer: %+v", other.Context)
+		}
+	}
+	result = tool.Execute(ctx, map[string]any{"content": "explicit", "reply_to_message_id": "om_b"})
+	if result.IsError || len(cm.confirmed) != 2 || cm.confirmed[1].ReplyToMessageID != "om_b" ||
+		cm.confirmed[1].Context.TopicID != "" || ts.matchesConfirmedText("explicit", false) {
+		t.Fatal("explicit reply must keep its own target and cannot replace the turn answer")
+	}
+}
 
-	if got := cm.dismissed; len(got) != 1 || got[0] != "telegram:-100123" {
-		t.Fatalf("dismissed = %v, want [telegram:-100123]", got)
+func TestMessageToolFinalDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		answer     string
+		queuedOnly bool
+		wantFinal  bool
+	}{
+		{"progress preserves answer", "final reply", false, true},
+		{"confirmed answer", "direct tool message", false, false},
+		{"queue admission is not confirmation", "direct tool message", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.Agents.Defaults.Workspace = t.TempDir()
+			cfg.Agents.Defaults.ModelName = "test-model"
+			cfg.Agents.List = []config.AgentConfig{
+				{ID: "main", Default: true, Workspace: t.TempDir()},
+				{ID: "work", Workspace: t.TempDir()},
+			}
+			msgBus := bus.NewMessageBus()
+			al := NewAgentLoop(cfg, msgBus, &messageToolProvider{answer: tc.answer})
+			t.Cleanup(al.Close)
+			cm := &recordingChannelManager{}
+			if !tc.queuedOnly {
+				al.channelManager = cm
+			}
+			msg := testInboundMessage(bus.InboundMessage{
+				Channel: "telegram", ChatID: "chat-1", SenderID: "user-1", Content: "send a direct message",
+			})
+			al.setChatAgent(msg, "work")
+			al.processMessageSync(t.Context(), msg)
+			var finals []bus.OutboundMessage
+			sends := cm.confirmed
+			for len(msgBus.OutboundChan()) > 0 {
+				out := <-msgBus.OutboundChan()
+				if out.Context.Raw[metadataKeyOutboundKind] == outboundKindFinal {
+					finals = append(finals, out)
+				} else if out.Content == "direct tool message" {
+					sends = append(sends, out)
+				}
+			}
+			if len(sends) != 1 || sends[0].Content != "direct tool message" || sends[0].AgentID != "work" {
+				t.Fatalf("unexpected tool deliveries: %+v", sends)
+			}
+			if !tc.wantFinal {
+				if len(finals) != 0 || !slices.Contains(cm.dismissed, "telegram:chat-1") {
+					t.Fatalf("unexpected finals %v or missing cleanup %v", finals, cm.dismissed)
+				}
+			} else if len(finals) != 1 || finals[0].Content != tc.answer || finals[0].AgentID != "work" ||
+				finals[0].TurnID == "" || finals[0].TurnID != sends[0].TurnID || finals[0].SessionKey != sends[0].SessionKey {
+				t.Fatalf("expected one work answer %q, got %+v", tc.answer, finals)
+			}
+		})
 	}
 }
 
@@ -2602,7 +2677,8 @@ func (m *handledUserProvider) GetDefaultModel() string {
 }
 
 type messageToolProvider struct {
-	calls int
+	calls  int
+	answer string
 }
 
 func (m *messageToolProvider) Chat(
@@ -2624,7 +2700,7 @@ func (m *messageToolProvider) Chat(
 			}},
 		}, nil
 	}
-	return &providers.LLMResponse{}, nil
+	return &providers.LLMResponse{Content: m.answer}, nil
 }
 
 func (m *messageToolProvider) GetDefaultModel() string {

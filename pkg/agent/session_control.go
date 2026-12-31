@@ -76,30 +76,14 @@ func (al *AgentLoop) channelAgentID(channel string) string {
 	return strings.TrimSpace(bc.AgentID)
 }
 
-// applyChatBinding resolves the effective agent and session key for this
-// message. Agent overrides only affect future messages from the same chat.
-func (al *AgentLoop) applyChatBinding(
-	msg bus.InboundMessage,
-	routeAgentID string,
-	baseSessionKey string,
-) (agentID, sessionKey string) {
-	binding := al.getChatBinding(msg)
-	agentID = routeAgentID
-	sessionKey = baseSessionKey
-	if binding.AgentID != "" {
-		agentID = binding.AgentID
-	} else if channelAgent := al.channelAgentID(msg.Channel); channelAgent != "" {
-		if _, ok := al.registry.GetAgent(channelAgent); ok {
-			agentID = channelAgent
-		}
+func (b chatBinding) sessionKey(base string) string {
+	if b.SessionKey != "" {
+		return b.SessionKey
 	}
-	if binding.SessionKey != "" {
-		return agentID, binding.SessionKey
+	if b.Epoch > 0 {
+		return fmt.Sprintf("%s#e%d", base, b.Epoch)
 	}
-	if binding.Epoch > 0 {
-		return agentID, fmt.Sprintf("%s#e%d", baseSessionKey, binding.Epoch)
-	}
-	return agentID, sessionKey
+	return base
 }
 
 func (al *AgentLoop) setChatSession(msg bus.InboundMessage, key string) {

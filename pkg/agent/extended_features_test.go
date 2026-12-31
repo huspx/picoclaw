@@ -13,22 +13,22 @@ func TestChatSessionEpochAndBinding(t *testing.T) {
 	al := &AgentLoop{chatBindings: newChatBindingStore()}
 	msg := bus.InboundMessage{Channel: "telegram", ChatID: "42"}
 
-	agentID, key := al.applyChatBinding(msg, "main", "sk_v1_base")
-	if agentID != "main" || key != "sk_v1_base" {
-		t.Fatalf("initial binding = %s/%s", agentID, key)
+	key := al.getChatBinding(msg).sessionKey("sk_v1_base")
+	if key != "sk_v1_base" {
+		t.Fatalf("initial binding = %s", key)
 	}
 
 	newKey := al.newChatSession(msg, "sk_v1_base")
 	if newKey != "sk_v1_base#e1" {
 		t.Fatalf("new session key = %q", newKey)
 	}
-	_, key = al.applyChatBinding(msg, "main", "sk_v1_base")
+	key = al.getChatBinding(msg).sessionKey("sk_v1_base")
 	if key != "sk_v1_base#e1" {
 		t.Fatalf("epoch key = %q", key)
 	}
 
 	al.setChatSession(msg, "sk_v1_other")
-	_, key = al.applyChatBinding(msg, "main", "sk_v1_base")
+	key = al.getChatBinding(msg).sessionKey("sk_v1_base")
 	if key != "sk_v1_other" {
 		t.Fatalf("explicit binding = %q", key)
 	}

@@ -15,25 +15,37 @@ import (
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
-func (al *AgentLoop) buildContinuationTarget(msg bus.InboundMessage) (*continuationTarget, error) {
-	if msg.Channel == "system" {
-		return nil, nil
-	}
+// Resolve once before reserving the session. A /workspace or /session command
+// can change the binding during this turn, but only for subsequent messages.
+type messageTarget struct {
+	agent          *AgentInstance
+	route          routing.ResolvedRoute
+	allocation     session.Allocation
+	baseSessionKey string
+	sessionKey     string
+}
 
+func (al *AgentLoop) resolveMessageTarget(msg bus.InboundMessage) (*messageTarget, error) {
 	route, agent, err := al.resolveMessageRoute(msg)
 	if err != nil {
 		return nil, err
 	}
-	allocation := al.allocateRouteSession(route, msg)
-	baseKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
-	if agent != nil {
-		_, baseKey = al.applyChatBinding(msg, agent.ID, baseKey)
+	binding := al.getChatBinding(msg)
+	boundID := binding.AgentID
+	if boundID == "" {
+		boundID = al.channelAgentID(msg.Channel)
 	}
-
-	return &continuationTarget{
-		SessionKey: baseKey,
-		Channel:    msg.Channel,
-		ChatID:     msg.ChatID,
+	if boundID != "" && boundID != agent.ID {
+		if bound, ok := al.GetRegistry().GetAgent(boundID); ok {
+			agent = bound
+		}
+	}
+	route.AgentID = agent.ID
+	allocation := al.allocateRouteSession(route, msg)
+	base := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
+	return &messageTarget{
+		agent: agent, route: route, allocation: allocation,
+		baseSessionKey: base, sessionKey: binding.sessionKey(base),
 	}, nil
 }
 
@@ -76,7 +88,16 @@ func (al *AgentLoop) ProcessDirectWithChannelType(
 		SessionKey: sessionKey,
 	}
 
-	return al.processMessage(ctx, msg)
+	if constants.IsInternalChannel(channel) {
+		return al.processMessage(ctx, msg)
+	}
+	// External direct callers (cron) publish the returned text themselves.
+	var delivery turnDelivery
+	response, err := al.processRoutedMessage(ctx, msg, nil, &delivery)
+	if delivery.handled {
+		return "", err
+	}
+	return response, err
 }
 
 func normalizeDirectChatType(chatType string) string {
@@ -161,6 +182,12 @@ func (al *AgentLoop) prepareInboundMessageForAgent(
 }
 
 func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage) (string, error) {
+	return al.processRoutedMessage(ctx, msg, nil, nil)
+}
+
+func (al *AgentLoop) processRoutedMessage(
+	ctx context.Context, msg bus.InboundMessage, target *messageTarget, delivery *turnDelivery,
+) (string, error) {
 	msg = al.prepareInboundMessageForAgent(ctx, msg)
 
 	// Add message preview to log (show full content for error messages)
@@ -186,33 +213,19 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		return al.processSystemMessage(ctx, msg)
 	}
 
-	route, agent, routeErr := al.resolveMessageRoute(msg)
-	if routeErr != nil {
-		return "", routeErr
-	}
-
-	// Per-chat /workspace can pin this conversation to another agent without
-	// changing the configured routing table. A per-bot agent_id is the default
-	// when the chat has no explicit binding.
-	binding := al.getChatBinding(msg)
-	boundAgentID := binding.AgentID
-	if boundAgentID == "" {
-		boundAgentID = al.channelAgentID(msg.Channel)
-	}
-	if boundAgentID != "" && boundAgentID != agent.ID {
-		if boundAgent, ok := al.registry.GetAgent(boundAgentID); ok {
-			agent = boundAgent
-			route.AgentID = boundAgent.ID
+	if target == nil {
+		var err error
+		target, err = al.resolveMessageTarget(msg)
+		if err != nil {
+			return "", err
 		}
 	}
-
-	allocation := al.allocateRouteSession(route, msg)
-
-	// Resolve session key from the route allocation, while preserving explicit
-	// agent-scoped keys supplied by the caller.
-	scopeKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
-	baseSessionKey := scopeKey
-	_, sessionKey := al.applyChatBinding(msg, agent.ID, baseSessionKey)
+	agent, route, allocation := target.agent, target.route, target.allocation
+	baseSessionKey, sessionKey := target.baseSessionKey, target.sessionKey
+	if delivery != nil {
+		delivery.msg.AgentID = agent.ID
+		delivery.msg.SessionKey = sessionKey
+	}
 	msg.SessionKey = sessionKey
 	msg = al.applyPendingQuestionAnswer(msg, sessionKey)
 
@@ -225,17 +238,10 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
 	}
 
-	// Reset message-tool state for this round so we don't skip publishing due to a previous round.
-	if tool, ok := agent.Tools.Get("message"); ok {
-		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
-			resetter.ResetSentInRound(sessionKey)
-		}
-	}
-
 	logger.InfoCF("agent", "Routed message",
 		map[string]any{
 			"agent_id":           agent.ID,
-			"scope_key":          scopeKey,
+			"scope_key":          baseSessionKey,
 			"session_key":        sessionKey,
 			"matched_by":         route.MatchedBy,
 			"route_agent":        route.AgentID,
@@ -253,6 +259,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 			UserMessage:    msg.Content,
 			Media:          append([]string(nil), msg.Media...),
 		},
+		delivery:                delivery,
 		BaseSessionKey:          baseSessionKey,
 		SenderID:                msg.SenderID,
 		SenderDisplayName:       msg.Sender.DisplayName,

@@ -221,10 +221,12 @@ type turnState struct {
 	userMessage string
 	media       []string
 
-	phase        TurnPhase
-	iteration    int
-	startedAt    time.Time
-	finalContent string
+	phase          TurnPhase
+	iteration      int
+	startedAt      time.Time
+	finalContent   string
+	finalDelivered bool
+	confirmedTexts []string
 
 	followUps []bus.InboundMessage
 
@@ -304,6 +306,56 @@ func newTurnState(agent *AgentInstance, opts processOptions, scope turnEventScop
 	}
 
 	return ts
+}
+
+// Pin the tool's implicit reply to this turn. A channel's last inbound
+// message can already belong to another thread by the time the tool runs.
+func (ts *turnState) routeToolMessage(out *bus.InboundContext) {
+	in := ts.opts.Dispatch.InboundContext
+	if in == nil || out.Channel != ts.channel || out.ChatID != ts.chatID ||
+		(out.ReplyToMessageID != "" && out.ReplyToMessageID != in.ReplyToMessageID) {
+		return
+	}
+	if in.ChatType != "" {
+		out.ChatType = in.ChatType
+	}
+	out.MessageID = in.MessageID
+	out.TopicID = in.TopicID
+	out.Mentioned = in.Mentioned
+	out.ReplyToMessageID = in.ReplyToMessageID
+	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
+		out.Raw = map[string]string{"thread_id": thread, "root_id": root}
+	}
+}
+
+// Only a synchronous channel receipt can suppress the same text in this turn.
+func (ts *turnState) recordConfirmedText(msg bus.OutboundMessage) {
+	if msg.Channel != ts.channel || msg.ChatID != ts.chatID || msg.SessionKey != ts.sessionKey ||
+		msg.AgentID != ts.agentID || msg.ReplyToMessageID != ts.opts.Dispatch.ReplyToMessageID() {
+		return
+	}
+	if in := ts.opts.Dispatch.InboundContext; in != nil &&
+		(msg.Context.ChatType != in.ChatType || msg.Context.Mentioned != in.Mentioned ||
+			msg.Context.MessageID != in.MessageID || msg.Context.TopicID != in.TopicID ||
+			msg.Context.Raw["root_id"] != in.Raw["root_id"] || msg.Context.Raw["thread_id"] != in.Raw["thread_id"]) {
+		return
+	}
+	ts.mu.Lock()
+	ts.confirmedTexts = append(ts.confirmedTexts, msg.Content)
+	ts.mu.Unlock()
+}
+
+// While streaming, hold a matching prefix until the answer diverges. At
+// finalization only a complete match can take the place of an answer.
+func (ts *turnState) matchesConfirmedText(content string, partial bool) bool {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	for _, sent := range ts.confirmedTexts {
+		if sent == content || (partial && strings.HasPrefix(sent, content)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (al *AgentLoop) registerActiveTurn(ts *turnState) {

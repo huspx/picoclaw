@@ -13,108 +13,78 @@ func (al *AgentLoop) processMessageSync(ctx context.Context, msg bus.InboundMess
 	if al.channelManager != nil {
 		defer al.channelManager.InvokeTypingStop(msg.Channel, msg.ChatID)
 	}
-
-	response, err := al.processMessage(ctx, msg)
-	if !al.isIncognitoSession(msg.SessionKey) {
-		al.finishProactiveTurn(msg.SessionKey, response, err == nil)
+	msg = bus.NormalizeInboundMessage(msg)
+	delivery := newTurnDelivery(msg)
+	response, err := al.processRoutedMessage(ctx, msg, nil, &delivery)
+	if err != nil {
+		al.maybePublishError(ctx, msg.Channel, msg.ChatID, delivery.msg.SessionKey, err)
+		return
 	}
-	al.publishResponseOrError(ctx, msg.Channel, msg.ChatID, msg.SessionKey, response, err)
+	// System tasks publish directly to their origin through SendResponse.
+	if msg.Channel == "system" {
+		return
+	}
+	al.finishTurnReply(ctx, delivery, response)
 }
 
-func (al *AgentLoop) runTurnWithSteering(ctx context.Context, initialMsg bus.InboundMessage) {
-	// Process the initial message
-	response, err := al.processMessage(ctx, initialMsg)
+func (al *AgentLoop) runTurnWithSteering(ctx context.Context, msg bus.InboundMessage, target *messageTarget) {
+	delivery := newTurnDelivery(msg)
+	response, err := al.processRoutedMessage(ctx, msg, target, &delivery)
 	if err != nil {
-		if !al.maybePublishError(ctx, initialMsg.Channel, initialMsg.ChatID, initialMsg.SessionKey, err) {
-			return // context canceled
+		if !al.maybePublishError(ctx, msg.Channel, msg.ChatID, target.sessionKey, err) {
+			return
 		}
 		response = ""
 	}
-	finalResponse := response
 
-	// Build continuation target
-	target, targetErr := al.buildContinuationTarget(initialMsg)
-	if targetErr != nil {
-		logger.WarnCF("agent", "Failed to build steering continuation target",
-			map[string]any{
-				"channel": initialMsg.Channel,
-				"error":   targetErr.Error(),
-			})
-		return
-	}
-	if target == nil {
-		// System message or non-routable, response already published
-		return
-	}
-
-	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target)
+	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target, msg, &delivery)
 	if continueErr != nil {
-		logger.WarnCF("agent", "Failed to continue queued steering",
-			map[string]any{
-				"channel": target.Channel,
-				"chat_id": target.ChatID,
-				"error":   continueErr.Error(),
-			})
-	} else if continued != "" {
-		finalResponse = continued
+		logger.WarnCF("agent", "Failed to continue queued steering", map[string]any{
+			"channel": msg.Channel, "error": continueErr.Error(),
+		})
 	}
+	if continued != "" {
+		response = continued
+	}
+	al.finishTurnReply(ctx, delivery, response)
+}
 
-	// Publish final response
-	if finalResponse != "" {
-		if !al.isIncognitoSession(target.SessionKey) {
-			al.finishProactiveTurn(target.SessionKey, finalResponse, true)
-		}
-		al.PublishResponseIfNeeded(ctx, target.Channel, target.ChatID, target.SessionKey, finalResponse)
+func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery, response string) {
+	if response == "" {
+		return
 	}
+	if !al.isIncognitoSession(delivery.msg.SessionKey) {
+		al.finishProactiveTurn(delivery.msg.SessionKey, response, true)
+	}
+	al.publishTurnReply(ctx, delivery, response)
 }
 
 func (al *AgentLoop) drainQueuedSteeringContinuations(
-	ctx context.Context,
-	target *continuationTarget,
+	ctx context.Context, target *messageTarget, msg bus.InboundMessage, delivery *turnDelivery,
 ) (string, error) {
-	if target == nil {
-		return "", nil
-	}
-
-	finalResponse := ""
-	for al.pendingSteeringCountForScope(target.SessionKey) > 0 {
+	var response string
+	for al.pendingSteeringCountForScope(target.sessionKey) > 0 {
 		if err := ctx.Err(); err != nil {
-			return finalResponse, err
+			return response, err
 		}
-
-		logger.InfoCF("agent", "Continuing queued steering after turn end",
-			map[string]any{
-				"channel":     target.Channel,
-				"chat_id":     target.ChatID,
-				"session_key": target.SessionKey,
-				"queue_depth": al.pendingSteeringCountForScope(target.SessionKey),
-			})
-
-		continued, continueErr := al.Continue(ctx, target.SessionKey, target.Channel, target.ChatID)
-		if continueErr != nil {
-			return finalResponse, continueErr
+		var next turnDelivery
+		continued, err := al.continueSession(ctx, target.sessionKey, msg.Channel, msg.ChatID, target.agent, &next)
+		if err != nil || continued == "" {
+			return response, err
 		}
-		if continued == "" {
-			break
-		}
-		finalResponse = continued
+		// Never use the previous turn's stream or tool receipt for this answer.
+		response, *delivery = continued, next
 	}
-
-	return finalResponse, nil
+	return response, nil
 }
 
 func (al *AgentLoop) resolveSteeringTarget(msg bus.InboundMessage) (string, string, bool) {
 	if msg.Channel == "system" {
 		return "", "", false
 	}
-
-	route, agent, err := al.resolveMessageRoute(msg)
-	if err != nil || agent == nil {
+	target, err := al.resolveMessageTarget(msg)
+	if err != nil {
 		return "", "", false
 	}
-	allocation := al.allocateRouteSession(route, msg)
-	baseSessionKey := resolveScopeKey(allocation.SessionKey, msg.SessionKey)
-	_, sessionKey := al.applyChatBinding(msg, agent.ID, baseSessionKey)
-
-	return sessionKey, agent.ID, true
+	return target.sessionKey, target.agent.ID, true
 }
