@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -47,6 +49,7 @@ type cardKitStep struct {
 
 type cardKitSnapshot struct {
 	text                 string
+	progress             string
 	steps                []cardKitStep
 	rounds, tools, older int
 	final                bool
@@ -55,12 +58,13 @@ type cardKitSnapshot struct {
 }
 
 type cardKitStream struct {
-	c         *FeishuChannel
-	chat      string
-	opts      feishuSendOptions
-	started   time.Time
-	throttle  time.Duration
-	minGrowth int
+	c                  *FeishuChannel
+	chat               string
+	opts               feishuSendOptions
+	started            time.Time
+	throttle           time.Duration
+	minGrowth          int
+	suppressEmptyClose bool
 
 	// Producers only replace the pending snapshot. No lock is held during I/O.
 	mu                                           sync.Mutex
@@ -130,15 +134,47 @@ func (s *cardKitStream) Update(ctx context.Context, content string) error {
 	return nil
 }
 
+// progressText keeps a public progress summary short, single-line and inert in Markdown.
+func progressText(text string) string {
+	const maxRunes = 80
+	var clean strings.Builder
+	count := 0
+	space := false
+	for _, r := range text {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			space = clean.Len() > 0
+			continue
+		}
+		if count == maxRunes {
+			clean.WriteRune('…')
+			break
+		}
+		if space {
+			clean.WriteByte(' ')
+			space = false
+		}
+		clean.WriteRune(r)
+		count++
+	}
+	var escaped strings.Builder
+	for _, r := range html.EscapeString(clean.String()) {
+		if strings.ContainsRune(`\`+"`*_{}[]()#+-.!|~>", r) {
+			escaped.WriteByte('\\')
+		}
+		escaped.WriteRune(r)
+	}
+	return escaped.String()
+}
+
 func cardKitTool(name string) string {
 	switch strings.ToLower(name) {
-	case "web_search", "knowledge_search", "web_fetch", "find_files", "grep":
+	case "web_search", "knowledge_search", "web_fetch", "find_files", "search_files", "grep":
 		return "检索资料"
 	case "read_file", "list_dir", "read_office":
 		return "读取资料"
 	case "write_file", "edit_file", "append_file":
 		return "更新内容"
-	case "exec":
+	case "exec", "run_program":
 		return "执行操作"
 	default:
 		return "处理任务"
@@ -152,6 +188,15 @@ func (s *cardKitStream) Stage(ctx context.Context, stage bus.StreamStage) {
 		return
 	}
 	p := &s.snapshot
+	if stage.Progress != "" {
+		progress := progressText(stage.Progress)
+		if progress != p.progress {
+			p.progress = progress
+			s.stageVersion++
+			s.queueLocked(ctx)
+		}
+		return
+	}
 	p.rounds = max(stage.Round, p.rounds)
 	if stage.Tool == "" {
 		if !stage.Done {
@@ -215,7 +260,13 @@ func (s *cardKitStream) TryDiscardRound() bool {
 	// flush takes the same lock before it claims a write. A queued signal or
 	// in-flight creation can now only pick up the replacement's output.
 	s.resetRoundLocked()
-	s.pending = false
+	s.pending = s.snapshot.progress != "" || s.snapshot.tools > 0
+	if s.pending {
+		select {
+		case s.signal <- struct{}{}:
+		default:
+		}
+	}
 	return true
 }
 
@@ -405,7 +456,8 @@ func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) err
 }
 
 func (s *cardKitStream) finishCard(ctx context.Context, content, reason string) error {
-	if reason == "handled" && s.messageID == "" && s.createErr == nil {
+	if s.messageID == "" && s.createErr == nil &&
+		(reason == "handled" || (s.suppressEmptyClose && reason != "" && s.snapshot.tools == 0 && s.snapshot.progress == "" && s.snapshot.text == "")) {
 		return nil
 	}
 	if err := s.ensure(ctx); err != nil {

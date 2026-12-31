@@ -58,7 +58,23 @@ var (
 	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
 	ctxKeyApprovedCWD      = &toolCtxKey{"approvedCWD"}
 	ctxKeyIncognito        = &toolCtxKey{"incognito"}
+	ctxKeyMessageProgress  = &toolCtxKey{"messageProgress"}
 )
+
+// WithMessageProgress attaches the host's request-scoped progress receiver.
+// The receiver reports whether the progress was included in a display.
+func WithMessageProgress(
+	ctx context.Context,
+	fn func(context.Context, string, string, string) (bool, error),
+) context.Context {
+	return context.WithValue(ctx, ctxKeyMessageProgress, fn)
+}
+
+// MessageProgress returns the request-scoped progress receiver, if configured.
+func MessageProgress(ctx context.Context) func(context.Context, string, string, string) (bool, error) {
+	fn, _ := ctx.Value(ctxKeyMessageProgress).(func(context.Context, string, string, string) (bool, error))
+	return fn
+}
 
 // WithToolContext returns a child context carrying channel and chatID.
 func WithToolContext(ctx context.Context, channel, chatID string) context.Context {

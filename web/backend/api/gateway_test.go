@@ -20,6 +20,36 @@ import (
 	"github.com/sipeed/picoclaw/web/backend/utils"
 )
 
+func TestFeishuMessagesProgressChannelSignature(t *testing.T) {
+	channels := config.ChannelsConfig{
+		"personal": &config.Channel{
+			Type:     config.ChannelFeishu,
+			Settings: config.RawNode(`{"step_push_mode":"messages"}`),
+		},
+		"work": &config.Channel{
+			Type:     config.ChannelFeishu,
+			Settings: config.RawNode(`{"step_push_mode":"messages"}`),
+		},
+	}
+	before := computeChannelSignatures(channels)
+	channels["work"] = &config.Channel{
+		Type:     config.ChannelFeishu,
+		Settings: config.RawNode(`{"step_push_mode":"messages","messages_progress":false}`),
+	}
+	defaults := computeChannelSignatures(channels)
+	if before[1] != defaults[1] {
+		t.Fatal("explicitly disabling progress should match the default signature")
+	}
+	channels["work"] = &config.Channel{
+		Type:     config.ChannelFeishu,
+		Settings: config.RawNode(`{"step_push_mode":"messages","messages_progress":true}`),
+	}
+	after := computeChannelSignatures(channels)
+	if before[0] != after[0] || before[1] == after[1] {
+		t.Fatal("enabling progress must change only the selected instance signature")
+	}
+}
+
 func startLongRunningProcess(t *testing.T) *exec.Cmd {
 	t.Helper()
 

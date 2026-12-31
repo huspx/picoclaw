@@ -418,6 +418,8 @@
       "card": "Karta",
       "live": "Nativní průběh a samostatná odpověď",
       "messages": "Konečná zpráva",
+      "messagesProgress": "Průběh dlouhých úloh",
+      "messagesProgressHint": "Pokud úloha trvá déle než 30 sekund, zobrazí upravitelnou zprávu o průběhu.",
       "fallback": "Náhradní režim",
       "fallbackHint": "Pokud Feishu odmítne nativní zobrazení průběhu, použije se karta nebo pouze konečná odpověď."
     },

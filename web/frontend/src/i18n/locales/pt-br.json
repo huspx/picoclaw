@@ -418,6 +418,8 @@
       "card": "Cartão",
       "live": "Progresso nativo e resposta separada",
       "messages": "Mensagem final",
+      "messagesProgress": "Progresso de tarefas longas",
+      "messagesProgressHint": "Exibe uma mensagem de progresso editável quando a tarefa dura mais de 30 segundos.",
       "fallback": "Alternativa ao vivo",
       "fallbackHint": "Se o Feishu recusar a exibição do progresso nativo, use um cartão ou envie apenas a resposta final."
     },

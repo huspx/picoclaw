@@ -11,8 +11,8 @@ import (
 
 func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 	elements := make([]any, 0, 3)
-	if !minimal && p.tools > 0 {
-		lines := make([]string, 0, len(p.steps)+1)
+	if !minimal && (p.tools > 0 || p.progress != "") {
+		lines := make([]string, 0, len(p.steps)+2)
 		if p.older > 0 {
 			lines = append(lines, fmt.Sprintf("更早的操作 × %d", p.older))
 		}
@@ -30,7 +30,13 @@ func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 			}
 			lines = append(lines, line)
 		}
+		if p.progress != "" {
+			lines = append(lines, "进度："+p.progress)
+		}
 		title := fmt.Sprintf("%d 轮推理 · %d 次工具 · %d 秒", p.rounds, p.tools, int64(p.elapsed.Seconds()))
+		if p.tools == 0 {
+			title = "执行进度"
+		}
 		elements = append(
 			elements,
 			map[string]any{
@@ -73,7 +79,7 @@ func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 		text = "正在整理回答…"
 	}
 	elements = append(elements, map[string]any{"tag": "markdown", "content": text, "element_id": cardKitAnswerID})
-	if p.reason == "handled" && text == "" && (minimal || p.tools == 0) {
+	if p.reason == "handled" && text == "" && (minimal || (p.tools == 0 && p.progress == "")) {
 		elements[0] = map[string]any{"tag": "markdown", "content": "已完成。"}
 	}
 	raw, _ := json.Marshal(
@@ -154,7 +160,9 @@ func cardKitFit(p cardKitSnapshot) (cardKitSnapshot, []string) {
 	if len(p.text) <= cardKitBudget && len(encodeCardKit(p, false)) <= cardKitBudget {
 		return p, nil
 	}
-	p.steps, p.older, p.tools = nil, 0, 0
+	// The final write encodes the returned snapshot with the full layout.
+	// Remove every panel trigger before budgeting the answer alone.
+	p.steps, p.older, p.tools, p.progress = nil, 0, 0, ""
 	if len(p.text) <= cardKitBudget && len(encodeCardKit(p, true)) <= cardKitBudget {
 		return p, nil
 	}

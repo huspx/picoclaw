@@ -65,6 +65,10 @@ type typingEntry struct {
 	createdAt time.Time
 }
 
+type reactionKey struct {
+	chat, messageID string
+}
+
 // reactionEntry wraps a reaction undo function with a creation timestamp for TTL eviction.
 type reactionEntry struct {
 	undo      func()
@@ -171,7 +175,7 @@ type Manager struct {
 	stopMu                       sync.Mutex
 	placeholders                 sync.Map          // chat key or turnPlaceholderKey → placeholderEntry
 	typingStops                  sync.Map          // "channel:chatID" → func()
-	reactionUndos                sync.Map          // "channel:chatID" → reactionEntry
+	reactionUndos                sync.Map          // reactionKey → reactionEntry
 	streamActive                 sync.Map          // streamSuppressionKey → true (set when streamer.Finalize sent the message)
 	streamAuxiliaryTombstones    sync.Map          // streamSuppressionKey → time.Time (drops late auxiliary messages after stream final)
 	channelHashes                map[string]string // channel name → config hash

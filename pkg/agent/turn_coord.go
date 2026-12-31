@@ -104,11 +104,17 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		},
 	)
 
-	// SetupTurn extracts the one-time initialization phase.
+	// The progress deadline includes prompt assembly and context compaction.
+	progress := pipeline.beginTaskProgress(turnCtx, ts)
 	exec, err := pipeline.SetupTurn(turnCtx, ts)
 	if err != nil {
+		if progress != nil {
+			failed := turnExecution{turnStream: progress}
+			failed.closeTurnStream(turnCtx, ts, "failed")
+		}
 		return turnResult{}, err
 	}
+	exec.turnStream = progress
 	defer exec.closeOwnedProviders()
 	defer func() {
 		if exec.ordinaryPlaceholder && (retErr != nil || ret.finalContent == "" || ts.finalDelivered) {

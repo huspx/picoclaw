@@ -54,6 +54,17 @@ func promptBuildRequestForTurn(
 		ActiveSkills:      activeSkillNames(ts.agent, ts.opts),
 		Overlays:          promptOverlaysForOptions(ts.opts),
 	}
+	if channelTypeForTurn(cfg, ts.channel) == config.ChannelFeishu && turnProfileToolAllowed(ts.profile, "message") &&
+		agentHasTool(ts.agent, "message") && !turnProfileSystemPromptOff(ts.profile) {
+		req.Overlays = append(req.Overlays, PromptPart{
+			ID: "output.task_progress", Layer: PromptLayerContext, Slot: PromptSlotOutput,
+			Source: PromptSource{ID: PromptSourceOutputPolicy, Name: "feishu.task_progress"},
+			Title:  "Task progress", Cache: PromptCacheNone,
+			Content: "For a useful progress update in this conversation, use `message` with `purpose=progress` " +
+				"and one short public summary. Skip repetitive updates. Keep private reasoning, paths, arguments and tool results out of progress. " +
+				"Omit purpose for independent messages requested by the user. Return the final answer normally.",
+		})
+	}
 	if turnProfileToolAllowed(ts.profile, "send_tts") {
 		req.Overlays = append(req.Overlays, voiceReplyOverlays(ts.agent, currentMessage)...)
 		req.Overlays = append(req.Overlays, autoVoiceReplyOverlays(ts.agent, currentMessage, cfg, ts.channel)...)

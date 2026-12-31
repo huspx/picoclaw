@@ -86,8 +86,9 @@ type liveCotStreamer struct {
 
 	mu                               sync.Mutex
 	started, closed, discardFallback bool
-	tools                            int
-	pending                          string
+	snapshot                         cardKitSnapshot
+	pendingProgress, pendingTool     string
+	pendingRound                     string
 	wake, stop, done                 chan struct{}
 	fallback                         bus.TurnStreamer
 	finishOnce                       sync.Once
@@ -95,9 +96,10 @@ type liveCotStreamer struct {
 
 	// Only the progress worker writes these fields. finish waits for it before
 	// sending terminal events, even if a tool or a new request took over.
-	handle        feishuCotHandle
-	lastTimestamp int64
-	broken        bool
+	handle                            feishuCotHandle
+	lastTimestamp                     int64
+	broken                            bool
+	lastProgress, lastTool, lastRound string
 }
 
 func newLiveCotStreamer(c *FeishuChannel, chatID string) *liveCotStreamer {
@@ -138,26 +140,48 @@ func (s *liveCotStreamer) Stage(ctx context.Context, stage bus.StreamStage) {
 		s.started = true
 		go s.run(context.WithoutCancel(ctx))
 	}
-	if stage.Tool == "" {
-		if stage.Done || stage.Round <= 1 || s.pending != "" {
-			return
+	p := &s.snapshot
+	p.rounds = max(stage.Round, p.rounds)
+	changed := false
+	if stage.Progress != "" {
+		if summary := progressText(stage.Progress); summary != p.progress {
+			p.progress = summary
+			if summary != "" {
+				s.pendingProgress = "进度：" + summary
+			} else {
+				s.pendingProgress = ""
+			}
+			changed = true
 		}
-		s.pending = fmt.Sprintf("第 %d 轮，正在整理回答…", stage.Round)
-	} else {
-		if !stage.Done {
-			s.tools++
+	}
+	if stage.Tool != "" {
+		p.recordStep(stage)
+		if n := len(p.steps); n > 0 {
+			step := p.steps[n-1]
+			status := "正在"
+			if step.failed {
+				status = "未完成："
+			} else if step.done {
+				status = "已"
+			}
+			text := status + step.label
+			if step.count > 1 {
+				text += fmt.Sprintf(" × %d", step.count)
+			}
+			if text != s.pendingTool {
+				s.pendingTool = text
+				changed = true
+			}
 		}
-		action := "处理任务"
-		if stage.ShowTools {
-			action = cardKitTool(stage.Tool)
+	} else if stage.Progress == "" && !stage.Done && stage.Round > 1 {
+		text := fmt.Sprintf("第 %d 轮，正在整理回答…", stage.Round)
+		if text != s.pendingRound {
+			s.pendingRound = text
+			changed = true
 		}
-		status := "正在"
-		if stage.Failed {
-			status = "未完成："
-		} else if stage.Done {
-			status = "已"
-		}
-		s.pending = fmt.Sprintf("第 %d 次操作，%s%s", s.tools, status, action)
+	}
+	if !changed {
+		return
 	}
 	select {
 	case s.wake <- struct{}{}:
@@ -217,7 +241,16 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 			!isMessagesOnlyPushMode(s.channel.config.LiveFallback) {
 			s.mu.Lock()
 			if !s.discardFallback {
-				s.fallback = newCardKitStream(s.channel, s.chatID, feishuSendOptions{})
+				fallback := newCardKitStream(s.channel, s.chatID, feishuSendOptions{}).(*cardKitStream)
+				fallback.mu.Lock()
+				fallback.suppressEmptyClose = true
+				fallback.snapshot = s.snapshot
+				if fallback.snapshot.tools > 0 || fallback.snapshot.progress != "" {
+					fallback.stageVersion++
+					fallback.queueLocked(ctx)
+				}
+				fallback.mu.Unlock()
+				s.fallback = fallback
 			}
 			s.mu.Unlock()
 		}
@@ -231,22 +264,34 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 		s.event("REASONING_MESSAGE_START", map[string]any{"messageId": handle.CotID, "role": "reasoning"}),
 		s.progress("正在处理请求…"),
 	)
+	lastWrite := time.Now()
 	for err == nil {
 		select {
 		case <-s.stop:
 			return
 		case <-s.wake:
 		}
+		if delay := time.Until(lastWrite.Add(2 * time.Second)); delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-s.stop:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
 		s.mu.Lock()
 		if s.closed {
 			s.mu.Unlock()
 			return
 		}
-		text := s.pending
-		s.pending = ""
+		events := s.pendingEventsLocked()
 		s.mu.Unlock()
-		if text != "" {
-			err = s.write(ctx, s.progress("\n"+text))
+		if len(events) > 0 {
+			err = s.write(ctx, events...)
+			if err == nil {
+				lastWrite = time.Now()
+			}
 		}
 	}
 	s.broken = true
@@ -257,6 +302,23 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 	)
 	// A failed progress write must not leave Working up for the rest of a long turn.
 	s.result = s.closeProgress(ctx, "failed")
+}
+
+// pendingEventsLocked drains each independently coalesced progress category.
+func (s *liveCotStreamer) pendingEventsLocked() []map[string]any {
+	var events []map[string]any
+	for _, entry := range []struct{ pending, last *string }{
+		{&s.pendingRound, &s.lastRound},
+		{&s.pendingTool, &s.lastTool},
+		{&s.pendingProgress, &s.lastProgress},
+	} {
+		if *entry.pending != "" && *entry.pending != *entry.last {
+			events = append(events, s.progress("\n"+*entry.pending))
+			*entry.last = *entry.pending
+		}
+		*entry.pending = ""
+	}
+	return events
 }
 
 func (s *liveCotStreamer) closeProgress(ctx context.Context, reason string) error {
@@ -273,9 +335,11 @@ func (s *liveCotStreamer) closeProgress(ctx context.Context, reason string) erro
 		terminal = map[string]any{"message": "任务中断", "code": "TURN_FAILED"}
 	}
 	var events []map[string]any
-	if completion == "done" && s.pending != "" {
-		events = append(events, s.progress("\n"+s.pending))
+	s.mu.Lock()
+	if completion == "done" {
+		events = s.pendingEventsLocked()
 	}
+	s.mu.Unlock()
 	events = append(events,
 		s.event("REASONING_MESSAGE_END", map[string]any{"messageId": id}),
 		s.event("REASONING_END", map[string]any{"messageId": id}),

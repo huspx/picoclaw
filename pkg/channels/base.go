@@ -680,7 +680,15 @@ func (c *BaseChannel) HandleMessageWithContext(
 		// Reaction
 		if rc, ok := c.owner.(ReactionCapable); ok && msg.MessageID != "" {
 			if undo, err := rc.ReactToMessage(ctx, deliveryChatID, msg.MessageID); err == nil {
-				c.placeholderRecorder.RecordReactionUndo(c.name, deliveryChatID, undo)
+				// A task that edits its own final answer can finish after another
+				// message in this chat has already registered a reaction.
+				scoped, ok := c.owner.(interface{ MessageScopedReactions() bool })
+				recorder, supported := c.placeholderRecorder.(messageReactionRecorder)
+				if ok && supported && scoped.MessageScopedReactions() {
+					recorder.recordMessageReaction(c.name, deliveryChatID, msg.MessageID, undo)
+				} else {
+					c.placeholderRecorder.RecordReactionUndo(c.name, deliveryChatID, undo)
+				}
 			}
 		}
 		// Placeholder — independent pipeline.
@@ -728,6 +736,18 @@ func (c *BaseChannel) SetMediaStore(s media.MediaStore) { c.mediaStore = s }
 
 // GetMediaStore returns the injected MediaStore (may be nil).
 func (c *BaseChannel) GetMediaStore() media.MediaStore { return c.mediaStore }
+
+type messageReactionRecorder interface {
+	recordMessageReaction(channel, chatID, messageID string, undo func())
+	undoReaction(key reactionKey)
+}
+
+// UndoMessageReaction releases only the reaction owned by this inbound message.
+func (c *BaseChannel) UndoMessageReaction(chatID, messageID string) {
+	if recorder, ok := c.placeholderRecorder.(messageReactionRecorder); ok && messageID != "" {
+		recorder.undoReaction(reactionKey{chat: c.name + ":" + chatID, messageID: messageID})
+	}
+}
 
 // SetPlaceholderRecorder injects a PlaceholderRecorder into the channel.
 func (c *BaseChannel) SetPlaceholderRecorder(r PlaceholderRecorder) {

@@ -23,6 +23,11 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 ) (*providers.LLMResponse, bool, error) {
 	exec.streamingPublisher = nil
 	exec.streamingFallback = false
+	streamer, streaming := exec.turnStream.(bus.Streamer)
+	if exec.turnStream != nil && !streaming {
+		exec.turnStream.Stage(ctx, bus.StreamStage{Round: ts.currentIteration()})
+		return nil, false, nil
+	}
 	if exec.ordinaryPlaceholder || !p.configuredStreamingEligible(ts, exec) {
 		return nil, false, nil
 	}
@@ -60,13 +65,14 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		}
 	}
 
-	var streamer bus.Streamer = exec.turnStream
 	if streamer == nil {
 		streamCtx := bus.WithStreamTarget(bus.WithStreamTurnID(ctx, ts.turnID), ts.opts.Dispatch.InboundContext)
 		opened, available := p.Bus.GetStreamer(streamCtx, ts.channel, ts.chatID, ts.sessionKey)
 		if available {
 			streamer = opened
-			exec.turnStream, _ = opened.(bus.TurnStreamer)
+			if stream, ok := opened.(bus.TurnStreamer); ok {
+				exec.turnStream = stream
+			}
 		}
 	}
 	if streamer == nil {
@@ -115,6 +121,10 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 			ctx,
 			bus.StreamStage{Round: ts.currentIteration(), ShowTools: shouldPublishToolFeedback(p.Cfg, ts)},
 		)
+		if exec.pendingProgress != "" {
+			exec.turnStream.Stage(ctx, bus.StreamStage{Progress: exec.pendingProgress})
+			exec.pendingProgress = ""
+		}
 	}
 	if eventProvider, ok := exec.activeProvider.(providers.StreamingEventProvider); ok {
 		response, streamErr = eventProvider.ChatStreamEvents(

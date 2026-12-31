@@ -55,13 +55,17 @@
 | --- | --- |
 | `card`（默认） | 使用一张 CardKit 卡片跨模型轮次和工具调用展示过程与回答。 |
 | `live` | 在一个飞书原生思考过程（COT）气泡中显示任务阶段和操作次数。最终回答单独发送，阅读时无需展开过程。 |
-| `messages` | 只发送最终回答，不使用 CardKit。 |
+| `messages` | 默认走普通回复，可选长任务进度，无需模型流式或 CardKit。 |
 
 这些设置按渠道实例生效。`card`/`live` 需要 `streaming.enabled=true`、模型流式开关开启且 Provider 支持流式，否则走普通回复。已有的 `messages` 配置保持不变。`card` 需按 [CardKit 流式指南](https://open.feishu.cn/document/cardkit-v1/streaming-updates-openapi-overview?lang=zh-CN)开启 `cardkit:card:write`、`im:message:send_as_bot` 和 `im:message` 权限。原生 COT 接口所需权限请结合应用所在租户和平台最新文档核验。
 
 渠道开启流式后，`card` 和 `live` 自带进度展示。若模型未开启流式或 Provider 不支持流式，PicoClaw 会在普通模型请求前发送已启用的 `placeholder`。需要在话题内回复时跳过该占位，避免提示出现在群主会话。
 
-`live` 只展示本地生成的进度。开启工具反馈时会显示工具分类，原始推理、工具参数和工具结果不会写入过程气泡。飞书客户端控制气泡的展开和折叠。取消或失败时，PicoClaw 会尝试结束气泡。网络中断时可能暂时残留 Working。
+`card` 和 `live` 会合并相邻同类操作并计数。关闭工具反馈后隐藏工具分类。自动生成的进度不包含原始推理、工具参数或结果。飞书客户端控制原生进度气泡的展开和折叠。取消或失败时，PicoClaw 会尝试结束气泡。网络中断时可能暂时残留 Working。
+
+在飞书实例的 `settings` 中将 `step_push_mode` 设为 `messages`，再打开“长任务进度”（`messages_progress=true`）。任务运行满 30 秒仍未结束时显示一条提示，之后最多每 15 秒更新一次，持续调用工具也会刷新。若已启用 `placeholder`，本轮会复用自己的占位消息。完成后优先将这条消息编辑为终稿，终稿编辑结果不确定时不会自动重发。开关默认关闭，`live_fallback` 回退到普通回复时不会触发。
+
+`message` 工具可以用 `purpose=progress` 标记发给当前会话的简短公开进度。最新摘要会合并到进度展示中。没有展示位置时只在本轮记录，不单独发送。未标记的消息、附件和显式引用仍独立发送。进度不会替代最终回答。
 
 飞书明确拒绝创建原生过程时，`live_fallback` 可选择 `card`（默认）或 `messages`。如果创建结果未知或更新失败，PicoClaw 不再创建第二个过程气泡，仍通过普通回复发送最终答案。需要话题回复的群聊暂走普通话题回复。`reply_in_thread` 控制群聊线程回复，`card_menu` 开启 `/menu` 交互卡片。
 

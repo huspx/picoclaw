@@ -253,7 +253,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			}
 			target, routeErr := al.resolveMessageTarget(msg)
 			if routeErr != nil {
-				al.maybePublishError(runCtx, msg.Channel, msg.ChatID, msg.SessionKey, routeErr)
+				al.maybePublishError(runCtx, &msg, msg.SessionKey, routeErr)
 				continue
 			}
 			sessionKey, agentID := target.sessionKey, target.agent.ID
@@ -407,7 +407,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					var delivery turnDelivery
 					continued, continueErr := al.drainQueuedSteeringContinuations(runCtx, target, m, &delivery)
 					if continueErr != nil {
-						al.maybePublishError(runCtx, m.Channel, m.ChatID, sessionKey, continueErr)
+						al.maybePublishError(runCtx, &m, sessionKey, continueErr)
 						return
 					}
 					if continued != "" {

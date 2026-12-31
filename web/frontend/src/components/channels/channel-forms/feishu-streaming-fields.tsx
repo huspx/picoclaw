@@ -1,8 +1,11 @@
 import { useTranslation } from "react-i18next"
 
 import type { ChannelConfig } from "@/api/channels"
-import { feishuStreamingSelection } from "@/components/channels/feishu-streaming-config"
-import { Field } from "@/components/shared-form"
+import {
+  feishuMessagesProgressSelection,
+  feishuStreamingSelection,
+} from "@/components/channels/feishu-streaming-config"
+import { Field, SwitchCardField } from "@/components/shared-form"
 import {
   Select,
   SelectContent,
@@ -22,6 +25,7 @@ export function FeishuStreamingFields({
 }) {
   const { t } = useTranslation()
   const { mode, fallback } = feishuStreamingSelection(config)
+  const messagesProgress = feishuMessagesProgressSelection(config)
 
   return (
     <>
@@ -55,6 +59,14 @@ export function FeishuStreamingFields({
           </SelectContent>
         </Select>
       </Field>
+      {messagesProgress.editable && (
+        <SwitchCardField
+          label={t("channels.feishuStreaming.messagesProgress")}
+          hint={t("channels.feishuStreaming.messagesProgressHint")}
+          checked={messagesProgress.enabled}
+          onCheckedChange={(value) => onChange("messages_progress", value)}
+        />
+      )}
       <Field
         label={t("channels.feishuStreaming.fallback")}
         hint={t("channels.feishuStreaming.fallbackHint")}

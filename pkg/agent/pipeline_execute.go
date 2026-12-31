@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -148,8 +149,10 @@ func (p *Pipeline) ExecuteTools(
 	messages := exec.messages
 	handledAttachments := make([]providers.Attachment, 0)
 
+	progressCount := 0
 toolLoop:
 	for i, tc := range normalizedToolCalls {
+		exec.progressRecorded = false
 		if ts.hardAbortRequested() {
 			exec.abortedByHardAbort = true
 			return ToolControlBreak
@@ -238,7 +241,7 @@ toolLoop:
 						},
 					)
 
-					if !p.streamToolStage(turnCtx, ts, exec, toolName, false, false) && shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
+					if p.publishToolStart(turnCtx, ts, exec, toolName, toolArgs) {
 						toolFeedbackMaxLen := al.cfg.Agents.Defaults.GetToolFeedbackMaxArgsLength()
 						toolFeedbackExplanation := toolFeedbackExplanationForToolCall(
 							exec.response,
@@ -456,7 +459,7 @@ toolLoop:
 			},
 		)
 
-		if !p.streamToolStage(turnCtx, ts, exec, toolName, false, false) && shouldPublishToolFeedback(al.cfg, ts) && ts.channel != "pico" {
+		if p.publishToolStart(turnCtx, ts, exec, toolName, toolArgs) {
 			toolFeedbackMaxLen := al.cfg.Agents.Defaults.GetToolFeedbackMaxArgsLength()
 			toolFeedbackExplanation := toolFeedbackExplanationForToolCall(
 				exec.response,
@@ -560,6 +563,9 @@ toolLoop:
 			providerName, _ := agentPrimaryRecipient(ts.agent)
 			p.al.recordUsageInfo(providerName, model, ts.agentID, ts.channel, ts.sessionKey, "subagent", usageInfo)
 		})
+		if toolName == "message" && channelTypeForTurn(p.Cfg, ts.channel) == config.ChannelFeishu {
+			execCtx = p.withMessageProgress(execCtx, ts, exec)
+		}
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,
 			toolName,
@@ -569,6 +575,9 @@ toolLoop:
 			asyncCallback,
 		)
 		toolDuration := time.Since(toolStart)
+		if exec.progressRecorded {
+			progressCount++
+		}
 
 		if ts.hardAbortRequested() {
 			exec.abortedByHardAbort = true
@@ -658,6 +667,12 @@ toolLoop:
 		exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
 		exec.allResponsesHandled = false
 		return ToolControlContinue
+	}
+
+	// Progress alone always needs another model round. Alongside a handled
+	// attachment it is neutral and must not cause a duplicate text answer.
+	if progressCount > 0 && progressCount == len(normalizedToolCalls) {
+		exec.allResponsesHandled = false
 	}
 
 	// No pending steering: finalize or break depending on allResponsesHandled
@@ -790,7 +805,7 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
 	}
 
-	if !toolResult.ResponseHandled {
+	if !toolResult.ResponseHandled && (!exec.progressRecorded || toolResult.IsError) {
 		exec.allResponsesHandled = false
 	}
 
@@ -820,7 +835,9 @@ func (p *Pipeline) finalizeToolExecutionResult(
 		toolResultMedia = append(toolResultMedia, toolResult.Media...)
 	}
 	toolResultMsg := toolResultPromptMessage(contentForLLM, tc.ID, toolResultMedia)
-	p.streamToolStage(turnCtx, ts, exec, toolName, true, toolResult.IsError)
+	if !p.isProgressCall(ts, toolName, toolArgs) {
+		p.streamToolStage(turnCtx, ts, exec, toolName, true, toolResult.IsError)
+	}
 
 	al.emitEvent(
 		runtimeevents.KindAgentToolExecEnd,

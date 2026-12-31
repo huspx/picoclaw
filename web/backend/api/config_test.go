@@ -298,7 +298,9 @@ func TestHandlePatchConfig_SavesChannelListSettingsPatch(t *testing.T) {
 				"settings": {
 					"app_id": "cli_patch_app",
 					"app_secret": "patch-secret",
-					"is_lark": true
+					"is_lark": true,
+					"step_push_mode": "messages",
+					"messages_progress": true
 				}
 			}
 		}
@@ -340,6 +342,9 @@ func TestHandlePatchConfig_SavesChannelListSettingsPatch(t *testing.T) {
 	}
 	if !feishuCfg.IsLark {
 		t.Fatal("feishu is_lark should be true after PATCH")
+	}
+	if feishuCfg.StepPushMode != "messages" || !feishuCfg.MessagesProgress {
+		t.Fatal("feishu messages progress should be enabled after PATCH")
 	}
 }
 

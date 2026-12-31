@@ -17,7 +17,7 @@ func (al *AgentLoop) processMessageSync(ctx context.Context, msg bus.InboundMess
 	delivery := newTurnDelivery(msg)
 	response, err := al.processRoutedMessage(ctx, msg, nil, &delivery)
 	if err != nil {
-		al.maybePublishError(ctx, msg.Channel, msg.ChatID, delivery.msg.SessionKey, err)
+		al.maybePublishError(ctx, &msg, delivery.msg.SessionKey, err)
 		return
 	}
 	// System tasks publish directly to their origin through SendResponse.
@@ -31,7 +31,7 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, msg bus.InboundMes
 	delivery := newTurnDelivery(msg)
 	response, err := al.processRoutedMessage(ctx, msg, target, &delivery)
 	if err != nil {
-		if !al.maybePublishError(ctx, msg.Channel, msg.ChatID, target.sessionKey, err) {
+		if !al.maybePublishError(ctx, &msg, target.sessionKey, err) {
 			return
 		}
 		response = ""
