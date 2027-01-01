@@ -9,6 +9,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -90,10 +91,23 @@ func TestExecuteToolsMemorySourceAcrossNestedCalls(t *testing.T) {
 			if got := strings.Contains(exec.messages[0].Content, "single attributable source"); got != tc.blocked {
 				t.Fatalf("unexpected tool result: %s", exec.messages[0].Content)
 			}
-			searchCtx := tools.WithToolChatKind(tools.WithToolContext(context.Background(), "pico", "chat1"), "private")
-			result := memory.Execute(searchCtx, map[string]any{"action": "search", "query": "unique pipeline memory"})
-			if result.IsError || strings.Contains(result.ForLLM, "unique pipeline memory") == tc.blocked {
-				t.Fatalf("unexpected stored memory: %+v", result)
+			store, err := memstore.OpenForWorkspace(
+				workspace,
+				memstore.Config{Enabled: true, DBPath: "memory/memory.db"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := store.List(t.Context(), memstore.SearchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.blocked {
+				if len(entries) != 0 {
+					t.Fatalf("blocked call stored %d entries", len(entries))
+				}
+			} else if len(entries) != 1 || entries[0].Text != "unique pipeline memory" || entries[0].Status != memstore.StatusActive {
+				t.Fatalf("expected one active single-source memory, got %+v", entries)
 			}
 		})
 	}

@@ -23,7 +23,7 @@ func TestMemoryToolAmbiguousSourceBlocksDirectWrites(t *testing.T) {
 	tool := NewMemoryTool(workspace, "memory/memory.db", false).WithChannels(nil, false)
 	original, err := store.Add(
 		ctx,
-		memstore.AddInput{Text: "original unique memory", Layer: memstore.LayerProfile, Audience: "private"},
+		memstore.AddInput{Text: "生日私密偏好", Layer: memstore.LayerProfile, Audience: "private"},
 	)
 	if err != nil || original.Entry == nil {
 		t.Fatalf("seed memory: %+v, %v", original, err)
@@ -39,21 +39,25 @@ func TestMemoryToolAmbiguousSourceBlocksDirectWrites(t *testing.T) {
 		}
 	}
 	old, err := store.Get(ctx, original.Entry.ID)
-	if err != nil || old.Status != memstore.StatusActive || old.Text != "original unique memory" {
+	if err != nil || old.Status != memstore.StatusActive || old.Text != "生日私密偏好" {
 		t.Fatalf("original changed: %+v, %v", old, err)
 	}
-	res := tool.Execute(merged, map[string]any{"action": "search", "query": "ambiguous unique"})
-	if res.IsError || strings.Contains(res.ForLLM, "ambiguous unique addition") ||
-		strings.Contains(res.ForLLM, "ambiguous unique correction") {
-		t.Fatalf("ambiguous write visible in search: %+v", res)
+	entries, err := store.List(ctx, memstore.SearchOptions{})
+	if err != nil || len(entries) != 1 || entries[0].ID != original.Entry.ID {
+		t.Fatalf("expected only the original after blocked writes: %+v, %v", entries, err)
+	}
+	res := tool.Execute(merged, map[string]any{"action": "search", "query": "生日"})
+	if res.IsError || !strings.Contains(res.ForLLM, original.Entry.Text) {
+		t.Fatalf("merged input cannot read existing memory: %+v", res)
 	}
 	res = tool.Execute(ctx, map[string]any{"action": "add", "text": "single source unique addition"})
 	if res.IsError {
 		t.Fatalf("single-source add failed: %s", res.ForLLM)
 	}
-	res = tool.Execute(ctx, map[string]any{"action": "search", "query": "single source unique addition"})
-	if res.IsError || !strings.Contains(res.ForLLM, "single source unique addition") {
-		t.Fatalf("single-source write missing: %+v", res)
+	entries, err = store.List(ctx, memstore.SearchOptions{Query: "single source unique addition"})
+	if err != nil || len(entries) != 1 || entries[0].Text != "single source unique addition" ||
+		entries[0].Status != memstore.StatusActive {
+		t.Fatalf("single-source write missing: %+v, %v", entries, err)
 	}
 }
 
