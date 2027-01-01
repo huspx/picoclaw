@@ -305,11 +305,33 @@ func (c *inboundCollector) receive(msg bus.InboundMessage) {
 		al.maybePublishError(runCtx, &msg, msg.SessionKey, routeErr)
 		return
 	}
+	// A durable head already passed collection and manual input handling.
+	// It must be acknowledged by a worker even if the binding changed.
+	if al.pendingInbound.claimedSession(msg.Context.Raw["queue_id"]) != "" {
+		al.dispatchInbound(runCtx, msg, target)
+		return
+	}
 	c.accept(msg, target, time.Now())
 }
 
 func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMessage, target *messageTarget) {
 	sessionKey, agentID := target.sessionKey, target.agent.ID
+	queueID := msg.Context.Raw["queue_id"]
+	source := al.pendingInbound.claimedSession(queueID)
+	// During the handoff between workers the session may briefly be idle.
+	// A fresh input must not get ahead of an already queued command.
+	if source == "" && channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu &&
+		al.pendingInbound.hasPending(sessionKey) && msg.Context.Raw[metadataKeyGroupAutoReply] != "true" {
+		if !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content) {
+			if cmd, _ := commands.CommandName(msg.Content); cmd != "stop" {
+				al.dispatchBusyCommand(runCtx, msg, target)
+				return
+			}
+		} else {
+			al.queueBusyInput(runCtx, msg, sessionKey)
+			return
+		}
+	}
 
 	// Atomically claim the session key with a unique placeholder sentinel
 	// to prevent a TOCTOU race where multiple messages for the same session
@@ -322,6 +344,11 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		phase:  TurnPhaseSetup,
 	}
 	if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+		if source != "" {
+			al.pendingInbound.deferClaim(queueID, sessionKey)
+			al.wakePendingInbound(sessionKey)
+			return
+		}
 		if msg.Context.Raw != nil && msg.Context.Raw[metadataKeyGroupAutoReply] == "true" {
 			al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
 			return
@@ -341,10 +368,7 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		// turn after the active one; steering remains the default.
 		if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
 			(msg.Context.Collected || len(msg.Context.Segments) > 0 || isBusyQueueEligible(msg.Content)) {
-			if al.enqueueBusyInbound(sessionKey, msg) {
-				if msg.Context.Raw["queue_id"] == "" && !isSilentStopRequest(msg) {
-					al.publishInboundResponse(runCtx, &msg, sessionKey, bottext.T(al.botLanguage(), "queue.receipt"))
-				}
+			if al.queueBusyInput(runCtx, msg, sessionKey) {
 				return
 			}
 			logger.WarnCF("agent", "Busy queue full; falling back to steering", map[string]any{
@@ -422,6 +446,9 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 				if _, active := al.activeTurnStates.Load(sessionKey); !active {
 					al.drainPendingInbound(sessionKey)
 				}
+				if source != "" && source != sessionKey {
+					al.drainPendingInbound(source)
+				}
 			}
 		}()
 
@@ -438,6 +465,20 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			}
 		}()
 		defer func() { <-workerSem }() // Release slot
+
+		if source != "" {
+			if err := al.pendingInbound.ack(source, queueID); err != nil {
+				// Keep the claim reserved until restart rather than executing
+				// without durable acknowledgement or looping on a failed disk.
+				logger.ErrorCF(
+					"agent",
+					"Failed to acknowledge queued input",
+					map[string]any{"queue_id": queueID, "error": err.Error()},
+				)
+				al.publishInboundResponse(runCtx, &m, sessionKey, bottext.T(al.botLanguage(), "unavailable"))
+				return
+			}
+		}
 
 		if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
 			if m.Context.Raw == nil || m.Context.Raw[metadataKeyGroupAutoReply] != "true" {

@@ -75,7 +75,10 @@ func TestBusyFeishuCommandFullQueue(t *testing.T) {
 	key := target.sessionKey
 	al.activeTurnStates.Store(key, &turnState{turnID: "active"})
 	defer al.activeTurnStates.Delete(key)
-	for range defaultBusyQueueSize {
+	if !al.enqueuePendingInbound(key, msg) {
+		t.Fatal("enqueue command")
+	}
+	for range defaultBusyQueueSize - 1 {
 		if !al.enqueuePendingInbound(key, mergeReceipt("earlier", time.Time{})) {
 			t.Fatal("fill queue")
 		}
@@ -87,14 +90,97 @@ func TestBusyFeishuCommandFullQueue(t *testing.T) {
 	}
 	claims := al.pendingInbound.claimSession(key)
 	first := queuedPublishMessage(claims[0], false)
-	first.Content = "/new"
 	al.dispatchInbound(t.Context(), first, target)
-	if err := al.pendingInbound.ack(key, claims[0].ID); err != nil {
-		t.Fatal(err)
-	}
 	pending := al.pendingInbound.load()[key]
-	if len(pending) != defaultBusyQueueSize || pending[len(pending)-1].Content != "/new" {
-		t.Fatalf("replay lost before ack: %+v", pending)
+	if len(pending) != defaultBusyQueueSize || pending[0].Content != "/new" ||
+		pending[0].Context.Raw["queue_id"] != claims[0].ID {
+		t.Fatalf("busy replay moved the head: %+v", pending)
+	}
+}
+
+func TestFeishuQueueResolvesBindingInOrder(t *testing.T) {
+	for _, mode := range []string{"live", "restart"} {
+		t.Run(mode, func(t *testing.T) {
+			al, b := newThreadTestLoop(t, mergeEnabledSettings, &configuredStreamingProvider{})
+			collector := inboundCollector{loop: al, ctx: t.Context()}
+			defer collector.shutdown()
+			path := filepath.Join(t.TempDir(), "pending.json")
+			al.pendingInbound = newBusyQueue(path)
+			texts := []string{"one", "two", "/new", "three", "four"}
+			inputs := make([]bus.InboundMessage, len(texts))
+			for i, text := range texts {
+				inputs[i] = mergeReceipt("id-"+text, time.Time{})
+				inputs[i].Context.ChatType, inputs[i].Content = "direct", text
+			}
+			target, err := al.resolveMessageTarget(inputs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := target.sessionKey
+			for _, msg := range inputs {
+				if !al.enqueuePendingInbound(key, msg) {
+					t.Fatalf("enqueue %s", msg.Content)
+				}
+			}
+			if mode == "restart" {
+				al.pendingInbound = newBusyQueue(path)
+				al.restorePendingInbound(t.Context(), al.pendingInbound.claimAll())
+			} else {
+				al.drainPendingInbound(key)
+			}
+			receive := func() bus.InboundMessage {
+				t.Helper()
+				select {
+				case replay := <-b.InboundChan():
+					return replay
+				case <-time.After(5 * time.Second):
+					t.Fatal("queued head stranded")
+				}
+				return bus.InboundMessage{}
+			}
+			// Another worker won the session after publication. The head
+			// must remain durable and no later command may overtake it.
+			owner := &turnState{turnID: "earlier", sessionKey: key}
+			al.activeTurnStates.Store(key, owner)
+			first := receive()
+			collector.receive(first)
+			if pending := newBusyQueue(path).load()[key]; len(pending) != len(inputs) ||
+				pending[0].Context.Raw["queue_id"] != first.Context.Raw["queue_id"] {
+				t.Fatalf("head lost or reordered on disk: %+v", pending)
+			}
+			al.releaseSessionTurnState(key, owner)
+			al.drainPendingInbound(key)
+			var switched string
+			for i, want := range inputs {
+				replay := receive()
+				if replay.MessageID != want.MessageID ||
+					(mode == "restart") != (replay.Context.Raw["queue_restored"] == "true") {
+					t.Fatalf("replay %d: %+v", i, replay)
+				}
+				collector.receive(replay)
+				select {
+				case out := <-b.OutboundChan():
+					assertFeishuDeliveryTarget(t, out.Context, want.Context)
+					if i <= 2 && out.SessionKey != key {
+						t.Fatalf("old input moved: %s", out.SessionKey)
+					}
+					if i == 2 && out.Content == "chat response" {
+						t.Fatal("command sent to model")
+					}
+					if i == 3 {
+						switched = out.SessionKey
+					}
+					if i >= 3 && (switched == "" || switched == key || out.SessionKey != switched) {
+						t.Fatalf("wrong binding %q", out.SessionKey)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("missing reply %d", i)
+				}
+			}
+			if remaining := newBusyQueue(path).load(); len(remaining) != 0 {
+				t.Fatalf("unacked: %+v", remaining)
+			}
+		})
 	}
 }
 

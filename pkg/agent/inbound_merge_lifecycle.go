@@ -8,6 +8,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/commands"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -62,10 +63,28 @@ func (al *AgentLoop) enqueueBusyInbound(key string, msg bus.InboundMessage) bool
 	if !al.enqueuePendingInbound(key, msg) {
 		return false
 	}
+	al.wakePendingInbound(key)
+	return true
+}
+
+func (al *AgentLoop) wakePendingInbound(key string) {
 	// The departing worker might already have drained the queue before
 	// our write. Claims serialize this wakeup with the worker's own drain.
 	if _, busy := al.activeTurnStates.Load(key); !busy && !al.isWorkerStopping() {
 		al.goTracked(trackedAuxWorker, func() { al.drainPendingInbound(key) })
+	}
+}
+
+func (al *AgentLoop) queueBusyInput(ctx context.Context, msg bus.InboundMessage, key string) bool {
+	if !al.enqueueBusyInbound(key, msg) {
+		if channelTypeForTurn(al.GetConfig(), msg.Channel) != config.ChannelFeishu {
+			return false
+		}
+		al.publishInboundResponse(ctx, &msg, key, bottext.T(al.botLanguage(), "unavailable"))
+		return true
+	}
+	if msg.Context.Raw["queue_id"] == "" && !isSilentStopRequest(msg) {
+		al.publishInboundResponse(ctx, &msg, key, bottext.T(al.botLanguage(), "queue.receipt"))
 	}
 	return true
 }
@@ -161,6 +180,10 @@ func (al *AgentLoop) wakeIdleSteering(ctx context.Context, msg bus.InboundMessag
 }
 
 func (al *AgentLoop) persistUnstartedMerge(key string, msg bus.InboundMessage) {
+	if id := msg.Context.Raw["queue_id"]; al.pendingInbound.claimedSession(id) != "" {
+		al.pendingInbound.releaseClaim(id)
+		return
+	}
 	if msg.Context.ReceivedAt.IsZero() && msg.Context.Raw[mergePendingFeedback] != "true" {
 		return
 	}

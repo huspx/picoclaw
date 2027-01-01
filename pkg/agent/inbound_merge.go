@@ -159,7 +159,8 @@ func (al *AgentLoop) canCollect(msg *bus.InboundMessage, target *messageTarget, 
 		return false
 	}
 	_, busy := al.activeTurnStates.Load(target.sessionKey)
-	return !busy && !al.awaitingAnswer(target.sessionKey, in) && !al.collectingManual(target.sessionKey)
+	return !busy && !al.pendingInbound.hasPending(target.sessionKey) && !al.awaitingAnswer(target.sessionKey, in) &&
+		!al.collectingManual(target.sessionKey)
 }
 
 func (c *inboundCollector) accept(msg bus.InboundMessage, target *messageTarget, now time.Time) {
