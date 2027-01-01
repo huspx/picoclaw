@@ -12,6 +12,51 @@ import (
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
+func TestMemoryToolAmbiguousSourceBlocksDirectWrites(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := toolshared.WithToolChatKind(toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+	tool := NewMemoryTool(workspace, "memory/memory.db", false).WithChannels(nil, false)
+	original, err := store.Add(
+		ctx,
+		memstore.AddInput{Text: "original unique memory", Layer: memstore.LayerProfile, Audience: "private"},
+	)
+	if err != nil || original.Entry == nil {
+		t.Fatalf("seed memory: %+v, %v", original, err)
+	}
+	merged := toolshared.WithAmbiguousMemorySource(ctx)
+	for _, args := range []map[string]any{
+		{"action": "add", "text": "ambiguous unique addition"},
+		{"action": "correct", "id": original.Entry.ID, "text": "ambiguous unique correction"},
+	} {
+		res := tool.Execute(merged, args)
+		if !res.IsError || !strings.Contains(res.ForLLM, "single attributable source") {
+			t.Fatalf("ambiguous %s: %+v", args["action"], res)
+		}
+	}
+	old, err := store.Get(ctx, original.Entry.ID)
+	if err != nil || old.Status != memstore.StatusActive || old.Text != "original unique memory" {
+		t.Fatalf("original changed: %+v, %v", old, err)
+	}
+	res := tool.Execute(merged, map[string]any{"action": "search", "query": "ambiguous unique"})
+	if res.IsError || strings.Contains(res.ForLLM, "ambiguous unique addition") ||
+		strings.Contains(res.ForLLM, "ambiguous unique correction") {
+		t.Fatalf("ambiguous write visible in search: %+v", res)
+	}
+	res = tool.Execute(ctx, map[string]any{"action": "add", "text": "single source unique addition"})
+	if res.IsError {
+		t.Fatalf("single-source add failed: %s", res.ForLLM)
+	}
+	res = tool.Execute(ctx, map[string]any{"action": "search", "query": "single source unique addition"})
+	if res.IsError || !strings.Contains(res.ForLLM, "single source unique addition") {
+		t.Fatalf("single-source write missing: %+v", res)
+	}
+}
+
 func TestMemoryToolGroupChatCannotWriteOrReadPrivate(t *testing.T) {
 	workspace := t.TempDir()
 	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))

@@ -57,6 +57,7 @@ func mergeReplyID(in *bus.InboundContext) string {
 func (w *inboundWindow) compatible(msg bus.InboundMessage, target *messageTarget) bool {
 	first, next := &w.items[0].Context, &msg.Context
 	return w.target.agent.ID == target.agent.ID && sameMergeSource(first, next) &&
+		first.Raw["reply_sender_id_type"] == next.Raw["reply_sender_id_type"] &&
 		(mergeReplyID(next) == "" || mergeReplyID(first) == mergeReplyID(next)) && next.ReceivedAt.Before(w.deadline)
 }
 
@@ -86,7 +87,8 @@ func (w *inboundWindow) message() bus.InboundMessage {
 		msg.Context.Segments[i] = bus.InboundSegment{
 			MessageID: item.MessageID, SenderID: item.SenderID, Content: item.Content,
 			MediaScope: item.MediaScope, MediaStart: len(msg.Media), MediaCount: len(item.Media),
-			ReceivedAt: item.Context.ReceivedAt,
+			ReceivedAt:       item.Context.ReceivedAt,
+			MediaFingerprint: item.Context.Raw["inbound_media_fingerprint"],
 		}
 		msg.Media = append(msg.Media, item.Media...)
 		if i != 0 {
@@ -145,7 +147,7 @@ func (al *AgentLoop) isInboundControl(in bus.InboundContext, content string) boo
 
 func (al *AgentLoop) canCollect(msg *bus.InboundMessage, target *messageTarget, settings *config.FeishuSettings) bool {
 	in := &msg.Context
-	if settings == nil || in.ReceivedAt.IsZero() || len(in.Segments) != 0 || in.MessageID == "" ||
+	if settings == nil || in.ReceivedAt.IsZero() || in.Collected || len(in.Segments) != 0 || in.MessageID == "" ||
 		in.SpaceID == "" || in.SenderID == "" || in.ChatID == "" || target.sessionKey == "" || target.agent.ID == "" ||
 		(in.ChatType != "group" && in.ChatType != "direct") || in.Raw["sender_type"] == "bot" ||
 		in.AutoReplyCandidate || in.Raw[metadataKeyGroupAutoReply] == "true" || in.Raw["queue_id"] != "" ||
@@ -188,20 +190,19 @@ func (c *inboundCollector) accept(msg bus.InboundMessage, target *messageTarget,
 			old = nil
 		}
 	}
-	if settings != nil && len(msg.Context.Segments) == 0 && msg.Context.Raw["queue_id"] == "" &&
+	if settings != nil && !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
 		(commands.HasCommandPrefix(msg.Content) || (c.loop.collectingManual(key) && !c.loop.awaitingAnswer(key, &msg.Context))) {
 		// An earlier auto batch may have just claimed the session. Update manual
 		// mode in inbox order, before steering can consume /batch as text.
+		cmd, _ := commands.CommandName(msg.Content)
 		if handled, reply := c.loop.handleBatchInput(&msg, key); handled {
 			c.loop.publishInboundResponse(c.ctx, &msg, key, reply)
 			return
 		}
-		// A session-changing command must run as a command, never as a
-		// steering prompt for the turn we just submitted.
-		if cmd, ok := commands.CommandName(msg.Content); ok && cmd != "stop" {
-			if _, active := c.loop.activeTurnStates.Load(key); active && c.loop.enqueuePendingInbound(key, msg) {
-				return
-			}
+		// /send was consumed and replaced by the manual batch above. Its
+		// contents must not be collected or interpreted as a second command.
+		if cmd == "send" {
+			msg.Context.Collected = true
 		}
 	}
 	if !c.loop.canCollect(&msg, target, settings) {
@@ -289,7 +290,7 @@ func (c *inboundCollector) cancel(w *inboundWindow, stop bus.InboundMessage) {
 	al := c.loop
 	if al.mediaStore != nil {
 		for _, item := range w.items {
-			if item.MediaScope != "" && len(item.Media) > 0 {
+			if item.MediaScope != "" {
 				if err := al.mediaStore.ReleaseAll(item.MediaScope); err != nil {
 					logger.WarnCF(
 						"agent",

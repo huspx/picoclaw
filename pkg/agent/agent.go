@@ -326,23 +326,24 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
 			return
 		}
-		if len(msg.Context.Segments) == 0 && al.tryHandleStopCommand(runCtx, msg, sessionKey) {
+		if !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
+			al.tryHandleStopCommand(runCtx, msg, sessionKey) {
 			return
 		}
 
-		al.startMergeFeedback(runCtx, msg)
-		if len(msg.Context.Segments) == 0 {
-			msg = al.prepareInboundMessageForAgent(runCtx, msg)
+		if !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content) &&
+			channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+			al.dispatchBusyCommand(runCtx, msg, target)
+			return
 		}
 
 		// Queue mode keeps the message intact and runs it as a new
 		// turn after the active one; steering remains the default.
 		if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
-			(len(msg.Context.Segments) > 0 || isBusyQueueEligible(msg.Content)) {
-			if al.enqueuePendingInbound(sessionKey, msg) {
-				receipt := bottext.T(al.botLanguage(), "queue.receipt")
-				if !isSilentStopRequest(msg) {
-					al.publishInboundResponse(runCtx, &msg, sessionKey, receipt)
+			(msg.Context.Collected || len(msg.Context.Segments) > 0 || isBusyQueueEligible(msg.Content)) {
+			if al.enqueueBusyInbound(sessionKey, msg) {
+				if msg.Context.Raw["queue_id"] == "" && !isSilentStopRequest(msg) {
+					al.publishInboundResponse(runCtx, &msg, sessionKey, bottext.T(al.botLanguage(), "queue.receipt"))
 				}
 				return
 			}
@@ -353,9 +354,7 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			})
 		}
 
-		if len(msg.Context.Segments) > 0 {
-			msg = al.prepareInboundMessageForAgent(runCtx, msg)
-		}
+		msg = al.prepareInboundMessageForAgent(runCtx, msg)
 		// Another turn is already active (or reserved) for this session — enqueue
 		var steeringInbound *bus.InboundContext
 		if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
@@ -373,7 +372,10 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 					"chat_id":     msg.ChatID,
 					"session_key": sessionKey,
 				})
+			return
 		}
+		al.wakeIdleSteering(runCtx, msg, target)
+		al.feedbackForSteering(runCtx, msg, sessionKey)
 		return
 	}
 
@@ -387,7 +389,6 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		m := msg
 		ph := placeholder
 		workerSem := sem
-		var releaseSession bool
 		// Acquire semaphore slot (blocks if at capacity)
 		select {
 		case workerSem <- struct{}{}:
@@ -413,21 +414,8 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		// completes normally, clearActiveTurn deletes the real turnState and
 		// this becomes a no-op (the key is already gone).
 		defer func() {
-			if releaseSession {
-				// Conditional delete: only remove the entry if it still points
-				// to our placeholder. A new message may have claimed the slot
-				// between the panic and this defer.
-				if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-					if ts, ok := actual.(*turnState); ok && ts == ph {
-						al.releaseSessionTurnState(sessionKey, ts)
-					}
-				}
-			} else if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-				if ts, ok := actual.(*turnState); ok && strings.HasPrefix(ts.turnID, pendingTurnPrefix) {
-					// Placeholder still present — runTurn never replaced it.
-					al.releaseSessionTurnState(sessionKey, ts)
-				}
-			}
+			al.releaseSessionTurnState(sessionKey, ph)
+			al.wakeIdleSteering(runCtx, m, target)
 			// Drain only when no newer turn owns this session. The active
 			// turn already cleared its state before this defer runs.
 			if !al.isWorkerStopping() {
@@ -439,7 +427,6 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 
 		defer func() {
 			if r := recover(); r != nil {
-				releaseSession = true
 				logger.RecoverPanicNoExit(r)
 				logger.ErrorCF("agent", "Worker goroutine panicked",
 					map[string]any{
@@ -466,7 +453,7 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		defer al.markTurnEnd(sessionKey)
 
 		if al.takePendingStop(sessionKey) {
-			al.releaseSessionTurnState(sessionKey, nil)
+			al.releaseSessionTurnState(sessionKey, ph)
 			al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
 			return
 		}

@@ -45,13 +45,18 @@ type ReplyReference struct {
 // InboundSegment retains the source of a merged input. Its media range is
 // relative to InboundMessage.Media, which stays in original arrival order.
 type InboundSegment struct {
-	MessageID  string    `json:"message_id"`
-	SenderID   string    `json:"sender_id"`
-	Content    string    `json:"content"`
-	MediaScope string    `json:"media_scope,omitempty"`
-	MediaStart int       `json:"media_start"`
-	MediaCount int       `json:"media_count"`
-	ReceivedAt time.Time `json:"received_at"`
+	MessageID        string    `json:"message_id"`
+	SenderID         string    `json:"sender_id"`
+	Content          string    `json:"content"`
+	MediaScope       string    `json:"media_scope,omitempty"`
+	MediaStart       int       `json:"media_start"`
+	MediaCount       int       `json:"media_count"`
+	MediaFingerprint string    `json:"media_fingerprint,omitempty"`
+	ReceivedAt       time.Time `json:"received_at"`
+	// Evidence offsets are measured backwards from the end of the prepared
+	// message, so context blocks prepended later do not change their meaning.
+	EvidenceStartFromEnd int `json:"-"`
+	EvidenceEndFromEnd   int `json:"-"`
 }
 
 // InboundContext captures the normalized, platform-agnostic facts about an

@@ -79,11 +79,13 @@ Group history is never read automatically unless `inject_into_context` is enable
 
 ## Collect consecutive Feishu messages
 
-Enable `channels.<id>.settings.inbound_merge.enabled` for a single bot to collect text, screenshots and files into one request while the session is idle. The default is off. The first eligible message anchors the reply. Each group message must pass the bot's trigger rules on its own. Messages from different senders, tenants or topics stay separate. Quoting a new target starts a separate request.
+Enable `channel_list.<id>.settings.inbound_merge.enabled` for a single bot to collect text, screenshots and files into one request while the session is idle. The default is off. The first eligible message anchors the reply. Each group message must pass the bot's trigger rules on its own. Messages from different senders, tenants or topics stay separate. Quoting a new target starts a separate request.
 
 By default, the bot waits for 1.5 seconds of silence (`quiet_ms: 1500`), up to 5 seconds from the first message (`max_wait_ms: 5000`), or submits immediately at 10 messages (`max_messages: 10`). Use `200 ≤ quiet_ms ≤ max_wait_ms ≤ 10000` and 2–20 messages. Attachment downloads and time in the task queue can add latency. A slow download can miss the current window.
 
 Use `/stop` in the same conversation to cancel a pending collection. Approvals, question answers and manual `/batch` input bypass automatic collection. Busy sessions keep their configured queue or steering behavior. Each bot holds at most 64 windows and submits the earliest due window when full. A crash can lose inputs still in memory.
+
+Commands that switch sessions, including `/new` and `/session`, wait for earlier downloads from the same sender to finish or time out. After a restart, the bot tries to retrieve queued attachments from Feishu. If the message was recalled, access was denied or the source cannot be verified, the bot marks the attachment as unavailable and keeps the other inputs.
 
 ## Feishu inline charts
 

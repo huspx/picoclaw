@@ -170,7 +170,19 @@ func (q *busyQueue) push(sessionKey string, msg bus.InboundMessage) (bool, error
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.ensureLoadedLocked()
-	if len(q.items[sessionKey]) >= defaultBusyQueueSize {
+	// The bus can deliver a replay before its publisher has acked it.
+	// Replace that exact claim even at capacity, with a new ID so the
+	// publisher's later ack cannot remove the replacement.
+	replace := -1
+	if id := msg.Context.Raw["queue_id"]; id != "" && q.inflight[id] {
+		for i, item := range q.items[sessionKey] {
+			if item.ID == id {
+				replace = i
+				break
+			}
+		}
+	}
+	if replace < 0 && len(q.items[sessionKey]) >= defaultBusyQueueSize {
 		return false, nil
 	}
 	item := queuedInbound{
@@ -179,6 +191,9 @@ func (q *busyQueue) push(sessionKey string, msg bus.InboundMessage) (bool, error
 		QueuedAt: time.Now().UTC(),
 	}
 	next := cloneBusyQueueItems(q.items)
+	if replace >= 0 {
+		next[sessionKey] = append(next[sessionKey][:replace], next[sessionKey][replace+1:]...)
+	}
 	next[sessionKey] = append(next[sessionKey], item)
 	if err := q.persistLocked(next); err != nil {
 		return false, err

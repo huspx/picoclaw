@@ -99,12 +99,9 @@ func resolveMediaRefs(
 		msg := m
 		resolved := make([]string, 0, len(m.Media))
 		var pathTags []string
-		// This affects display labels only. Media still comes exclusively from
-		// this message's trusted refs and the normal MediaStore lookup.
-		merged := m.Role == "user" && idx >= currentTurnStart && strings.Contains(m.Content, "[Attachments: 1]")
-		if !merged && m.Role == "user" && idx >= currentTurnStart {
-			merged = strings.Contains(m.Content, "[Attachments: 1, ")
-		}
+		// Numbering comes from trusted inbound metadata, not message text.
+		merged := m.Role == "user" && m.NumberedMedia
+		msg.NumberedMedia = false
 		var ordinalTags []string
 
 		for mediaIndex, ref := range m.Media {

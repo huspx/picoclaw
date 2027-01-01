@@ -2,6 +2,8 @@
 
 PicoClaw stores long-term memory in SQLite instead of a free-form `MEMORY.md`. The database is the only runtime source. `MEMORY.md` is an optional, regenerable export: PicoClaw never reads it at runtime, including when `memory.enabled` is `false`.
 
+When Feishu collects several messages into one request, automatic extraction considers each message and its voice transcript separately. The model can search memory during the combined turn. To add or correct a fact directly, send it in a separate message so the bot can identify its source.
+
 ## Portability
 
 - The workspace contains no machine-specific absolute paths.

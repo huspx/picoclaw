@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,69 @@ func TestLoadLegacyFeishuWithoutInboundMerge(t *testing.T) {
 	}
 	if got := decoded.(*FeishuSettings).InboundMerge; got != nil {
 		t.Fatalf("legacy inbound_merge = %+v, want nil", got)
+	}
+}
+
+func TestValidateAllInfersFeishuType(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		channelType string
+		settings    string
+		invalid     bool
+	}{
+		{"legacy", "", `{}`, false},
+		{"defaults", "", `{"inbound_merge":{}}`, false},
+		{"zero quiet", "", `{"inbound_merge":{"quiet_ms":0}}`, true},
+		{"wait too large", "", `{"inbound_merge":{"max_wait_ms":10001}}`, true},
+		{"too many messages", "", `{"inbound_merge":{"max_messages":21}}`, true},
+		{"explicit other type", ChannelTelegram, `{"inbound_merge":{"quiet_ms":0}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.Channels = ChannelsConfig{ChannelFeishu: {Type: tc.channelType, Settings: RawNode(tc.settings)}}
+			errs := ValidateAll(cfg)
+			found := false
+			for _, err := range errs {
+				if strings.Contains(err, "inbound_merge") {
+					found = true
+				}
+			}
+			if found != tc.invalid {
+				t.Fatalf("validation errors = %v, want inbound_merge error %t", errs, tc.invalid)
+			}
+			if cfg.Channels[ChannelFeishu].Type != tc.channelType {
+				t.Fatal("validation changed channel type")
+			}
+		})
+	}
+}
+
+func TestLoadLegacyFeishuWithInferredType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(
+		path,
+		[]byte(`{"version":3,"channel_list":{"feishu":{"settings":{"app_id":"legacy"}}}}`),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := cfg.Channels[ChannelFeishu]
+	if channel == nil || channel.Type != ChannelFeishu {
+		t.Fatalf("channel = %+v", channel)
+	}
+	decoded, err := channel.GetDecoded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.(*FeishuSettings).InboundMerge != nil {
+		t.Fatal("legacy inbound_merge should be absent")
+	}
+	if errs := ValidateAll(cfg); len(errs) != 0 {
+		t.Fatalf("legacy validation errors = %v", errs)
 	}
 }
 

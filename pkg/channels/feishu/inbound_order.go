@@ -172,8 +172,19 @@ func (o *feishuInboundOrder) stop(ctx context.Context) error {
 }
 
 type feishuPreparedInbound struct {
-	media []string
-	reply *bus.ReplyReference
+	media   []string
+	replyID string
+}
+
+// State changes must not overtake an earlier attachment. Queries, approvals
+// and stop remain independent of the download queue.
+func orderedControl(cmd string) bool {
+	switch cmd {
+	case "new", "reset", "session", "sessions", "sessionlist", "workspace", "workspaces", "ws", "wsl",
+		"switch", "model", "models", "clear", "incognito", "use", "batch", "send", "cancel":
+		return true
+	}
+	return false
 }
 
 // handleMergeInbound performs early group admission before taking a sequence
@@ -208,8 +219,9 @@ func (c *FeishuChannel) handleMergeInbound(
 		content = cleaned
 	}
 	cmd, _ := commands.CommandName(content)
-	control := commands.HasCommandPrefix(content) || (c.config.CardMenu && isMenuCommand(content)) ||
-		c.BypassInboundMerge(in, content)
+	control := !orderedControl(cmd) &&
+		(commands.HasCommandPrefix(content) || (c.config.CardMenu && isMenuCommand(content)) ||
+			c.BypassInboundMerge(in, content))
 	stop := cmd == "stop"
 	topic := in.TopicID
 	if thread, _ := c.threadPolicy(&in); thread && topic == "" {
@@ -243,16 +255,17 @@ func (c *FeishuChannel) handleMergeInbound(
 		}
 		return true
 	}
-	if messageID != "" && senderInfo.PlatformID != "unknown" {
+	if messageID != "" && senderInfo.PlatformID != "unknown" && cmd == "" {
 		in.ReceivedAt = slot.received
 	}
 
 	store := c.GetMediaStore()
 	scope := channels.BuildMediaScope(c.Name(), chatID, messageID)
 	var prepared feishuPreparedInbound
-	if messageType != larkim.MsgTypeText || in.ReplyToMessageID != "" || in.TopicID != "" {
-		prepared = c.prepareOrderedMedia(ctx, slot, message, chatID, scope)
+	if messageType != larkim.MsgTypeText || (in.ReplyToMessageID == "" && in.TopicID != "" && cmd == "") {
+		prepared = c.prepareOrderedMedia(ctx, slot, message, scope)
 	}
+	recordInboundSource(in.Raw, sender, messageType, raw, len(prepared.media) > 0)
 	if previous != nil {
 		<-previous
 	}
@@ -276,7 +289,12 @@ func (c *FeishuChannel) handleMergeInbound(
 	if content == "" {
 		content = "[empty message]"
 	}
-	in.ReplyReference = prepared.reply
+	if prepared.replyID != "" {
+		in.ReplyToMessageID = prepared.replyID
+	}
+	if in.ReplyToMessageID != "" && cmd == "" {
+		in.Raw["merge_pending_quote"] = "true"
+	}
 	if canceled {
 		if in.ChatType == "group" {
 			c.CaptureGroupHistory(chatID, content, prepared.media, in, senderInfo)
@@ -286,13 +304,6 @@ func (c *FeishuChannel) handleMergeInbound(
 		}
 		return true
 	}
-	if c.config.ReplyAttachments && sender != nil && sender.SenderId != nil {
-		if stringValue(sender.SenderId.UserId) != "" {
-			in.Raw["reply_sender_id_type"] = "user_id"
-		} else if stringValue(sender.SenderId.OpenId) == "" && stringValue(sender.SenderId.UnionId) != "" {
-			in.Raw["reply_sender_id_type"] = "union_id"
-		}
-	}
 	storeBoundedSyncMap(&c.lastInbound, chatID, bus.InboundContext{ChatType: in.ChatType}, 1024)
 	if err := c.HandleInboundContext(
 		context.WithoutCancel(ctx),
@@ -301,11 +312,30 @@ func (c *FeishuChannel) handleMergeInbound(
 		prepared.media,
 		in,
 		senderInfo,
-	); err != nil && store != nil &&
-		messageID != "" {
-		releaseOrderedMedia(store, scope)
+	); err != nil {
+		if store != nil && messageID != "" {
+			releaseOrderedMedia(store, scope)
+		}
+	} else if c.config.AssistantCenterCard && isNewSessionCommand(content) {
+		c.sendAssistantCenterCard(ctx, chatID, in.ChatType)
 	}
 	return true
+}
+
+func recordInboundSource(metadata map[string]string, sender *larkim.EventSender, kind, raw string, hasMedia bool) {
+	if hasMedia {
+		metadata["inbound_media_fingerprint"] = inboundMediaFingerprint(kind, raw)
+	}
+	if sender == nil || sender.SenderId == nil {
+		return
+	}
+	idType := "open_id"
+	if stringValue(sender.SenderId.UserId) != "" {
+		idType = "user_id"
+	} else if stringValue(sender.SenderId.OpenId) == "" && stringValue(sender.SenderId.UnionId) != "" {
+		idType = "union_id"
+	}
+	metadata["reply_sender_id_type"] = idType
 }
 
 func releaseOrderedMedia(store interface{ ReleaseAll(scope string) error }, scope string) {
@@ -318,7 +348,7 @@ func (c *FeishuChannel) prepareOrderedMedia(
 	ctx context.Context,
 	slot *feishuOrderSlot,
 	message *larkim.EventMessage,
-	chatID, scope string,
+	scope string,
 ) feishuPreparedInbound {
 	// The download budget is independent from the quiet period. A small
 	// collection window must not make normal file downloads impossible.
@@ -350,8 +380,10 @@ func (c *FeishuChannel) prepareOrderedMedia(
 				scope,
 			)
 		}
-		if replyTargetID(message) != "" || stringValue(message.ThreadId) != "" {
-			result.reply = c.buildReplyReferenceInScope(workCtx, message, chatID, scope)
+		// Only the parent ID is needed to separate batches. The winning
+		// anchor resolves its quote once, after admission to a turn.
+		if replyTargetID(message) == "" && stringValue(message.ThreadId) != "" {
+			result.replyID = c.resolveReplyTargetMessageID(workCtx, message)
 		}
 		select {
 		case results <- result:

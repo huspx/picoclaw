@@ -186,24 +186,22 @@ func (p *Pipeline) Finalize(
 		}
 		inbound := ts.opts.Dispatch.InboundContext
 		if inbound != nil && len(inbound.Segments) > 1 {
-			cursor := 0
 			for _, segment := range inbound.Segments {
-				if strings.TrimSpace(segment.Content) == "" {
+				start := len(ts.userMessage) - segment.EvidenceStartFromEnd
+				end := len(ts.userMessage) - segment.EvidenceEndFromEnd
+				if start < 0 || end <= start || end > len(ts.userMessage) ||
+					strings.TrimSpace(segment.MessageID) == "" {
 					continue
 				}
-				offset := strings.Index(ts.userMessage[cursor:], segment.Content)
-				if offset < 0 {
+				content := ts.userMessage[start:end]
+				if strings.TrimSpace(content) == "" {
 					continue
 				}
-				start := cursor + offset
-				cursor = start + len(segment.Content)
-				if strings.TrimSpace(segment.MessageID) != "" {
-					at := segment.ReceivedAt
-					if at.IsZero() {
-						at = time.Now()
-					}
-					extract(segment.MessageID, segment.Content, at, start, cursor)
+				at := segment.ReceivedAt
+				if at.IsZero() {
+					at = time.Now()
 				}
+				extract(segment.MessageID, content, at, start, end)
 			}
 		} else {
 			nativeMessageID := strings.TrimSpace(ts.opts.Dispatch.MessageID())

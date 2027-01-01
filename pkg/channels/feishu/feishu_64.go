@@ -791,6 +791,7 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 		content = "[empty message]"
 	}
 	metadata := buildInboundMetadata(message, sender)
+	recordInboundSource(metadata, sender, messageType, rawContent, len(mediaRefs) > 0)
 
 	inboundCtx := bus.InboundContext{
 		Channel:          channelName,
@@ -842,15 +843,6 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 
 	if replyTargetID(message) != "" || stringValue(message.ThreadId) != "" {
 		inboundCtx.ReplyReference = c.buildReplyReference(ctx, message, chatID)
-		if c.config != nil && c.config.ReplyAttachments && sender != nil && sender.SenderId != nil {
-			// extractFeishuSenderID prefers user_id when the app can see it.
-			// Request the same identifier when revalidating a queued reply.
-			if stringValue(sender.SenderId.UserId) != "" {
-				metadata["reply_sender_id_type"] = "user_id"
-			} else if stringValue(sender.SenderId.OpenId) == "" && stringValue(sender.SenderId.UnionId) != "" {
-				metadata["reply_sender_id_type"] = "union_id"
-			}
-		}
 	}
 	if content == "" && inboundCtx.ReplyReference == nil {
 		content = "[empty message]"

@@ -519,12 +519,16 @@ toolLoop:
 			)
 			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer pubCancel()
-			_ = al.bus.PublishInbound(pubCtx, asyncFollowUpInboundMessage(ts, asyncToolName, content))
+			followUp := asyncFollowUpInboundMessage(ts, asyncToolName, content)
+			if toolshared.AmbiguousMemorySource(turnCtx) {
+				followUp.Context.Raw = map[string]string{ambiguousMemorySourceKey: "true"}
+			}
+			_ = al.bus.PublishInbound(pubCtx, followUp)
 		}
 
 		toolStart := time.Now()
 		messageID := ts.opts.Dispatch.MessageID()
-		if in := ts.opts.Dispatch.InboundContext; toolName == "memory" && in != nil && len(in.Segments) > 1 {
+		if toolName == "memory" && ambiguousMemoryTurnSource(ts) {
 			// A model-authored memory operation cannot be attributed to the
 			// first event just because it anchors the Feishu reply.
 			messageID = "merged-turn:" + ts.turnID
@@ -536,6 +540,9 @@ toolLoop:
 			messageID,
 			ts.opts.Dispatch.ReplyToMessageID(),
 		)
+		if ambiguousMemoryTurnSource(ts) {
+			execCtx = toolshared.WithAmbiguousMemorySource(execCtx)
+		}
 		if ts.replyResources != nil && toolshared.IsReplyRead(toolName, toolArgs) {
 			execCtx = toolshared.WithReplyAttachments(execCtx, ts.replyResources.paths)
 		}
@@ -987,6 +994,18 @@ func (p *Pipeline) finalizeToolExecutionResult(
 
 const asyncFollowUpSenderPrefix = "async:"
 
+// This marker only restricts writes, so untrusted inbound metadata can never
+// grant permission by setting or omitting it.
+const ambiguousMemorySourceKey = "memory_ambiguous_source"
+
+func ambiguousMemoryTurnSource(ts *turnState) bool {
+	if ts == nil || ts.opts.Dispatch.InboundContext == nil {
+		return false
+	}
+	in := ts.opts.Dispatch.InboundContext
+	return len(in.Segments) > 1 || in.Raw[ambiguousMemorySourceKey] == "true"
+}
+
 // asyncFollowUpInboundMessage preserves the originating chat identity and
 // session so the follow-up cannot be mistaken for a different private chat.
 // The sender remains marked as an async tool so memory extraction can skip
@@ -1013,12 +1032,17 @@ func asyncFollowUpInboundMessage(ts *turnState, toolName, content string) bus.In
 		}
 	}
 	senderID := asyncFollowUpSenderPrefix + toolName
+	var raw map[string]string
+	if ambiguousMemoryTurnSource(ts) {
+		raw = map[string]string{ambiguousMemorySourceKey: "true"}
+	}
 	return bus.InboundMessage{
 		Context: bus.InboundContext{
 			Channel:  channel,
 			ChatID:   chatID,
 			ChatType: chatType,
 			SenderID: senderID,
+			Raw:      raw,
 		},
 		Content:    fmt.Sprintf("[System: %s] %s", senderID, content),
 		SessionKey: sessionKey,

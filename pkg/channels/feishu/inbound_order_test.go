@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,6 +80,13 @@ func TestFeishuInboundMergeDedupAndDisabled(t *testing.T) {
 }
 
 func TestFeishuInboundMergeTimeoutKeepsFollowingText(t *testing.T) {
+	for _, next := range []string{"supplement", "/new", "/reset title", "/session another", "/ws other", "/model abc"} {
+		t.Run(next, func(t *testing.T) { testFeishuInputAfterDownload(t, next) })
+	}
+}
+
+func testFeishuInputAfterDownload(t *testing.T, next string) {
+	t.Helper()
 	entered := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "tenant_access_token") {
@@ -111,15 +119,68 @@ func TestFeishuInboundMergeTimeoutKeepsFollowingText(t *testing.T) {
 	secondDone := make(chan struct{})
 	go func() {
 		defer close(secondDone)
-		_ = ch.handleMessageReceive(context.Background(), mergeEvent("next", "text", `{"text":"supplement"}`))
+		_ = ch.handleMessageReceive(context.Background(), mergeEvent("next", "text", fmt.Sprintf(`{"text":%q}`, next)))
 	}()
 	first, second := mergeReceive(t, b), mergeReceive(t, b)
 	if first.MessageID != "slow" || first.Content != "log.txt [attachment unavailable]" ||
-		second.Content != "supplement" {
+		second.Content != next {
 		t.Fatalf("timed out input lost or reordered: %+v, %+v", first, second)
 	}
 	<-firstDone
 	<-secondDone
+}
+
+func TestFeishuInboundMergeDefersQuotedImages(t *testing.T) {
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(r.URL.Path, "tenant_access_token"):
+			fmt.Fprint(w, `{"code":0,"tenant_access_token":"test","expire":7200}`)
+		case strings.HasSuffix(r.URL.Path, "/messages/source"):
+			fmt.Fprint(
+				w,
+				`{"code":0,"data":{"items":[{"message_id":"source","chat_id":"chat","msg_type":"image","deleted":false,"body":{"content":"{\"image_key\":\"key\"}"}}]}}`,
+			)
+		case strings.HasSuffix(r.URL.Path, "/source/resources/key"):
+			downloads.Add(1)
+			w.Header().Set("Content-Type", "application/octet-stream")
+			fmt.Fprint(w, "image")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ch, b := mergeTestChannel(t, true, server.URL)
+	var anchor bus.InboundMessage
+	for _, id := range []string{"first", "second"} {
+		event := mergeEvent(id, "text", `{"text":"caption"}`)
+		event.Event.Message.ParentId = strPtr("source")
+		if err := ch.handleMessageReceive(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+		msg := mergeReceive(t, b)
+		if msg.Context.ReplyToMessageID != "source" || msg.Context.Raw["merge_pending_quote"] != "true" ||
+			downloads.Load() != 0 {
+			t.Fatalf("quote fetched before collection: %+v", msg.Context)
+		}
+		if id == "first" {
+			anchor = msg
+		}
+	}
+	ref := ch.ResolveMergedQuote(t.Context(), anchor.Context, anchor.MediaScope)
+	if ref == nil || len(ref.Images) != 1 || downloads.Load() != 1 {
+		t.Fatalf("resolved quote = %+v", ref)
+	}
+	if _, err := ch.GetMediaStore().Resolve(ref.Images[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.GetMediaStore().ReleaseAll(anchor.MediaScope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.GetMediaStore().Resolve(ref.Images[0]); err == nil {
+		t.Fatal("anchor scope leaked")
+	}
 }
 
 func TestFeishuInboundMergeStopOnlySameTopic(t *testing.T) {

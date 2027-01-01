@@ -199,6 +199,8 @@ Only messages from the same sender, bot, tenant, chat and topic can join. Each g
 
 Each bot can hold 64 open collections. When full it submits the one due soonest. A crash may lose messages still being collected. Turn off `inbound_merge.enabled` to restore per-message handling.
 
+`/new` and `/session` wait for earlier downloads from the same sender. On restart the bot tries to retrieve queued attachments from Feishu and marks any unverifiable attachment as unavailable. Memory extraction keeps voice transcripts with their original messages. Send a fact separately if you want the bot to add or correct it directly.
+
 ## Place charts in the final answer
 
 Enable **Inline images** for the Feishu bot (`channels.<id>.settings.inline_images`, off by default). Enable streaming for both the model and the channel, allow `message` for the chat, and set `tools.message.media_enabled` to `true`. Use `step_push_mode=card`. A thread routed to CardKit before `live` starts also works. Native `live`, `messages` and ordinary non-streaming replies reject registration without sending an attachment.

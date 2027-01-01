@@ -164,6 +164,8 @@ func (al *AgentLoop) prepareInboundMessageForAgent(
 	msg bus.InboundMessage,
 ) bus.InboundMessage {
 	msg = bus.NormalizeInboundMessage(msg)
+	msg = al.recoverInboundMedia(ctx, msg)
+	al.resolveMergedQuote(ctx, &msg)
 
 	var hadAudio bool
 	if len(msg.Context.Segments) > 1 {

@@ -35,6 +35,33 @@ func (c *FeishuChannel) buildReplyReference(
 	return c.buildReplyReferenceInScope(ctx, message, chatID, "")
 }
 
+// ResolveMergedQuote downloads the anchor's quote once under the anchor's
+// scope. A restored message must still belong to the original sender and chat.
+func (c *FeishuChannel) ResolveMergedQuote(
+	ctx context.Context,
+	in bus.InboundContext,
+	scope string,
+) *bus.ReplyReference {
+	id := in.ReplyToMessageID
+	if in.Channel != c.Name() || in.ChatID == "" || in.MessageID == "" || id == "" || scope == "" {
+		return nil
+	}
+	if in.Raw["queue_restored"] == "true" {
+		msg, reason := c.fetchReplyMessageFresh(ctx, in.MessageID, in.Raw["reply_sender_id_type"])
+		if reason != "" || msg.Sender == nil || stringValue(msg.Sender.Id) != in.SenderID ||
+			stringValue(msg.ChatId) != in.ChatID || replyTargetIDFromMessage(msg) != id {
+			return &bus.ReplyReference{MessageID: id, UnavailableReason: "unavailable"}
+		}
+	}
+	parent, root := in.Raw["parent_id"], in.Raw["root_id"]
+	if parent == "" && root == "" {
+		root = id
+	}
+	return c.buildReplyReferenceInScope(ctx, &larkim.EventMessage{
+		MessageId: &in.MessageID, ParentId: &parent, RootId: &root, ThreadId: &in.TopicID,
+	}, in.ChatID, scope)
+}
+
 func (c *FeishuChannel) buildReplyReferenceInScope(
 	ctx context.Context, message *larkim.EventMessage, chatID, scope string,
 ) *bus.ReplyReference {
@@ -57,6 +84,10 @@ func (c *FeishuChannel) buildReplyReferenceInScope(
 			"error":             err.Error(),
 		})
 		return &bus.ReplyReference{MessageID: targetMessageID, UnavailableReason: "not-found"}
+	}
+	if scope != "" &&
+		(stringValue(repliedMessage.ChatId) != chatID || stringValue(repliedMessage.MessageId) != targetMessageID) {
+		return &bus.ReplyReference{MessageID: targetMessageID, UnavailableReason: "forbidden"}
 	}
 	if repliedMessage.Deleted != nil && *repliedMessage.Deleted {
 		return &bus.ReplyReference{MessageID: targetMessageID, UnavailableReason: "deleted"}
