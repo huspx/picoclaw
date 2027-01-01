@@ -17,18 +17,7 @@ func encodeCardKit(p cardKitSnapshot, minimal bool) string {
 			lines = append(lines, fmt.Sprintf("更早的操作 × %d", p.older))
 		}
 		for _, step := range p.steps {
-			status := "正在"
-			if step.done {
-				status = "已"
-			}
-			if step.failed {
-				status = "未完成："
-			}
-			line := status + step.label
-			if step.count > 1 {
-				line += fmt.Sprintf(" × %d", step.count)
-			}
-			lines = append(lines, line)
+			lines = append(lines, step.text())
 		}
 		if p.progress != "" {
 			lines = append(lines, "进度："+p.progress)

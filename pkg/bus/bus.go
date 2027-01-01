@@ -132,14 +132,8 @@ func WithStreamTarget(ctx context.Context, in *InboundContext) context.Context {
 	if in == nil {
 		return ctx
 	}
-	target := InboundContext{
-		Channel: in.Channel, ChatID: in.ChatID, ChatType: in.ChatType,
-		MessageID: in.MessageID, TopicID: in.TopicID, Mentioned: in.Mentioned,
-		ReplyToMessageID: in.ReplyToMessageID,
-	}
-	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
-		target.Raw = map[string]string{"thread_id": thread, "root_id": root}
-	}
+	target := InboundContext{Channel: in.Channel, ChatID: in.ChatID}
+	in.CopyReplyRouteTo(&target)
 	return context.WithValue(ctx, streamTargetKey{}, target)
 }
 

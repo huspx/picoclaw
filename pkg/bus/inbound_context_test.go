@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestStreamTargetFreezesOnlyReplyRoute(t *testing.T) {
+	in := InboundContext{
+		Channel: "office", ChatID: "chat", ChatType: "group", MessageID: "anchor", Mentioned: true,
+		ReplyToMessageID: "parent", ReplyReference: &ReplyReference{MessageID: "parent"},
+		Raw:      map[string]string{"thread_id": "thread", "root_id": "root", "extra": "private"},
+		Segments: []InboundSegment{{Content: "private"}},
+	}
+	ctx := WithStreamTarget(t.Context(), &in)
+	in.Raw["thread_id"], in.Raw["root_id"] = "other", "other"
+	got := StreamTarget(ctx)
+	if got.ThreadID() != "thread" || got.Raw["root_id"] != "root" || got.MessageID != "anchor" ||
+		got.ReplyToMessageID != "parent" || got.ChatType != "group" || !got.Mentioned {
+		t.Fatalf("reply target changed after capture: %+v", got)
+	}
+	if got.ReplyReference != nil || len(got.Segments) != 0 || got.Raw["extra"] != "" {
+		t.Fatal("stream retained inbound content")
+	}
+}
+
 func TestReplyAttachmentReplayNeedsFreshResolution(t *testing.T) {
 	msg := NormalizeInboundMessage(InboundMessage{Context: InboundContext{ReplyReference: &ReplyReference{
 		MessageID: "source",

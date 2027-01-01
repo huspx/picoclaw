@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"sort"
@@ -186,8 +185,7 @@ func (al *AgentLoop) steeringRoute(in *bus.InboundContext) steeringRoute {
 		route.threaded = true
 		return route
 	}
-	kind := cmp.Or(strings.TrimSpace(in.ChatType), in.Raw["chat_type"])
-	route.threaded, _ = settings.ThreadPolicy(kind, in.Mentioned, in.TopicID, in.Raw["thread_id"])
+	route.threaded, _ = settings.ThreadPolicy(in.RouteChatType(), in.Mentioned, in.TopicID, in.Raw["thread_id"])
 	return route
 }
 
@@ -214,8 +212,7 @@ func (r steeringRoute) matches(other steeringRoute) bool {
 	}
 	// Only a real thread ID identifies an existing topic. A quoted root alone
 	// can occur on independent top-level messages that each open a thread.
-	topicA := cmp.Or(strings.TrimSpace(a.TopicID), strings.TrimSpace(a.Raw["thread_id"]))
-	topicB := cmp.Or(strings.TrimSpace(b.TopicID), strings.TrimSpace(b.Raw["thread_id"]))
+	topicA, topicB := strings.TrimSpace(a.ThreadID()), strings.TrimSpace(b.ThreadID())
 	if topicA != "" || topicB != "" {
 		return topicA == topicB
 	}

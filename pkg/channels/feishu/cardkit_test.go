@@ -278,7 +278,8 @@ func TestCardKitReopenAndMonotonicSequence(t *testing.T) {
 }
 
 func TestCardKitProgressYieldsToAnswerAtBudget(t *testing.T) {
-	p := cardKitSnapshot{final: true, progress: "正在核对资料"}
+	p := cardKitSnapshot{final: true}
+	p.progress = "正在核对资料"
 	p.text = strings.Repeat("a", cardKitBudget-len(encodeCardKit(p, true)))
 	first, rest := cardKitFit(p)
 	data := encodeCardKit(first, false)

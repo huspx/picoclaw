@@ -1,6 +1,35 @@
 package bus
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
+
+// RouteChatType supports receipts that only carry the original channel metadata.
+func (in *InboundContext) RouteChatType() string {
+	return cmp.Or(strings.TrimSpace(in.ChatType), in.Raw["chat_type"])
+}
+
+// ThreadID prefers the normalized topic. Keep the raw fallback intact for
+// callers comparing source identities, including inbound collection.
+func (in *InboundContext) ThreadID() string {
+	return cmp.Or(strings.TrimSpace(in.TopicID), in.Raw["thread_id"])
+}
+
+// CopyReplyRouteTo pins an implicit reply without retaining quoted content,
+// attachments or other inbound metadata. The caller owns the destination chat.
+func (in *InboundContext) CopyReplyRouteTo(out *InboundContext) {
+	if in.ChatType != "" {
+		out.ChatType = in.ChatType
+	}
+	out.MessageID = in.MessageID
+	out.TopicID = in.TopicID
+	out.Mentioned = in.Mentioned
+	out.ReplyToMessageID = in.ReplyToMessageID
+	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
+		out.Raw = map[string]string{"thread_id": thread, "root_id": root}
+	}
+}
 
 // NormalizeInboundMessage ensures the inbound context is normalized and keeps
 // convenience mirrors in sync for runtime consumers.

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -32,13 +31,9 @@ type inboundWindow struct {
 	seq      uint64
 }
 
-func mergeTopic(in *bus.InboundContext) string {
-	return cmp.Or(in.TopicID, in.Raw["thread_id"])
-}
-
 func sameMergeSource(a, b *bus.InboundContext) bool {
 	return a.Channel == b.Channel && a.Account == b.Account && a.SpaceID == b.SpaceID &&
-		a.ChatType == b.ChatType && a.ChatID == b.ChatID && a.SenderID == b.SenderID && mergeTopic(a) == mergeTopic(b)
+		a.ChatType == b.ChatType && a.ChatID == b.ChatID && a.SenderID == b.SenderID && a.ThreadID() == b.ThreadID()
 }
 
 func mergeReplyID(in *bus.InboundContext) string {
@@ -48,7 +43,7 @@ func mergeReplyID(in *bus.InboundContext) string {
 	if id == "" && in.ReplyReference != nil {
 		id = in.ReplyReference.MessageID
 	}
-	if mergeTopic(in) != "" && id == in.Raw["root_id"] {
+	if in.ThreadID() != "" && id == in.Raw["root_id"] {
 		return ""
 	}
 	return id
@@ -155,7 +150,7 @@ func (al *AgentLoop) canCollect(msg *bus.InboundMessage, target *messageTarget, 
 		return false
 	}
 	thread, _ := settings.ThreadPolicy(in.ChatType, in.Mentioned, in.TopicID, in.Raw["thread_id"])
-	if thread && mergeTopic(in) == "" {
+	if thread && in.ThreadID() == "" {
 		return false
 	}
 	_, busy := al.activeTurnStates.Load(target.sessionKey)

@@ -42,7 +42,7 @@ func (s *cardKitStream) ensure(ctx context.Context) error {
 	if err != nil || resp == nil {
 		s.createErr = feishuTransportError("card create", err)
 	} else {
-		if s.createErr = s.checkReceipt("card create", resp.ApiResp); s.createErr != nil {
+		if s.createErr = s.c.checkReceipt("card create", resp.ApiResp); s.createErr != nil {
 			return s.createErr
 		}
 		if resp.Data == nil || resp.Data.CardId == nil || *resp.Data.CardId == "" {
@@ -56,7 +56,7 @@ func (s *cardKitStream) ensure(ctx context.Context) error {
 	return s.createErr
 }
 
-func (s *cardKitStream) checkReceipt(op string, resp *larkcore.ApiResp) error {
+func (c *FeishuChannel) checkReceipt(op string, resp *larkcore.ApiResp) error {
 	code, known := feishuAPIReceipt(resp)
 	if !known {
 		return &cardKitDeliveryError{operation: op, unknown: true}
@@ -64,7 +64,7 @@ func (s *cardKitStream) checkReceipt(op string, resp *larkcore.ApiResp) error {
 	if code == 0 {
 		return nil
 	}
-	s.c.invalidateTokenOnAuthError(code)
+	c.invalidateTokenOnAuthError(code)
 	return &cardKitDeliveryError{operation: op, code: code}
 }
 
@@ -76,7 +76,7 @@ func (s *cardKitStream) content(ctx context.Context, content string) error {
 	if err != nil || resp == nil {
 		return feishuTransportError("card content", err)
 	}
-	return s.checkReceipt("card content", resp.ApiResp)
+	return s.c.checkReceipt("card content", resp.ApiResp)
 }
 
 func (s *cardKitStream) updateCard(ctx context.Context, data string) error {
@@ -88,7 +88,7 @@ func (s *cardKitStream) updateCard(ctx context.Context, data string) error {
 	if err != nil || resp == nil {
 		return feishuTransportError("card update", err)
 	}
-	return s.checkReceipt("card update", resp.ApiResp)
+	return s.c.checkReceipt("card update", resp.ApiResp)
 }
 
 func (s *cardKitStream) settings(ctx context.Context, enabled bool) error {
@@ -100,7 +100,7 @@ func (s *cardKitStream) settings(ctx context.Context, enabled bool) error {
 	if err != nil || resp == nil {
 		return feishuTransportError("card settings", err)
 	}
-	err = s.checkReceipt("card settings", resp.ApiResp)
+	err = s.c.checkReceipt("card settings", resp.ApiResp)
 	var refusal *cardKitDeliveryError
 	if !enabled && errors.As(err, &refusal) && refusal.code == 200850 {
 		return nil

@@ -184,16 +184,9 @@ func (c *FeishuChannel) recoverInboundResource(
 			_ = os.Remove(path)
 		}
 	}()
-	n, copyErr := io.Copy(f, io.LimitReader(&replyContextReader{ctx: ctx, reader: resp.File}, maxBytes+1))
-	closeErr := f.Close()
-	if ctx.Err() != nil {
-		return "", replyContextReason(ctx), 0
-	}
-	if copyErr != nil || closeErr != nil {
-		return "", "unavailable", 0
-	}
-	if n > maxBytes {
-		return "", "too-large", 0
+	n, reason := writeBoundedResource(ctx, f, resp.File, maxBytes)
+	if reason != "" {
+		return "", reason, 0
 	}
 	name := utils.SanitizeFilename(strings.TrimSpace(filepath.Base(resp.FileName)))
 	if name == "." || name == "" {

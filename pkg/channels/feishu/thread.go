@@ -33,8 +33,7 @@ func (c *FeishuChannel) threadPolicy(in *bus.InboundContext) (thread, auto bool)
 	if in == nil {
 		return false, false
 	}
-	kind := cmp.Or(strings.TrimSpace(in.ChatType), in.Raw["chat_type"])
-	return c.config.ThreadPolicy(kind, in.Mentioned, in.TopicID, in.Raw["thread_id"])
+	return c.config.ThreadPolicy(in.RouteChatType(), in.Mentioned, in.TopicID, in.Raw["thread_id"])
 }
 
 // Reply to this turn's message even inside an existing thread. Feishu resolves
@@ -68,7 +67,7 @@ func (c *FeishuChannel) threadRouteError(msg bus.OutboundMessage, reason string)
 	logger.WarnCF("feishu", "Reply route rejected", map[string]any{
 		"channel": c.Name(), "chat_id": msg.ChatID, "turn_id": msg.TurnID, "reason": reason,
 		"message_id": msg.Context.MessageID, "root_id": msg.Context.Raw["root_id"],
-		"thread_id": cmp.Or(msg.Context.TopicID, msg.Context.Raw["thread_id"]),
+		"thread_id": msg.Context.ThreadID(),
 	})
 	return fmt.Errorf("feishu: %s: %w", reason, channels.ErrSendFailed)
 }

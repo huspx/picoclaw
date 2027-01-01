@@ -6,11 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -41,22 +38,16 @@ func (e *cardKitDeliveryError) Unwrap() error {
 	return channels.ErrTemporary
 }
 
-type cardKitStep struct {
-	label        string
-	count        int
-	done, failed bool
-}
-
 type cardKitSnapshot struct {
-	text                 string
-	inline               []cardKitInlinePart
-	continuation         bool
-	progress             string
-	steps                []cardKitStep
-	rounds, tools, older int
-	final                bool
-	reason               string
-	elapsed              time.Duration
+	progressState
+	text         string
+	inline       []cardKitInlinePart
+	continuation bool
+	steps        []progressStep
+	older        int
+	final        bool
+	reason       string
+	elapsed      time.Duration
 }
 
 type cardKitStream struct {
@@ -136,53 +127,6 @@ func (s *cardKitStream) Update(ctx context.Context, content string) error {
 	return nil
 }
 
-// progressText keeps a public progress summary short, single-line and inert in Markdown.
-func progressText(text string) string {
-	const maxRunes = 80
-	var clean strings.Builder
-	count := 0
-	space := false
-	for _, r := range text {
-		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			space = clean.Len() > 0
-			continue
-		}
-		if count == maxRunes {
-			clean.WriteRune('…')
-			break
-		}
-		if space {
-			clean.WriteByte(' ')
-			space = false
-		}
-		clean.WriteRune(r)
-		count++
-	}
-	var escaped strings.Builder
-	for _, r := range html.EscapeString(clean.String()) {
-		if strings.ContainsRune(`\`+"`*_{}[]()#+-.!|~>", r) {
-			escaped.WriteByte('\\')
-		}
-		escaped.WriteRune(r)
-	}
-	return escaped.String()
-}
-
-func cardKitTool(name string) string {
-	switch strings.ToLower(name) {
-	case "web_search", "knowledge_search", "web_fetch", "find_files", "search_files", "grep":
-		return "检索资料"
-	case "read_file", "list_dir", "read_office":
-		return "读取资料"
-	case "write_file", "edit_file", "append_file":
-		return "更新内容"
-	case "exec", "run_program":
-		return "执行操作"
-	default:
-		return "处理任务"
-	}
-}
-
 func (s *cardKitStream) Stage(ctx context.Context, stage bus.StreamStage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -191,15 +135,13 @@ func (s *cardKitStream) Stage(ctx context.Context, stage bus.StreamStage) {
 	}
 	p := &s.snapshot
 	if stage.Progress != "" {
-		progress := progressText(stage.Progress)
-		if progress != p.progress {
-			p.progress = progress
+		if p.updateSummary(stage.Progress) {
 			s.stageVersion++
 			s.queueLocked(ctx)
 		}
 		return
 	}
-	p.rounds = max(stage.Round, p.rounds)
+	p.recordStep(stage)
 	if stage.Tool == "" {
 		if !stage.Done {
 			return
@@ -208,14 +150,16 @@ func (s *cardKitStream) Stage(ctx context.Context, stage bus.StreamStage) {
 		if s.writeContext == nil {
 			return
 		}
-	} else {
-		p.recordStep(stage)
 	}
 	s.stageVersion++
 	s.queueLocked(ctx)
 }
 
 func (p *cardKitSnapshot) recordStep(stage bus.StreamStage) {
+	p.recordActivity(stage)
+	if stage.Tool == "" {
+		return
+	}
 	n := len(p.steps)
 	if stage.Done {
 		if n > 0 {
@@ -224,11 +168,7 @@ func (p *cardKitSnapshot) recordStep(stage bus.StreamStage) {
 		}
 		return
 	}
-	p.tools++
-	label := "处理任务"
-	if stage.ShowTools {
-		label = cardKitTool(stage.Tool)
-	}
+	label := progressToolLabel(stage)
 	if n > 0 && p.steps[n-1].label == label {
 		p.steps[n-1].count++
 		p.steps[n-1].done = false
@@ -238,7 +178,7 @@ func (p *cardKitSnapshot) recordStep(stage bus.StreamStage) {
 		p.older += p.steps[0].count
 		p.steps = p.steps[1:]
 	}
-	p.steps = append(p.steps, cardKitStep{label: label, count: 1})
+	p.steps = append(p.steps, progressStep{label: label, count: 1})
 }
 
 func (s *cardKitStream) resetRoundLocked() {
@@ -332,7 +272,7 @@ func (s *cardKitStream) flush(ctx context.Context) error {
 	version, generation := s.stageVersion, s.generation
 	full := version != s.sentStage
 	if full || len(p.text) >= cardKitBudget/6 {
-		p.steps = append([]cardKitStep(nil), p.steps...)
+		p.steps = append([]progressStep(nil), p.steps...)
 		p.elapsed = time.Since(s.started)
 	}
 	s.pending = false
@@ -410,7 +350,7 @@ func (s *cardKitStream) CloseTurn(ctx context.Context, reason string) error {
 }
 
 func (s *cardKitStream) Cancel(ctx context.Context) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+	cleanup, cancel := streamCleanupContext(ctx)
 	defer cancel()
 	if err := s.CloseTurn(cleanup, "stopped"); err != nil {
 		logger.WarnCF("feishu", "CardKit cancellation failed", map[string]any{"error": err.Error()})
@@ -440,7 +380,7 @@ func (s *cardKitStream) finish(ctx context.Context, content, reason string, part
 	if len(parts) > 0 && ctx.Err() != nil {
 		s.result = ctx.Err()
 		if s.cardID != "" {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+			cleanup, cancel := streamCleanupContext(ctx)
 			s.result = errors.Join(s.result, s.settings(cleanup, false))
 			cancel()
 		}
@@ -462,7 +402,7 @@ func (s *cardKitStream) closePlaceholder(ctx context.Context, reason string) err
 	// CloseTurn already supplies a bounded cleanup context for aborts.
 	if reason == "" {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+		ctx, cancel = streamCleanupContext(ctx)
 		defer cancel()
 	}
 	if err := ctx.Err(); err != nil {
@@ -542,7 +482,7 @@ func (s *cardKitStream) finishCard(ctx context.Context, content, reason string, 
 	closeCtx := ctx
 	if reason == "" {
 		var cancel context.CancelFunc
-		closeCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), cardKitWriteTimeout)
+		closeCtx, cancel = streamCleanupContext(ctx)
 		defer cancel()
 	}
 	closeErr := s.settings(closeCtx, false)

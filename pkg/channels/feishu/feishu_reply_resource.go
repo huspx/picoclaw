@@ -163,17 +163,9 @@ func (c *FeishuChannel) ResolveReplyAttachment(
 			_ = os.Remove(path)
 		}
 	}()
-	n, copyErr := io.Copy(out, io.LimitReader(&replyContextReader{ctx: ctx, reader: resp.File}, maxBytes+1))
-	closeErr := out.Close()
-	if ctx.Err() != nil {
-		attachment.UnavailableReason = replyContextReason(ctx)
-		return attachment
-	}
-	if copyErr != nil || closeErr != nil {
-		return attachment
-	}
-	if n > maxBytes {
-		attachment.UnavailableReason = "too-large"
+	n, reason := writeBoundedResource(ctx, out, resp.File, maxBytes)
+	if reason != "" {
+		attachment.UnavailableReason = reason
 		return attachment
 	}
 	contentType := mime.TypeByExtension(ext)
@@ -215,6 +207,23 @@ func (c *FeishuChannel) ResolveReplyAttachment(
 	attachment.Size = n
 	attachment.UnavailableReason = ""
 	return attachment
+}
+
+// Close the file before registration. The caller owns its directory, scope
+// and removal until the media store accepts it.
+func writeBoundedResource(ctx context.Context, out *os.File, src io.Reader, maxBytes int64) (int64, string) {
+	n, copyErr := io.Copy(out, io.LimitReader(&replyContextReader{ctx: ctx, reader: src}, maxBytes+1))
+	closeErr := out.Close()
+	switch {
+	case ctx.Err() != nil:
+		return 0, replyContextReason(ctx)
+	case copyErr != nil || closeErr != nil:
+		return 0, "unavailable"
+	case n > maxBytes:
+		return 0, "too-large"
+	default:
+		return n, ""
+	}
 }
 
 func (c *FeishuChannel) fetchBoundedMessageResource(

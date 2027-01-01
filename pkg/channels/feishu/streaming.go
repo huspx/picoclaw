@@ -3,10 +3,10 @@
 package feishu
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
@@ -17,6 +17,12 @@ const (
 	defaultStreamThrottleSeconds = 1
 	defaultStreamMinGrowthChars  = 20
 )
+
+// Finalization and explicit Cancel need their own cleanup budget. CloseTurn
+// already receives a bounded context from the agent and must keep its deadline.
+func streamCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+}
 
 // BeginStream is lazy: the first model request may contain only tool calls.
 func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channels.Streamer, error) {
@@ -45,7 +51,7 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 		logger.DebugCF("feishu", "Thread reply selected", map[string]any{
 			"channel": c.Name(), "turn_id": turnID, "chat_id": chatID, "live_fallback": live,
 			"reply_to": opts.replyToMessageID, "root_id": target.Raw["root_id"], "ordinary": ordinary,
-			"thread_id": cmp.Or(target.TopicID, target.Raw["thread_id"]),
+			"thread_id": target.ThreadID(),
 		})
 		if ordinary {
 			return nil, fmt.Errorf("feishu: using ordinary thread reply")
