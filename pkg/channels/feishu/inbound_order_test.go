@@ -81,11 +81,12 @@ func TestFeishuInboundMergeDedupAndDisabled(t *testing.T) {
 
 func TestFeishuInboundMergeTimeoutKeepsFollowingText(t *testing.T) {
 	for _, next := range []string{"supplement", "/new", "/reset title", "/session another", "/ws other", "/model abc"} {
-		t.Run(next, func(t *testing.T) { testFeishuInputAfterDownload(t, next) })
+		t.Run(next, func(t *testing.T) { testFeishuInputAfterDownload(t, next, false) })
 	}
+	t.Run("answer before new", func(t *testing.T) { testFeishuInputAfterDownload(t, "/new", true) })
 }
 
-func testFeishuInputAfterDownload(t *testing.T, next string) {
+func testFeishuInputAfterDownload(t *testing.T, next string, answering bool) {
 	t.Helper()
 	entered := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,13 +104,15 @@ func testFeishuInputAfterDownload(t *testing.T, next string) {
 	defer server.Close()
 	ch, b := mergeTestChannel(t, true, server.URL)
 	ch.inboundOrder.downloadTimeout = 300 * time.Millisecond
+	if answering {
+		b.SetInboundControlCheck(func(in bus.InboundContext, _ string) bool { return in.MessageID == "slow" })
+	}
+	slow := mergeEvent("slow", "file", `{"file_key":"key","file_name":"log.txt"}`)
+	slow.Event.Message.ParentId = strPtr("source")
 	firstDone := make(chan struct{})
 	go func() {
 		defer close(firstDone)
-		_ = ch.handleMessageReceive(
-			context.Background(),
-			mergeEvent("slow", "file", `{"file_key":"key","file_name":"log.txt"}`),
-		)
+		_ = ch.handleMessageReceive(context.Background(), slow)
 	}()
 	select {
 	case <-entered:
@@ -123,7 +126,8 @@ func testFeishuInputAfterDownload(t *testing.T, next string) {
 	}()
 	first, second := mergeReceive(t, b), mergeReceive(t, b)
 	if first.MessageID != "slow" || first.Content != "log.txt [attachment unavailable]" ||
-		second.Content != next {
+		second.Content != next || first.Context.ReceivedAt.IsZero() != answering ||
+		first.Context.Raw["merge_download_timeout"] != "true" {
 		t.Fatalf("timed out input lost or reordered: %+v, %+v", first, second)
 	}
 	<-firstDone

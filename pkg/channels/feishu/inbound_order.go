@@ -172,8 +172,9 @@ func (o *feishuInboundOrder) stop(ctx context.Context) error {
 }
 
 type feishuPreparedInbound struct {
-	media   []string
-	replyID string
+	media    []string
+	replyID  string
+	timedOut bool
 }
 
 // State changes must not overtake an earlier attachment. Queries, approvals
@@ -219,9 +220,11 @@ func (c *FeishuChannel) handleMergeInbound(
 		content = cleaned
 	}
 	cmd, _ := commands.CommandName(content)
-	control := !orderedControl(cmd) &&
-		(commands.HasCommandPrefix(content) || (c.config.CardMenu && isMenuCommand(content)) ||
-			c.BypassInboundMerge(in, content))
+	// An attachment answering a pending question must keep its place ahead
+	// of /new even though the answer itself bypasses collection.
+	bypass := c.BypassInboundMerge(in, content)
+	control := messageType == larkim.MsgTypeText && !orderedControl(cmd) &&
+		(commands.HasCommandPrefix(content) || (c.config.CardMenu && isMenuCommand(content)) || bypass)
 	stop := cmd == "stop"
 	topic := in.TopicID
 	if thread, _ := c.threadPolicy(&in); thread && topic == "" {
@@ -255,7 +258,7 @@ func (c *FeishuChannel) handleMergeInbound(
 		}
 		return true
 	}
-	if messageID != "" && senderInfo.PlatformID != "unknown" && cmd == "" {
+	if messageID != "" && senderInfo.PlatformID != "unknown" && cmd == "" && !bypass {
 		in.ReceivedAt = slot.received
 	}
 
@@ -294,6 +297,9 @@ func (c *FeishuChannel) handleMergeInbound(
 	}
 	if in.ReplyToMessageID != "" && cmd == "" {
 		in.Raw["merge_pending_quote"] = "true"
+		if prepared.timedOut {
+			in.Raw["merge_download_timeout"] = "true"
+		}
 	}
 	if canceled {
 		if in.ChatType == "group" {
@@ -397,6 +403,6 @@ func (c *FeishuChannel) prepareOrderedMedia(
 	case result := <-results:
 		return result
 	case <-workCtx.Done():
-		return feishuPreparedInbound{}
+		return feishuPreparedInbound{timedOut: true}
 	}
 }

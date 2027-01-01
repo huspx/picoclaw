@@ -289,9 +289,10 @@ func (c *inboundCollector) receive(msg bus.InboundMessage) {
 		return
 	}
 
-	// Approval decisions must bypass the session queue: the active turn
-	// is blocked waiting for them.
-	if !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
+	// Replays already passed approval handling on receipt. A queued "yes"
+	// must not answer a newer prompt or leave the head permanently claimed.
+	replaying := al.pendingInbound.claimedSession(msg.Context.Raw["queue_id"]) != ""
+	if !replaying && !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
 		(al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg)) {
 		return
 	}
@@ -307,7 +308,7 @@ func (c *inboundCollector) receive(msg bus.InboundMessage) {
 	}
 	// A durable head already passed collection and manual input handling.
 	// It must be acknowledged by a worker even if the binding changed.
-	if al.pendingInbound.claimedSession(msg.Context.Raw["queue_id"]) != "" {
+	if replaying {
 		al.dispatchInbound(runCtx, msg, target)
 		return
 	}
@@ -320,9 +321,11 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 	source := al.pendingInbound.claimedSession(queueID)
 	// During the handoff between workers the session may briefly be idle.
 	// A fresh input must not get ahead of an already queued command.
-	if source == "" && channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu &&
-		al.pendingInbound.hasPending(sessionKey) && msg.Context.Raw[metadataKeyGroupAutoReply] != "true" {
-		if !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content) {
+	feishu := channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu
+	command := !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content)
+	if source == "" && feishu && al.pendingInbound.hasPending(sessionKey) &&
+		msg.Context.Raw[metadataKeyGroupAutoReply] != "true" {
+		if command {
 			if cmd, _ := commands.CommandName(msg.Content); cmd != "stop" {
 				al.dispatchBusyCommand(runCtx, msg, target)
 				return
@@ -340,10 +343,11 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 	// during turn setup. Each placeholder has a unique turnID to prevent
 	// cross-worker cleanup issues.
 	placeholder := &turnState{
-		turnID: makePendingTurnID(sessionKey, al.turnSeq.Add(1)),
-		phase:  TurnPhaseSetup,
+		turnID:         makePendingTurnID(sessionKey, al.turnSeq.Add(1)),
+		phase:          TurnPhaseSetup,
+		pendingCommand: feishu && command,
 	}
-	if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+	if current, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
 		if source != "" {
 			al.pendingInbound.deferClaim(queueID, sessionKey)
 			al.wakePendingInbound(sessionKey)
@@ -358,9 +362,14 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			return
 		}
 
-		if !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content) &&
-			channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+		if feishu && command {
 			al.dispatchBusyCommand(runCtx, msg, target)
+			return
+		}
+		// A reserved local command can change the binding before the worker
+		// starts. Replay subsequent inputs with a freshly resolved target.
+		if feishu && current.(*turnState).pendingCommand {
+			al.queueBusyInput(runCtx, msg, sessionKey)
 			return
 		}
 
@@ -381,7 +390,7 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		msg = al.prepareInboundMessageForAgent(runCtx, msg)
 		// Another turn is already active (or reserved) for this session — enqueue
 		var steeringInbound *bus.InboundContext
-		if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
+		if feishu {
 			steeringInbound = &msg.Context
 		}
 		if err := al.enqueueSteeringMessageWithContext(sessionKey, agentID, providers.Message{

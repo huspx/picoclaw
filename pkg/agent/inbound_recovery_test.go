@@ -10,6 +10,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 func TestInboundRecoveryDegradesExpiredSegmentsIndividually(t *testing.T) {
@@ -43,9 +44,21 @@ func TestInboundRecoveryDegradesExpiredSegmentsIndividually(t *testing.T) {
 		t.Fatalf("segments = %#v", got.Context.Segments)
 	}
 	for _, s := range got.Context.Segments {
-		if !strings.Contains(s.Content, "[Attachment 2 unavailable: unavailable]") {
+		if !strings.Contains(s.Content, "[Unavailable attachment in this message: unavailable]") {
 			t.Fatalf("missing degradation: %q", s.Content)
 		}
+	}
+	prepared, _ := al.prepareInboundSegments(t.Context(), got)
+	history := []providers.Message{
+		{Role: "user", Content: prepared.Content, Media: prepared.Media, NumberedMedia: true},
+	}
+	resolved := resolveMediaRefs(history, store, 1024, len(history))
+	if len(resolved) != 1 || !strings.Contains(resolved[0].Content, "[Attachments: 2]") ||
+		strings.Contains(
+			resolved[0].Content,
+			"Attachment 2 unavailable",
+		) || !strings.Contains(resolved[0].Content, path) {
+		t.Fatalf("ambiguous attachment numbering: %+v", resolved)
 	}
 	if msg.Context.Segments[0].Content != "first" {
 		t.Fatal("original segment mutated")
@@ -63,7 +76,7 @@ func TestInboundRecoveryCollectedSingleDegrades(t *testing.T) {
 		Media:   []string{"media://old"},
 	}
 	got := al.recoverInboundMedia(context.Background(), msg)
-	if len(got.Media) != 0 || !strings.Contains(got.Content, "[Attachment 1 unavailable: unavailable]") {
+	if len(got.Media) != 0 || !strings.Contains(got.Content, "[Unavailable attachment in this message: unavailable]") {
 		t.Fatalf("result: %+v", got)
 	}
 }

@@ -107,7 +107,7 @@ func (al *AgentLoop) recoverInboundMedia(ctx context.Context, msg bus.InboundMes
 					if j < len(reasons) && reasons[j] != "" {
 						reason = reasons[j]
 					}
-					segment.Content += fmt.Sprintf("\n[Attachment %d unavailable: %s]", j+1, reason)
+					segment.Content += fmt.Sprintf("\n[Unavailable attachment in this message: %s]", reason)
 					continue
 				}
 			}

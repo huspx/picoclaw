@@ -243,6 +243,7 @@ type turnState struct {
 	providerCancel        context.CancelFunc
 	turnCancel            context.CancelFunc
 	steeringFeedbackDone  chan struct{}
+	pendingCommand        bool // Immutable while the command owns the session placeholder.
 
 	restorePointHistory []providers.Message
 	restorePointSummary string

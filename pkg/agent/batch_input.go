@@ -32,6 +32,10 @@ func (al *AgentLoop) handleBatchInput(msg *bus.InboundMessage, sessionKey string
 	if al == nil || al.batchInput == nil || msg == nil {
 		return false, ""
 	}
+	// Manual batches retain only user text, never the provenance of tool callbacks.
+	if strings.HasPrefix(msg.Context.SenderID, asyncFollowUpSenderPrefix) {
+		return false, ""
+	}
 	content := strings.TrimSpace(msg.Content)
 	if content == "" {
 		return false, ""

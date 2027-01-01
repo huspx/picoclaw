@@ -198,7 +198,8 @@ func (r steeringRoute) matches(other steeringRoute) bool {
 	}
 	// Injection only carries providers.Message. Preserve the original sender,
 	// resource authorization and reply target by reserving a separate turn.
-	if needsReplyAttachment(a) || needsReplyAttachment(b) || len(a.Segments) != 0 || len(b.Segments) != 0 {
+	if needsReplyAttachment(a) || needsReplyAttachment(b) || len(a.Segments) != 0 || len(b.Segments) != 0 ||
+		a.Raw[ambiguousMemorySourceKey] != b.Raw[ambiguousMemorySourceKey] {
 		return false
 	}
 	if (!a.ReceivedAt.IsZero() || !b.ReceivedAt.IsZero()) &&

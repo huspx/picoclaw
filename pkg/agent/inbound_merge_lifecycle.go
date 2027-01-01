@@ -42,6 +42,11 @@ func (al *AgentLoop) resolveMergedQuote(ctx context.Context, msg *bus.InboundMes
 		}); ok {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
+			// A timed-out download may still be registering files. Its eventual
+			// ReleaseAll owns the original scope, never the anchor's new quote.
+			if in.Raw["merge_download_timeout"] == "true" {
+				msg.MediaScope = channels.BuildMediaScope(in.Channel, in.ChatID, "")
+			}
 			in.ReplyReference = resolver.ResolveMergedQuote(ctx, *in, msg.MediaScope)
 		}
 	}

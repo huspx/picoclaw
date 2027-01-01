@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 func TestBusyFeishuCommandReplay(t *testing.T) {
@@ -181,6 +182,162 @@ func TestFeishuQueueResolvesBindingInOrder(t *testing.T) {
 				t.Fatalf("unacked: %+v", remaining)
 			}
 		})
+	}
+}
+
+func TestFeishuSteerWaitsForReservedSessionSwitch(t *testing.T) {
+	al, b := newThreadTestLoop(t, mergeEnabledSettings, &configuredStreamingProvider{})
+	al.cfg.Channels["office"].MessageMode = config.MessageModeSteer
+	collector := inboundCollector{loop: al, ctx: t.Context()}
+	defer collector.shutdown()
+	switchMsg, next := mergeReceipt("switch", time.Time{}), mergeReceipt("next", time.Now())
+	switchMsg.Content = "/new"
+	switchMsg.Context.ChatType, next.Context.ChatType = "direct", "direct"
+	before, err := al.resolveMessageTarget(switchMsg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sem := al.getWorkerSem()
+	for range cap(sem) {
+		sem <- struct{}{}
+	}
+	collector.receive(switchMsg)
+	collector.receive(next)
+	for range cap(sem) {
+		<-sem
+	}
+	expectThreadReply(t, b, next)
+	expectThreadReply(t, b, switchMsg)
+	select {
+	case replay := <-b.InboundChan():
+		collector.receive(replay)
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing post-switch input")
+	}
+	select {
+	case out := <-b.OutboundChan():
+		assertFeishuDeliveryTarget(t, out.Context, next.Context)
+		if out.SessionKey == "" || out.SessionKey == before.sessionKey {
+			t.Fatal("post-switch input reached the old session")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reply in new session")
+	}
+}
+
+func TestQueuedTextCannotAnswerLaterApproval(t *testing.T) {
+	al, b := newThreadTestLoop(t, mergeEnabledSettings, &configuredStreamingProvider{})
+	msg := mergeReceipt("yes", time.Time{})
+	target, err := al.resolveMessageTarget(msg)
+	if err != nil || !al.enqueuePendingInbound(target.sessionKey, msg) {
+		t.Fatalf("queue input: %v", err)
+	}
+	approval := &pendingApproval{
+		id: "later", channel: msg.Channel, chatID: msg.ChatID, senderID: msg.SenderID,
+		decision: make(chan ApprovalDecision, 1),
+	}
+	al.pendingApprovals.put(approval)
+	collector := inboundCollector{loop: al, ctx: t.Context()}
+	defer collector.shutdown()
+	al.drainPendingInbound(target.sessionKey)
+	select {
+	case replay := <-b.InboundChan():
+		collector.receive(replay)
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing queued input")
+	}
+	expectThreadReply(t, b, msg)
+	if al.pendingApprovals.get(approval.id) == nil || al.pendingInbound.hasPending(target.sessionKey) {
+		t.Fatal("replay consumed a later approval or stalled the queue")
+	}
+}
+
+func TestMergedFollowUpKeepsSourceAcrossBatchAndSteering(t *testing.T) {
+	al, _ := newThreadTestLoop(t, mergeEnabledSettings, &configuredStreamingProvider{})
+	parent := &turnState{channel: "office", chatID: "chat", sessionKey: "session"}
+	in := &bus.InboundContext{Channel: "office", ChatID: "chat", ChatType: "direct"}
+	parent.opts.Dispatch.InboundContext = in
+	ordinary := asyncFollowUpInboundMessage(parent, "task", "ordinary")
+	in.Segments = []bus.InboundSegment{{MessageID: "one"}, {MessageID: "two"}}
+	merged := asyncFollowUpInboundMessage(parent, "task", "merged result")
+	user := bus.InboundMessage{Context: bus.InboundContext{ChatType: "direct"}}
+	for _, text := range []string{"/batch", "user text"} {
+		user.Content = text
+		if handled, _ := al.handleBatchInput(&user, parent.sessionKey); !handled {
+			t.Fatalf("batch rejected %s", text)
+		}
+	}
+	if handled, _ := al.handleBatchInput(&merged, parent.sessionKey); handled {
+		t.Fatal("async result entered a user batch")
+	}
+	user.Content = "/send"
+	if handled, _ := al.handleBatchInput(&user, parent.sessionKey); handled || user.Content != "user text" {
+		t.Fatalf("batch contaminated: %s", user.Content)
+	}
+	parent.opts.Dispatch.InboundContext = &ordinary.Context
+	if err := al.enqueueSteeringMessageWithContext(parent.sessionKey, "main",
+		providers.Message{Role: "user", Content: merged.Content}, &merged.Context); err != nil {
+		t.Fatal(err)
+	}
+	if len(al.dequeueSteeringForTurn(parent, false)) != 0 {
+		t.Fatal("merged callback was injected into unrestricted turn")
+	}
+	entries := al.steering.dequeueEntries(parent.sessionKey, false)
+	if len(entries) != 1 {
+		t.Fatal("missing isolated callback")
+	}
+	parent.opts.Dispatch.InboundContext = entries[0].route.inbound
+	if !ambiguousMemoryTurnSource(parent) || shouldAutoExtractMemory(parent) {
+		t.Fatal("callback lost its memory restrictions")
+	}
+}
+
+type mergedQuoteChannel struct {
+	fakeChannel
+	store media.MediaStore
+	path  string
+}
+
+func (c *mergedQuoteChannel) ResolveMergedQuote(
+	_ context.Context,
+	in bus.InboundContext,
+	scope string,
+) *bus.ReplyReference {
+	ref, err := c.store.Store(c.path, media.MediaMeta{}, scope)
+	if err != nil {
+		return nil
+	}
+	return &bus.ReplyReference{MessageID: in.ReplyToMessageID, Images: []string{ref}}
+}
+
+func TestTimedOutDownloadCannotReleaseMergedQuote(t *testing.T) {
+	store := media.NewFileMediaStore()
+	ch := &mergedQuoteChannel{store: store, path: filepath.Join(t.TempDir(), "quoted.jpg")}
+	if err := os.WriteFile(ch.path, []byte("quoted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	al := &AgentLoop{channelManager: &gateTestChannelManager{channels: map[string]channels.Channel{"office": ch}}}
+	msg := mergeReceipt("anchor", time.Now())
+	msg.Context.ReplyToMessageID = "quoted"
+	msg.Context.Raw["merge_pending_quote"] = "true"
+	msg.Context.Raw["merge_download_timeout"] = "true"
+	msg.MediaScope = "timed-out"
+	al.resolveMergedQuote(t.Context(), &msg)
+	if err := store.ReleaseAll("timed-out"); err != nil {
+		t.Fatal(err)
+	}
+	if msg.Context.ReplyReference == nil || len(msg.Context.ReplyReference.Images) != 1 {
+		t.Fatal("missing quote")
+	}
+	ref := msg.Context.ReplyReference.Images[0]
+	if _, err := store.Resolve(ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReleaseAll(msg.MediaScope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Resolve(ref); err == nil {
+		t.Fatal("quote still registered after release")
 	}
 }
 
