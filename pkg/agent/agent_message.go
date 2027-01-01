@@ -164,9 +164,15 @@ func (al *AgentLoop) prepareInboundMessageForAgent(
 	msg bus.InboundMessage,
 ) bus.InboundMessage {
 	msg = bus.NormalizeInboundMessage(msg)
+	msg = al.recoverInboundMedia(ctx, msg)
+	al.resolveMergedQuote(ctx, &msg)
 
 	var hadAudio bool
-	msg, hadAudio = al.transcribeAudioInMessage(ctx, msg)
+	if len(msg.Context.Segments) > 1 {
+		msg, hadAudio = al.prepareInboundSegments(ctx, msg)
+	} else {
+		msg, hadAudio = al.transcribeAudioInMessage(ctx, msg)
+	}
 
 	// For audio messages the placeholder was deferred by the channel.
 	// Now that transcription (and optional feedback) is done, send it.
@@ -189,11 +195,16 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 func (al *AgentLoop) processRoutedMessage(
 	ctx context.Context, msg bus.InboundMessage, target *messageTarget, delivery *turnDelivery,
 ) (string, error) {
+	if len(msg.Context.Segments) > 1 && !validInboundSegmentMedia(msg) {
+		return "", fmt.Errorf("invalid inbound segment media ranges")
+	}
 	msg = al.prepareInboundMessageForAgent(ctx, msg)
 
 	// Add message preview to log (show full content for error messages)
 	var logContent string
-	if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
+	if len(msg.Context.Segments) > 1 {
+		logContent = "[merged input]"
+	} else if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
 		logContent = msg.Content // Full content for errors
 	} else {
 		logContent = utils.Truncate(msg.Content, 80)
@@ -228,7 +239,9 @@ func (al *AgentLoop) processRoutedMessage(
 		delivery.msg.SessionKey = sessionKey
 	}
 	msg.SessionKey = sessionKey
-	msg = al.applyPendingQuestionAnswer(msg, sessionKey)
+	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+		msg = al.applyPendingQuestionAnswer(msg, sessionKey)
+	}
 
 	// Local commands return before runAgentLoop can populate the delivery target.
 	localReply := func(text string) (string, error) {
@@ -240,8 +253,10 @@ func (al *AgentLoop) processRoutedMessage(
 
 	// Batch input (/batch, /send, /cancel) is handled before ordinary command
 	// dispatch; /send rewrites Content and falls through as a normal turn.
-	if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
-		return localReply(reply)
+	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+		if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
+			return localReply(reply)
+		}
 	}
 	if !al.isIncognitoSession(sessionKey) {
 		al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
@@ -285,8 +300,10 @@ func (al *AgentLoop) processRoutedMessage(
 
 	// context-dependent commands check their own Runtime fields and report
 	// "unavailable" when the required capability is nil.
-	if response, handled := al.handleCommand(ctx, msg, agent, &opts); handled {
-		return localReply(response)
+	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+		if response, handled := al.handleCommand(ctx, msg, agent, &opts); handled {
+			return localReply(response)
+		}
 	}
 
 	if pending := al.takePendingSkills(opts.Dispatch.SessionKey); len(pending) > 0 {

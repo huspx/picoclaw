@@ -30,6 +30,7 @@ type queuedInbound struct {
 	ID       string             `json:"id,omitempty"`
 	Message  bus.InboundMessage `json:"message"`
 	QueuedAt time.Time          `json:"queued_at"`
+	restored bool
 }
 
 type busyQueueFile struct {
@@ -43,7 +44,8 @@ type busyQueueFile struct {
 type busyQueue struct {
 	mu       sync.Mutex
 	items    map[string][]queuedInbound
-	inflight map[string]bool
+	inflight map[string]string // claimed ID -> original queue key
+	waiting  map[string]string // original queue -> busy session after a binding change
 	path     string
 	loaded   bool
 }
@@ -61,7 +63,8 @@ func newBusyQueueID() string {
 func newBusyQueue(path ...string) *busyQueue {
 	q := &busyQueue{
 		items:    make(map[string][]queuedInbound),
-		inflight: make(map[string]bool),
+		inflight: make(map[string]string),
+		waiting:  make(map[string]string),
 	}
 	if len(path) > 0 {
 		q.path = strings.TrimSpace(path[0])
@@ -107,6 +110,7 @@ func (q *busyQueue) ensureLoadedLocked() {
 			if item.ID == "" {
 				item.ID = newBusyQueueID()
 			}
+			item.restored = true
 			q.items[sessionKey] = append(q.items[sessionKey], item)
 		}
 	}
@@ -190,15 +194,13 @@ func (q *busyQueue) push(sessionKey string, msg bus.InboundMessage) (bool, error
 func (q *busyQueue) claimSessionLocked(sessionKey string) []queuedInbound {
 	q.ensureLoadedLocked()
 	items := q.items[sessionKey]
-	claimed := make([]queuedInbound, 0, len(items))
-	for _, item := range items {
-		if q.inflight[item.ID] {
-			continue
-		}
-		q.inflight[item.ID] = true
-		claimed = append(claimed, item)
+	if len(items) == 0 || q.inflight[items[0].ID] != "" || q.waiting[sessionKey] != "" {
+		return nil
 	}
-	return claimed
+	// Never publish behind a claimed head. In particular /new must finish
+	// before the next item resolves its session binding.
+	q.inflight[items[0].ID] = sessionKey
+	return []queuedInbound{items[0]}
 }
 
 func (q *busyQueue) claimAll() map[string][]queuedInbound {
@@ -217,7 +219,41 @@ func (q *busyQueue) claimAll() map[string][]queuedInbound {
 func (q *busyQueue) claimSession(sessionKey string) []queuedInbound {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.claimSessionLocked(sessionKey)
+	items := q.claimSessionLocked(sessionKey)
+	for source, target := range q.waiting {
+		if target == sessionKey {
+			delete(q.waiting, source)
+			items = append(items, q.claimSessionLocked(source)...)
+		}
+	}
+	return items
+}
+
+func (q *busyQueue) claimedSession(id string) string {
+	if id == "" || q == nil {
+		return ""
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.inflight[id]
+}
+
+func (q *busyQueue) hasPending(key string) bool {
+	if q == nil {
+		return false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items[key]) != 0
+}
+
+func (q *busyQueue) deferClaim(id, target string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if source := q.inflight[id]; source != "" && source != target {
+		q.waiting[source] = target
+	}
+	delete(q.inflight, id)
 }
 
 func (q *busyQueue) ack(sessionKey, id string) error {
@@ -258,7 +294,8 @@ func (q *busyQueue) clear() {
 	defer q.mu.Unlock()
 	q.loaded = true
 	q.items = make(map[string][]queuedInbound)
-	q.inflight = make(map[string]bool)
+	q.inflight = make(map[string]string)
+	q.waiting = make(map[string]string)
 	_ = q.persistLocked(q.items)
 }
 
@@ -285,6 +322,7 @@ func (q *busyQueue) load() map[string][]bus.InboundMessage {
 
 func queuedPublishMessage(item queuedInbound, restored bool) bus.InboundMessage {
 	msg := item.Message
+	msg.Context.ReceivedAt = time.Time{}
 	// Delivery metadata belongs to this attempt, not the stored item or its
 	// concurrently published queue receipt.
 	msg.Context.Raw = cloneStringMap(item.Message.Context.Raw)
@@ -292,7 +330,7 @@ func queuedPublishMessage(item queuedInbound, restored bool) bus.InboundMessage 
 		msg.Context.Raw = map[string]string{}
 	}
 	msg.Context.Raw["queue_id"] = item.ID
-	if restored {
+	if restored || item.restored {
 		msg.Context.Raw["queue_restored"] = "true"
 	}
 	return msg
@@ -333,92 +371,35 @@ func (al *AgentLoop) enqueuePendingInbound(sessionKey string, msg bus.InboundMes
 	return ok
 }
 
-// restorePendingInbound republishes messages persisted by a previous process.
-// Each item is claimed by stable ID and acked individually; failures stay in
-// the queue and concurrently pushed messages are never cleared.
+// Publication reserves the head. Only a worker with a session and a
+// semaphore slot can acknowledge it. A busy replay keeps its original ID,
+// timestamp and position, including when the queue is full.
+func (al *AgentLoop) publishClaim(ctx context.Context, item queuedInbound, restored bool) {
+	msg := queuedPublishMessage(item, restored)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := al.bus.PublishInbound(ctx, msg); err != nil {
+		al.pendingInbound.releaseClaim(item.ID)
+		logger.WarnCF("agent", "Failed to publish queued inbound message", map[string]any{
+			"channel": msg.Channel, "queue_id": item.ID, "error": err.Error(),
+		})
+	}
+}
+
 func (al *AgentLoop) restorePendingInbound(ctx context.Context, claimed map[string][]queuedInbound) {
-	for sessionKey, items := range claimed {
+	for _, items := range claimed {
 		for _, item := range items {
-			msg := queuedPublishMessage(item, true)
-			pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := al.bus.PublishInbound(pubCtx, msg)
-			cancel()
-			if err != nil {
-				al.pendingInbound.releaseClaim(item.ID)
-				logger.WarnCF("agent", "Failed to restore queued inbound message", map[string]any{
-					"channel":     msg.Channel,
-					"chat_id":     msg.ChatID,
-					"session_key": sessionKey,
-					"queue_id":    item.ID,
-					"error":       err.Error(),
-				})
-				continue
-			}
-			if ackErr := al.pendingInbound.ack(sessionKey, item.ID); ackErr != nil {
-				al.pendingInbound.releaseClaim(item.ID)
-				logger.WarnCF("agent", "Restored queued inbound message but failed to ack it", map[string]any{
-					"session_key": sessionKey,
-					"queue_id":    item.ID,
-					"error":       ackErr.Error(),
-				})
-				continue
-			}
-			logger.InfoCF("agent", "Restored queued inbound message", map[string]any{
-				"channel":     msg.Channel,
-				"chat_id":     msg.ChatID,
-				"session_key": sessionKey,
-				"queue_id":    item.ID,
-			})
+			al.publishClaim(ctx, item, true)
 		}
 	}
 }
 
-// drainPendingInbound republishes queued messages after the active turn ends.
-// Publishing through the bus preserves the normal routing, history and command
-// handling path instead of injecting raw provider messages. Items are claimed
-// and acked individually so failures stay durable.
 func (al *AgentLoop) drainPendingInbound(sessionKey string) {
 	if al == nil || al.pendingInbound == nil {
 		return
 	}
-	items := al.pendingInbound.claimSession(sessionKey)
-	if len(items) == 0 {
-		return
-	}
-	// The caller has already released the session state; republishing now lets
-	// the receive loop claim the session normally instead of bouncing back into
-	// the busy queue.
-	for _, item := range items {
-		msg := queuedPublishMessage(item, false)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := al.bus.PublishInbound(ctx, msg)
-		cancel()
-		if err != nil {
-			al.pendingInbound.releaseClaim(item.ID)
-			logger.WarnCF("agent", "Failed to release queued inbound message", map[string]any{
-				"channel":     msg.Channel,
-				"chat_id":     msg.ChatID,
-				"session_key": sessionKey,
-				"queue_id":    item.ID,
-				"error":       err.Error(),
-			})
-			continue
-		}
-		if ackErr := al.pendingInbound.ack(sessionKey, item.ID); ackErr != nil {
-			al.pendingInbound.releaseClaim(item.ID)
-			logger.WarnCF("agent", "Released queued inbound message but failed to ack it", map[string]any{
-				"session_key": sessionKey,
-				"queue_id":    item.ID,
-				"error":       ackErr.Error(),
-			})
-			continue
-		}
-		logger.InfoCF("agent", "Released queued inbound message", map[string]any{
-			"channel":     msg.Channel,
-			"chat_id":     msg.ChatID,
-			"session_key": sessionKey,
-			"queue_id":    item.ID,
-		})
+	for _, item := range al.pendingInbound.claimSession(sessionKey) {
+		al.publishClaim(context.Background(), item, false)
 	}
 }
 

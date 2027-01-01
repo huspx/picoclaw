@@ -44,22 +44,35 @@ type PromptMetadataProvider interface {
 type toolCtxKey struct{ name string }
 
 var (
-	ctxKeyChannel          = &toolCtxKey{"channel"}
-	ctxKeyChannelType      = &toolCtxKey{"channelType"}
-	ctxKeyChatID           = &toolCtxKey{"chatID"}
-	ctxKeyChatKind         = &toolCtxKey{"chatKind"}
-	ctxKeyDomainID         = &toolCtxKey{"domainID"}
-	ctxKeyOwnerPrincipalID = &toolCtxKey{"ownerPrincipalID"}
-	ctxKeyActorID          = &toolCtxKey{"actorID"}
-	ctxKeyMessageID        = &toolCtxKey{"messageID"}
-	ctxKeyReplyToMessageID = &toolCtxKey{"replyToMessageID"}
-	ctxKeyAgentID          = &toolCtxKey{"agentID"}
-	ctxKeySessionKey       = &toolCtxKey{"sessionKey"}
-	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
-	ctxKeyApprovedCWD      = &toolCtxKey{"approvedCWD"}
-	ctxKeyIncognito        = &toolCtxKey{"incognito"}
-	ctxKeyMessageProgress  = &toolCtxKey{"messageProgress"}
+	ctxKeyChannel               = &toolCtxKey{"channel"}
+	ctxKeyChannelType           = &toolCtxKey{"channelType"}
+	ctxKeyChatID                = &toolCtxKey{"chatID"}
+	ctxKeyChatKind              = &toolCtxKey{"chatKind"}
+	ctxKeyDomainID              = &toolCtxKey{"domainID"}
+	ctxKeyOwnerPrincipalID      = &toolCtxKey{"ownerPrincipalID"}
+	ctxKeyActorID               = &toolCtxKey{"actorID"}
+	ctxKeyMessageID             = &toolCtxKey{"messageID"}
+	ctxKeyReplyToMessageID      = &toolCtxKey{"replyToMessageID"}
+	ctxKeyAgentID               = &toolCtxKey{"agentID"}
+	ctxKeySessionKey            = &toolCtxKey{"sessionKey"}
+	ctxKeySessionScope          = &toolCtxKey{"sessionScope"}
+	ctxKeyApprovedCWD           = &toolCtxKey{"approvedCWD"}
+	ctxKeyIncognito             = &toolCtxKey{"incognito"}
+	ctxKeyMessageProgress       = &toolCtxKey{"messageProgress"}
+	ctxKeyAmbiguousMemorySource = &toolCtxKey{"ambiguousMemorySource"}
 )
+
+// WithAmbiguousMemorySource marks a turn whose model output cannot be attributed
+// to one inbound event. The mark is inherited by nested tool executions.
+func WithAmbiguousMemorySource(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKeyAmbiguousMemorySource, true)
+}
+
+// AmbiguousMemorySource reports whether model-authored memory has multiple sources.
+func AmbiguousMemorySource(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxKeyAmbiguousMemorySource).(bool)
+	return v
+}
 
 // WithMessageProgress attaches the host's request-scoped progress receiver.
 // The receiver reports whether the progress was included in a display.

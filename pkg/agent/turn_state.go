@@ -242,6 +242,8 @@ type turnState struct {
 	hardAbort             bool
 	providerCancel        context.CancelFunc
 	turnCancel            context.CancelFunc
+	steeringFeedbackDone  chan struct{}
+	pendingCommand        bool // Immutable while the command owns the session placeholder.
 
 	restorePointHistory []providers.Message
 	restorePointSummary string
@@ -377,9 +379,13 @@ func (al *AgentLoop) releaseSessionTurnState(sessionKey string, expected *turnSt
 		al.activeTurnStates.Delete(sessionKey)
 		return
 	}
-	if actual, ok := al.activeTurnStates.Load(sessionKey); ok && actual == expected {
-		al.activeTurnStates.Delete(sessionKey)
+	al.activeTurnStates.CompareAndDelete(sessionKey, expected)
+	expected.mu.Lock()
+	if expected.steeringFeedbackDone != nil {
+		close(expected.steeringFeedbackDone)
+		expected.steeringFeedbackDone = nil
 	}
+	expected.mu.Unlock()
 }
 
 func (al *AgentLoop) getActiveTurnState(sessionKey string) *turnState {

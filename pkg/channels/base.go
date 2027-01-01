@@ -664,6 +664,24 @@ func (c *BaseChannel) HandleMessageWithContext(
 		grouphistory.CaptureInboundMessage(c.name, msg, c.mediaStore)
 	}
 
+	if msg.Context.ReceivedAt.IsZero() {
+		c.StartInboundFeedback(ctx, msg)
+	}
+	if err := c.bus.PublishInbound(ctx, msg); err != nil {
+		logger.ErrorCF("channels", "Failed to publish inbound message", map[string]any{
+			"channel": c.name,
+			"chat_id": deliveryChatID,
+			"error":   err.Error(),
+		})
+		return err
+	}
+	return nil
+}
+
+// StartInboundFeedback runs once for the message that owns the reply. Group
+// history is captured separately, before any coalescing of authorized inputs.
+func (c *BaseChannel) StartInboundFeedback(ctx context.Context, msg bus.InboundMessage) {
+	deliveryChatID, content := msg.ChatID, msg.Content
 	// Auto-trigger typing indicator, message reaction, and placeholder before publishing.
 	// Each capability is independent — all three may fire for the same message.
 	// Note: even when streaming is available, we still show typing + placeholder on inbound.
@@ -703,16 +721,13 @@ func (c *BaseChannel) HandleMessageWithContext(
 			}
 		}
 	}
+}
 
-	if err := c.bus.PublishInbound(ctx, msg); err != nil {
-		logger.ErrorCF("channels", "Failed to publish inbound message", map[string]any{
-			"channel": c.name,
-			"chat_id": deliveryChatID,
-			"error":   err.Error(),
-		})
-		return err
-	}
-	return nil
+// BypassInboundMerge checks live interaction state before an attachment can
+// delay a control message. Only the agent loop consumes the actual answer.
+func (c *BaseChannel) BypassInboundMerge(in bus.InboundContext, content string) bool {
+	in.Channel = c.name
+	return c.bus != nil && c.bus.IsInboundControl(in, content)
 }
 
 // HandleInboundContext publishes a normalized inbound message using only the

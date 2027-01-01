@@ -198,7 +198,12 @@ func (r steeringRoute) matches(other steeringRoute) bool {
 	}
 	// Injection only carries providers.Message. Preserve the original sender,
 	// resource authorization and reply target by reserving a separate turn.
-	if needsReplyAttachment(a) || needsReplyAttachment(b) {
+	if needsReplyAttachment(a) || needsReplyAttachment(b) || len(a.Segments) != 0 || len(b.Segments) != 0 ||
+		a.Raw[ambiguousMemorySourceKey] != b.Raw[ambiguousMemorySourceKey] {
+		return false
+	}
+	if (!a.ReceivedAt.IsZero() || !b.ReceivedAt.IsZero()) &&
+		(!sameMergeSource(a, b) || mergeReplyID(a) != mergeReplyID(b)) {
 		return false
 	}
 	if a.Channel != b.Channel || a.ChatID != b.ChatID || r.threaded != other.threaded {
@@ -445,7 +450,7 @@ func (al *AgentLoop) continueWithSteeringMessages(
 	}
 	if inbound != nil {
 		dispatch.InboundContext = inbound
-		if len(steeringMsgs) == 1 && needsReplyAttachment(inbound) {
+		if len(steeringMsgs) == 1 && (needsReplyAttachment(inbound) || len(inbound.Segments) > 0) {
 			dispatch.UserMessage = steeringMsgs[0].Content
 			dispatch.Media = steeringMsgs[0].Media
 			steeringMsgs = nil

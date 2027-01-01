@@ -601,6 +601,16 @@ func (al *AgentLoop) tryHandleApprovalCommand(msg bus.InboundMessage) bool {
 	return true
 }
 
+func approvalTextDecision(text string) (approved, recognized bool) {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "批准", "同意", "yes", "approve", "ok":
+		return true, true
+	case "拒绝", "不同意", "no", "reject":
+		return false, true
+	}
+	return false, false
+}
+
 // tryHandleApprovalText resolves the text fallback (numbered-button channels
 // that reject custom keyboards). When multiple approvals are pending for the
 // same sender in a chat, blind text approval is refused and the IDs are listed.
@@ -608,14 +618,8 @@ func (al *AgentLoop) tryHandleApprovalText(msg bus.InboundMessage) bool {
 	if al == nil || al.pendingApprovals == nil {
 		return false
 	}
-	text := strings.ToLower(strings.TrimSpace(msg.Content))
-	var approved bool
-	switch text {
-	case "批准", "同意", "yes", "approve", "ok":
-		approved = true
-	case "拒绝", "不同意", "no", "reject":
-		approved = false
-	default:
+	approved, ok := approvalTextDecision(msg.Content)
+	if !ok {
 		return false
 	}
 	list := al.pendingApprovals.listChat(msg.Channel, msg.ChatID, msg.SenderID)

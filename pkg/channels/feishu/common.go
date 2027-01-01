@@ -3,6 +3,7 @@ package feishu
 import (
 	"encoding/json"
 	"regexp"
+	"sort"
 	"strings"
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -105,9 +106,14 @@ func extractPostImageKeys(rawContent string) []string {
 	}
 
 	// Localized format: {"zh_cn": {"title":"...", "content":[[...]]}, ...}
-	for _, raw := range post {
+	locales := make([]string, 0, len(post))
+	for key := range post {
+		locales = append(locales, key)
+	}
+	sort.Strings(locales)
+	for _, key := range locales {
 		var locale map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &locale); err != nil {
+		if err := json.Unmarshal(post[key], &locale); err != nil {
 			continue
 		}
 		contentRaw, ok := locale["content"]
@@ -193,9 +199,14 @@ func extractImageKeysRecursive(v any, feishuKeys, externalURLs *[]string) {
 				}
 			}
 		}
-		// Recurse into all nested structures
-		for _, child := range val {
-			extractImageKeysRecursive(child, feishuKeys, externalURLs)
+		// Object order is unspecified; arrays retain their original order.
+		keys := make([]string, 0, len(val))
+		for key := range val {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			extractImageKeysRecursive(val[key], feishuKeys, externalURLs)
 		}
 	case []any:
 		for _, item := range val {

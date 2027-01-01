@@ -17,6 +17,7 @@ import { Field, KeyInput, SwitchCardField } from "@/components/shared-form"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
+import { FeishuInboundMergeField } from "./feishu-inbound-merge-field"
 import { FeishuInlineImagesField } from "./feishu-inline-images-field"
 import { FeishuReplyAttachmentsField } from "./feishu-reply-attachments-field"
 import { FeishuStreamingFields } from "./feishu-streaming-fields"
@@ -60,6 +61,7 @@ const OBJECT_FIELDS = new Set([
   "allow_origins",
   "groups",
   "streaming",
+  "inbound_merge",
 ])
 
 function formatLabel(key: string): string {
@@ -398,6 +400,14 @@ export function GenericForm({
 
             {feishuChannel && !hiddenFieldSet.has("inline_images") && (
               <FeishuInlineImagesField config={config} onChange={onChange} />
+            )}
+
+            {feishuChannel && !hiddenFieldSet.has("inbound_merge") && (
+              <FeishuInboundMergeField
+                config={config}
+                onChange={onChange}
+                error={fieldErrors.inbound_merge}
+              />
             )}
 
             {feishuStreaming && (

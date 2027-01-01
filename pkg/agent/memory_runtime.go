@@ -252,6 +252,13 @@ func (al *AgentLoop) extractMemoryAsync(
 	source memstore.ExtractSource,
 	userText string,
 ) {
+	al.extractMemorySourceAsync(workspace, cfg, source, userText, "", 0, 0)
+}
+
+func (al *AgentLoop) extractMemorySourceAsync(
+	workspace string, cfg config.MemoryConfig, source memstore.ExtractSource,
+	userText, parent string, start, end int,
+) {
 	if !cfg.Enabled || !cfg.AutoExtract || strings.TrimSpace(userText) == "" {
 		return
 	}
@@ -264,7 +271,13 @@ func (al *AgentLoop) extractMemoryAsync(
 		return
 	}
 	materialize := func(ctx context.Context) {
-		jobID, err := store.EnqueueExtractionJob(ctx, source, userText)
+		var jobID string
+		var err error
+		if parent == "" {
+			jobID, err = store.EnqueueExtractionJob(ctx, source, userText)
+		} else {
+			jobID, err = store.EnqueueExtractionSegmentJob(ctx, source, parent, start, end)
+		}
 		if err != nil {
 			logger.DebugCF("memory", "extraction enqueue failed", map[string]any{"error": err.Error()})
 			return

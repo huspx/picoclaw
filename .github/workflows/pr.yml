@@ -94,7 +94,7 @@ jobs:
             ./pkg/memstore ./pkg/statebackup ./pkg/memory ./pkg/grouphistory \
             ./pkg/cron ./pkg/config ./pkg/gateway ./web/backend/api
           PICOCLAW_HOME="$tmp_home" CGO_ENABLED=1 go test -race -tags stdjson,goolm -count=1 -timeout=120s \
-            -run 'ReplyAttachment|ReplyResource|ReplyReference|Inline' \
+            -run 'ReplyAttachment|ReplyResource|ReplyReference|Inline|InboundMerge|FeishuSteering|FeishuDelivery' \
             ./pkg/agent ./pkg/bus ./pkg/channels ./pkg/channels/feishu ./pkg/tools ./pkg/tools/fs ./pkg/tools/shared ./pkg/tools/integration
 
   web:

@@ -49,6 +49,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		currentTurnStart = len(messages) - 1
 	}
 
+	markNumberedInboundMedia(messages, currentTurnStart, ts.opts.Dispatch.InboundContext)
 	messages = resolveMediaRefs(messages, p.MediaStore, maxMediaSize, currentTurnStart, imagePolicyFromConfig(p.Cfg))
 
 	if !ts.opts.NoHistory {
@@ -105,6 +106,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			if turnHasUserInput(ts) {
 				currentTurnStart = len(messages) - 1
 			}
+			markNumberedInboundMedia(messages, currentTurnStart, ts.opts.Dispatch.InboundContext)
 			messages = resolveMediaRefs(
 				messages,
 				p.MediaStore,
@@ -139,6 +141,8 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			rootContent = "[quoted message]"
 		}
 		rootMsg := userPromptMessage(rootContent, ts.media)
+		rootMsg.NumberedMedia = ts.opts.Dispatch.InboundContext != nil &&
+			len(ts.opts.Dispatch.InboundContext.Segments) > 1
 		if len(rootMsg.Media) > 0 {
 			ts.agent.Sessions.AddFullMessage(ts.sessionKey, rootMsg)
 		} else {
@@ -188,6 +192,12 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	exec.usedLight = usedLight
 
 	return exec, nil
+}
+
+func markNumberedInboundMedia(messages []providers.Message, currentTurnStart int, inbound *bus.InboundContext) {
+	if inbound != nil && len(inbound.Segments) > 1 && currentTurnStart < len(messages) {
+		messages[currentTurnStart].NumberedMedia = true
+	}
 }
 
 func buildRoutingMessageInput(

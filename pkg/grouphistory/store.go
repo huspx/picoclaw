@@ -114,12 +114,13 @@ type Inbound struct {
 
 // Query selects archived messages or files.
 type Query struct {
-	Kind    string // messages | files
-	From    time.Time
-	To      time.Time
-	Keyword string
-	Cursor  string
-	Limit   int
+	Kind              string // messages | files
+	From              time.Time
+	To                time.Time
+	Keyword           string
+	Cursor            string
+	Limit             int
+	ExcludeMessageIDs []string
 }
 
 // Message is one query result.

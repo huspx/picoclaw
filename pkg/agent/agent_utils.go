@@ -59,6 +59,9 @@ func outboundContextFromInbound(
 	// Quoted content is inbound-only. Never copy it into outbound messages,
 	// event metadata, or channel delivery payloads.
 	outboundCtx.ReplyReference = nil
+	outboundCtx.Segments = nil
+	outboundCtx.Collected = false
+	outboundCtx.ReceivedAt = time.Time{}
 	if outboundCtx.Channel == "" {
 		outboundCtx.Channel = channel
 	}

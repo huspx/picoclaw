@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -918,7 +919,35 @@ func applyTelegramStreamingEnvCompat(target any) {
 	}
 }
 
+// UnmarshalJSON applies defaults only to omitted fields, preserving explicit zeroes.
+func (c *FeishuInboundMergeConfig) UnmarshalJSON(data []byte) error {
+	type plain FeishuInboundMergeConfig
+	value := plain{QuietMS: 1500, MaxWaitMS: 5000, MaxMessages: 10}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	*c = FeishuInboundMergeConfig(value)
+	return c.validate()
+}
+
+func (c *FeishuInboundMergeConfig) validate() error {
+	if c.QuietMS < 200 || c.QuietMS > c.MaxWaitMS || c.MaxWaitMS > 10000 {
+		return fmt.Errorf("inbound_merge requires 200 <= quiet_ms <= max_wait_ms <= 10000")
+	}
+	if c.MaxMessages < 2 || c.MaxMessages > 20 {
+		return fmt.Errorf("inbound_merge.max_messages must be between 2 and 20")
+	}
+	return nil
+}
+
 func validateFeishuFallback(name string, settings *FeishuSettings) error {
+	if settings.InboundMerge != nil {
+		if err := settings.InboundMerge.validate(); err != nil {
+			return fmt.Errorf("channel %q settings.%w", name, err)
+		}
+	}
 	switch settings.LiveFallback {
 	case "", "card", "messages":
 		return nil

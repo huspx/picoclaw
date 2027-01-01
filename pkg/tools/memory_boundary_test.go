@@ -22,7 +22,7 @@ func TestMemoryToolBoundaryProposalOnlyFromAllowedWebChat(t *testing.T) {
 		WithChannels(nil, false).
 		WithBoundaryProposalChannels([]string{"webchat"})
 
-	res := tool.Execute(boundaryToolContext("webchat", "pico"), map[string]any{
+	res := tool.Execute(toolshared.WithAmbiguousMemorySource(boundaryToolContext("webchat", "pico")), map[string]any{
 		"action": "add", "text": "以后不要在公开渠道提亲密称呼", "layer": "boundary",
 	})
 	if res.IsError {

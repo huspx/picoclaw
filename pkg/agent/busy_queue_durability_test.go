@@ -85,6 +85,12 @@ func TestRestartBacklogExcludesLiveQueueAndLeavesOriginalContextUntouched(t *tes
 		t.Fatalf("restored live message %s", extra.MessageID)
 	default:
 	}
+	if next := q.claimSession("session"); len(next) != 0 {
+		t.Fatalf("live input overtook unaccepted restart item: %+v", next)
+	}
+	if err := q.ack("session", backlog["session"][0].ID); err != nil {
+		t.Fatal(err)
+	}
 	remaining := q.claimSession("session")
 	if len(remaining) != 1 || remaining[0].Message.MessageID != live.MessageID {
 		t.Fatal("live message did not remain queued")

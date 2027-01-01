@@ -178,6 +178,29 @@ If Feishu explicitly rejects native progress creation, `live_fallback` selects `
 - `assistant_center_card` sends the command menu card after `/new`.
 - With the channel-level `voice_enabled` switch on, transcribed voice input asks the model to answer through `send_tts`; if TTS is unavailable it falls back to text.
 
+## Collect consecutive messages
+
+To send a question, a screenshot and a log file as one request, enable automatic collection in the bot's channel settings. This is off by default. The following object belongs under `channels.<id>.settings`.
+
+```json
+{
+  "inbound_merge": {
+    "enabled": true,
+    "quiet_ms": 1500,
+    "max_wait_ms": 5000,
+    "max_messages": 10
+  }
+}
+```
+
+In an idle session, the first eligible message anchors the reply. Each new message resets the quiet period. The bot submits when the quiet period ends, the maximum wait from the first message expires, or the message limit is reached, whichever comes first. Set `200 ≤ quiet_ms ≤ max_wait_ms ≤ 10000` and 2–20 messages. With the defaults, four messages at 0, 1, 2 and 3 seconds are submitted together at 4.5 seconds if ready. Downloads, queuing and delivery can take longer. Attachments that arrive too late are handled separately.
+
+Only messages from the same sender, bot, tenant, chat and topic can join. Each group message needs its own trigger. A new quote or a new top-level topic stays separate. Use `/stop` in the same conversation to cancel a pending collection. Approvals, answers to questions, commands and manual `/batch` input bypass collection. Busy sessions follow the existing queue or steering policy.
+
+Each bot can hold 64 open collections. When full it submits the one due soonest. A crash may lose messages still being collected. Turn off `inbound_merge.enabled` to restore per-message handling.
+
+`/new` and `/session` wait for earlier downloads from the same sender. On restart the bot tries to retrieve queued attachments from Feishu and marks any unverifiable attachment as unavailable. Memory extraction keeps voice transcripts with their original messages. Send a fact separately if you want the bot to add or correct it directly.
+
 ## Place charts in the final answer
 
 Enable **Inline images** for the Feishu bot (`channels.<id>.settings.inline_images`, off by default). Enable streaming for both the model and the channel, allow `message` for the chat, and set `tools.message.media_enabled` to `true`. Use `step_push_mode=card`. A thread routed to CardKit before `live` starts also works. Native `live`, `messages` and ordinary non-streaming replies reject registration without sending an attachment.

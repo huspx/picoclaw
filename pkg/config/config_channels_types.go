@@ -69,13 +69,14 @@ type FeishuSettings struct {
 	IsLark              bool                `json:"is_lark"                     yaml:"-"                            env:"PICOCLAW_CHANNELS_FEISHU_IS_LARK"`
 	Streaming           StreamingConfig     `json:"streaming,omitzero"          yaml:"-"`
 	// StepPushMode selects how task progress is shown: messages, card, live.
-	StepPushMode     string `json:"step_push_mode,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
-	MessagesProgress bool   `json:"messages_progress,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_MESSAGES_PROGRESS"`
-	LiveFallback     string `json:"live_fallback,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_LIVE_FALLBACK"`
-	ReplyInThread    bool   `json:"reply_in_thread,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
-	ReplyAttachments bool   `json:"reply_attachments,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_ATTACHMENTS"`
-	InlineImages     bool   `json:"inline_images,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_INLINE_IMAGES"`
-	CardMenu         bool   `json:"card_menu,omitempty"         yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
+	StepPushMode     string                    `json:"step_push_mode,omitempty"    yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_STEP_PUSH_MODE"`
+	MessagesProgress bool                      `json:"messages_progress,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_MESSAGES_PROGRESS"`
+	LiveFallback     string                    `json:"live_fallback,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_LIVE_FALLBACK"`
+	ReplyInThread    bool                      `json:"reply_in_thread,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_IN_THREAD"`
+	ReplyAttachments bool                      `json:"reply_attachments,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_ATTACHMENTS"`
+	InlineImages     bool                      `json:"inline_images,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_INLINE_IMAGES"`
+	InboundMerge     *FeishuInboundMergeConfig `json:"inbound_merge,omitempty"     yaml:"-"`
+	CardMenu         bool                      `json:"card_menu,omitempty"         yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
 	// AutoTopicOnMention opens a thread when a group message mentions the bot
 	// and treats later messages in that thread as mentions.
 	AutoTopicOnMention bool `json:"auto_topic_on_mention,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_AUTO_TOPIC_ON_MENTION"`
@@ -88,6 +89,14 @@ type FeishuSettings struct {
 	VoiceEnabled  bool   `json:"voice_enabled,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
 	VoiceModel    string `json:"voice_model,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
 	VoiceTTSModel string `json:"voice_tts_model,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
+}
+
+// FeishuInboundMergeConfig controls the optional automatic input collection window.
+type FeishuInboundMergeConfig struct {
+	Enabled     bool `json:"enabled"`
+	QuietMS     int  `json:"quiet_ms"`
+	MaxWaitMS   int  `json:"max_wait_ms"`
+	MaxMessages int  `json:"max_messages"`
 }
 
 // ThreadPolicy keeps steering batches and outbound delivery on the same Feishu target.

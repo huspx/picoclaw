@@ -114,6 +114,8 @@ type AgentLoop struct {
 	runCancelMu     sync.Mutex
 	runCtx          context.Context
 	runCancel       context.CancelFunc
+	mergeFlush      chan chan struct{}
+	mergeDone       chan struct{}
 	shutdownOnce    sync.Once
 
 	reloadFunc func() error
@@ -225,6 +227,13 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 	idleTicker := time.NewTicker(100 * time.Millisecond)
 	defer idleTicker.Stop()
+	collector := inboundCollector{loop: al, ctx: runCtx}
+	flush, done := make(chan chan struct{}), make(chan struct{})
+	al.runCancelMu.Lock()
+	al.mergeFlush, al.mergeDone = flush, done
+	al.runCancelMu.Unlock()
+	defer close(done)
+	defer collector.shutdown()
 
 	for {
 		select {
@@ -234,212 +243,277 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			if !al.running.Load() {
 				return nil
 			}
+		case ack := <-flush:
+			collector.drainReady()
+			collector.flushAll(al.isWorkerStopping())
+			close(ack)
+		case <-collector.tick:
+			// A control already waiting in the inbox wins a timer tie. Limit
+			// the lookahead so a busy inbox cannot starve expired windows.
+			select {
+			case msg, ok := <-al.bus.InboundChan():
+				if !ok {
+					return nil
+				}
+				collector.receive(msg)
+			default:
+			}
+			collector.expire(time.Now())
 		case msg, ok := <-al.bus.InboundChan():
 			if !ok {
 				return nil
 			}
-
-			// Auto-reply candidates are evaluated asynchronously off the inbound
-			// loop and never reserve the session or a worker slot. A triggered
-			// candidate is republished as a normal inbound message so it goes
-			// through the regular routing and queue rules.
-			if msg.Context.AutoReplyCandidate {
-				if !al.goTracked(trackedAuxWorker, func() {
-					al.dispatchGroupAutoReplyCandidate(runCtx, msg)
-				}) {
-					continue
-				}
-				continue
-			}
-
-			// Approval decisions must bypass the session queue: the active turn
-			// is blocked waiting for them.
-			if al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg) {
-				continue
-			}
-
-			if msg.Channel == "system" {
-				al.processMessageSync(runCtx, msg)
-				continue
-			}
-			target, routeErr := al.resolveMessageTarget(msg)
-			if routeErr != nil {
-				al.maybePublishError(runCtx, &msg, msg.SessionKey, routeErr)
-				continue
-			}
-			sessionKey, agentID := target.sessionKey, target.agent.ID
-
-			// Atomically claim the session key with a unique placeholder sentinel
-			// to prevent a TOCTOU race where multiple messages for the same session
-			// pass the Load check before either registers.
-			// The placeholder ensures GetActiveTurnBySession() never returns nil
-			// during turn setup. Each placeholder has a unique turnID to prevent
-			// cross-worker cleanup issues.
-			placeholder := &turnState{
-				turnID: makePendingTurnID(sessionKey, al.turnSeq.Add(1)),
-				phase:  TurnPhaseSetup,
-			}
-			if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
-				if msg.Context.Raw != nil && msg.Context.Raw[metadataKeyGroupAutoReply] == "true" {
-					al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
-					continue
-				}
-				if al.tryHandleStopCommand(runCtx, msg, sessionKey) {
-					continue
-				}
-
-				msg = al.prepareInboundMessageForAgent(runCtx, msg)
-
-				// Queue mode keeps the message intact and runs it as a new
-				// turn after the active one; steering remains the default.
-				if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
-					isBusyQueueEligible(msg.Content) {
-					if al.enqueuePendingInbound(sessionKey, msg) {
-						receipt := bottext.T(al.botLanguage(), "queue.receipt")
-						if !isSilentStopRequest(msg) {
-							al.publishInboundResponse(runCtx, &msg, sessionKey, receipt)
-						}
-						continue
-					}
-					logger.WarnCF("agent", "Busy queue full; falling back to steering", map[string]any{
-						"channel":     msg.Channel,
-						"chat_id":     msg.ChatID,
-						"session_key": sessionKey,
-					})
-				}
-
-				// Another turn is already active (or reserved) for this session — enqueue
-				var steeringInbound *bus.InboundContext
-				if channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu {
-					steeringInbound = &msg.Context
-				}
-				if err := al.enqueueSteeringMessageWithContext(sessionKey, agentID, providers.Message{
-					Role:    "user",
-					Content: msg.Content,
-					Media:   append([]string(nil), msg.Media...),
-				}, steeringInbound); err != nil {
-					logger.WarnCF("agent", "Failed to enqueue steering message",
-						map[string]any{
-							"error":       err.Error(),
-							"channel":     msg.Channel,
-							"chat_id":     msg.ChatID,
-							"session_key": sessionKey,
-						})
-				}
-				continue
-			}
-
-			// Session claimed — spawn a worker goroutine that acquires a semaphore
-			// slot. The goroutine is spawned immediately so the main loop keeps
-			// draining the inbound channel. The goroutine blocks on the semaphore.
-			// Capture the semaphore channel so acquire and release always pair on
-			// the same channel even if ReloadProviderAndConfig rebuilds workerSem.
-			sem := al.getWorkerSem()
-			started := al.goTracked(trackedTurnWorker, func() {
-				m := msg
-				ph := placeholder
-				workerSem := sem
-				var releaseSession bool
-				// Acquire semaphore slot (blocks if at capacity)
-				select {
-				case workerSem <- struct{}{}:
-					// Got slot, start worker. If shutdown already began while
-					// this worker was queued on the semaphore, leave pending
-					// messages durable and skip starting a new turn.
-					if al.isWorkerStopping() {
-						<-workerSem
-						al.releaseSessionTurnState(sessionKey, ph)
-						return
-					}
-				case <-runCtx.Done():
-					// Context canceled while waiting for a slot — clean up the
-					// placeholder to prevent session-level deadlock.
-					al.releaseSessionTurnState(sessionKey, ph)
-					return
-				}
-
-				// Safety-net cleanup: if the placeholder was never replaced by a real
-				// turnState (e.g., error before runTurn), delete it here. When runTurn
-				// completes normally, clearActiveTurn deletes the real turnState and
-				// this becomes a no-op (the key is already gone).
-				defer func() {
-					if releaseSession {
-						// Conditional delete: only remove the entry if it still points
-						// to our placeholder. A new message may have claimed the slot
-						// between the panic and this defer.
-						if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-							if ts, ok := actual.(*turnState); ok && ts == ph {
-								al.releaseSessionTurnState(sessionKey, ts)
-							}
-						}
-					} else if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-						if ts, ok := actual.(*turnState); ok && strings.HasPrefix(ts.turnID, pendingTurnPrefix) {
-							// Placeholder still present — runTurn never replaced it.
-							al.releaseSessionTurnState(sessionKey, ts)
-						}
-					}
-					// Drain only when no newer turn owns this session. The active
-					// turn already cleared its state before this defer runs.
-					if !al.isWorkerStopping() {
-						if _, active := al.activeTurnStates.Load(sessionKey); !active {
-							al.drainPendingInbound(sessionKey)
-						}
-					}
-				}()
-
-				defer func() {
-					if r := recover(); r != nil {
-						releaseSession = true
-						logger.RecoverPanicNoExit(r)
-						logger.ErrorCF("agent", "Worker goroutine panicked",
-							map[string]any{
-								"session_key": sessionKey,
-								"channel":     m.Channel,
-								"chat_id":     m.ChatID,
-								"panic":       fmt.Sprintf("%v", r),
-							})
-					}
-				}()
-				defer func() { <-workerSem }() // Release slot
-
-				if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
-					if m.Context.Raw == nil || m.Context.Raw[metadataKeyGroupAutoReply] != "true" {
-						al.groupAutoReply.RecordExplicitReply(groupAutoReplyKey(m.Channel, m.ChatID))
-					}
-				}
-
-				if al.channelManager != nil {
-					defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)
-				}
-
-				al.markTurnStart(m, sessionKey)
-				defer al.markTurnEnd(sessionKey)
-
-				if al.takePendingStop(sessionKey) {
-					al.releaseSessionTurnState(sessionKey, nil)
-					al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
-					return
-				}
-
-				al.runTurnWithSteering(runCtx, m, target)
-			})
-			if !started {
-				al.releaseSessionTurnState(sessionKey, placeholder)
-			}
-
-			// TODO: Re-enable media cleanup after inbound media is properly consumed by the agent.
-			// Currently disabled because files are deleted before the LLM can access their content.
-			// defer func() {
-			// 	if al.mediaStore != nil && msg.MediaScope != "" {
-			// 		if releaseErr := al.mediaStore.ReleaseAll(msg.MediaScope); releaseErr != nil {
-			// 			logger.WarnCF("agent", "Failed to release media", map[string]any{
-			// 				"scope": msg.MediaScope,
-			// 				"error": releaseErr.Error(),
-			// 			})
-			// 		}
-			// 	}
-			// }()
+			collector.receive(msg)
 		}
+	}
+}
+
+func (c *inboundCollector) receive(msg bus.InboundMessage) {
+	al, runCtx := c.loop, c.ctx
+	if len(msg.Context.Segments) > 1 && !validInboundSegmentMedia(msg) {
+		logger.ErrorCF(
+			"agent",
+			"Invalid queued inbound media ranges",
+			map[string]any{"channel": msg.Channel, "message_id": msg.MessageID},
+		)
+		return
+	}
+	// Auto-reply candidates are evaluated asynchronously off the inbound
+	// loop and never reserve the session or a worker slot. A triggered
+	// candidate is republished as a normal inbound message so it goes
+	// through the regular routing and queue rules.
+	if msg.Context.AutoReplyCandidate {
+		al.goTracked(trackedAuxWorker, func() {
+			al.dispatchGroupAutoReplyCandidate(runCtx, msg)
+		})
+		return
+	}
+
+	// Replays already passed approval handling on receipt. A queued "yes"
+	// must not answer a newer prompt or leave the head permanently claimed.
+	replaying := al.pendingInbound.claimedSession(msg.Context.Raw["queue_id"]) != ""
+	if !replaying && !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
+		(al.tryHandleApprovalCommand(msg) || al.tryHandleApprovalText(msg)) {
+		return
+	}
+
+	if msg.Channel == "system" {
+		al.processMessageSync(runCtx, msg)
+		return
+	}
+	target, routeErr := al.resolveMessageTarget(msg)
+	if routeErr != nil {
+		al.maybePublishError(runCtx, &msg, msg.SessionKey, routeErr)
+		return
+	}
+	// A durable head already passed collection and manual input handling.
+	// It must be acknowledged by a worker even if the binding changed.
+	if replaying {
+		al.dispatchInbound(runCtx, msg, target)
+		return
+	}
+	c.accept(msg, target, time.Now())
+}
+
+func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMessage, target *messageTarget) {
+	sessionKey, agentID := target.sessionKey, target.agent.ID
+	queueID := msg.Context.Raw["queue_id"]
+	source := al.pendingInbound.claimedSession(queueID)
+	// During the handoff between workers the session may briefly be idle.
+	// A fresh input must not get ahead of an already queued command.
+	feishu := channelTypeForTurn(al.GetConfig(), msg.Channel) == config.ChannelFeishu
+	command := !msg.Context.Collected && len(msg.Context.Segments) == 0 && commands.HasCommandPrefix(msg.Content)
+	if source == "" && feishu && al.pendingInbound.hasPending(sessionKey) &&
+		msg.Context.Raw[metadataKeyGroupAutoReply] != "true" {
+		if command {
+			if cmd, _ := commands.CommandName(msg.Content); cmd != "stop" {
+				al.dispatchBusyCommand(runCtx, msg, target)
+				return
+			}
+		} else {
+			al.queueBusyInput(runCtx, msg, sessionKey)
+			return
+		}
+	}
+
+	// Atomically claim the session key with a unique placeholder sentinel
+	// to prevent a TOCTOU race where multiple messages for the same session
+	// pass the Load check before either registers.
+	// The placeholder ensures GetActiveTurnBySession() never returns nil
+	// during turn setup. Each placeholder has a unique turnID to prevent
+	// cross-worker cleanup issues.
+	placeholder := &turnState{
+		turnID:         makePendingTurnID(sessionKey, al.turnSeq.Add(1)),
+		phase:          TurnPhaseSetup,
+		pendingCommand: feishu && command,
+	}
+	if current, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+		if source != "" {
+			al.pendingInbound.deferClaim(queueID, sessionKey)
+			al.wakePendingInbound(sessionKey)
+			return
+		}
+		if msg.Context.Raw != nil && msg.Context.Raw[metadataKeyGroupAutoReply] == "true" {
+			al.groupAutoReply.RecordPassiveMessage(groupAutoReplyKey(msg.Channel, msg.ChatID))
+			return
+		}
+		if !msg.Context.Collected && len(msg.Context.Segments) == 0 &&
+			al.tryHandleStopCommand(runCtx, msg, sessionKey) {
+			return
+		}
+
+		if feishu && command {
+			al.dispatchBusyCommand(runCtx, msg, target)
+			return
+		}
+		// A reserved local command can change the binding before the worker
+		// starts. Replay subsequent inputs with a freshly resolved target.
+		if feishu && current.(*turnState).pendingCommand {
+			al.queueBusyInput(runCtx, msg, sessionKey)
+			return
+		}
+
+		// Queue mode keeps the message intact and runs it as a new
+		// turn after the active one; steering remains the default.
+		if al.busyMessageMode(msg.Channel) == config.MessageModeQueue &&
+			(msg.Context.Collected || len(msg.Context.Segments) > 0 || isBusyQueueEligible(msg.Content)) {
+			if al.queueBusyInput(runCtx, msg, sessionKey) {
+				return
+			}
+			logger.WarnCF("agent", "Busy queue full; falling back to steering", map[string]any{
+				"channel":     msg.Channel,
+				"chat_id":     msg.ChatID,
+				"session_key": sessionKey,
+			})
+		}
+
+		msg = al.prepareInboundMessageForAgent(runCtx, msg)
+		// Another turn is already active (or reserved) for this session — enqueue
+		var steeringInbound *bus.InboundContext
+		if feishu {
+			steeringInbound = &msg.Context
+		}
+		if err := al.enqueueSteeringMessageWithContext(sessionKey, agentID, providers.Message{
+			Role:    "user",
+			Content: msg.Content,
+			Media:   append([]string(nil), msg.Media...),
+		}, steeringInbound); err != nil {
+			logger.WarnCF("agent", "Failed to enqueue steering message",
+				map[string]any{
+					"error":       err.Error(),
+					"channel":     msg.Channel,
+					"chat_id":     msg.ChatID,
+					"session_key": sessionKey,
+				})
+			return
+		}
+		al.wakeIdleSteering(runCtx, msg, target)
+		al.feedbackForSteering(runCtx, msg, sessionKey)
+		return
+	}
+
+	// Session claimed — spawn a worker goroutine that acquires a semaphore
+	// slot. The goroutine is spawned immediately so the main loop keeps
+	// draining the inbound channel. The goroutine blocks on the semaphore.
+	// Capture the semaphore channel so acquire and release always pair on
+	// the same channel even if ReloadProviderAndConfig rebuilds workerSem.
+	sem := al.getWorkerSem()
+	started := al.goTracked(trackedTurnWorker, func() {
+		m := msg
+		ph := placeholder
+		workerSem := sem
+		// Acquire semaphore slot (blocks if at capacity)
+		select {
+		case workerSem <- struct{}{}:
+			// Got slot, start worker. If shutdown already began while
+			// this worker was queued on the semaphore, leave pending
+			// messages durable and skip starting a new turn.
+			if al.isWorkerStopping() {
+				<-workerSem
+				al.persistUnstartedMerge(sessionKey, m)
+				al.releaseSessionTurnState(sessionKey, ph)
+				return
+			}
+		case <-runCtx.Done():
+			// Context canceled while waiting for a slot — clean up the
+			// placeholder to prevent session-level deadlock.
+			al.persistUnstartedMerge(sessionKey, m)
+			al.releaseSessionTurnState(sessionKey, ph)
+			return
+		}
+
+		// Safety-net cleanup: if the placeholder was never replaced by a real
+		// turnState (e.g., error before runTurn), delete it here. When runTurn
+		// completes normally, clearActiveTurn deletes the real turnState and
+		// this becomes a no-op (the key is already gone).
+		defer func() {
+			al.releaseSessionTurnState(sessionKey, ph)
+			al.wakeIdleSteering(runCtx, m, target)
+			// Drain only when no newer turn owns this session. The active
+			// turn already cleared its state before this defer runs.
+			if !al.isWorkerStopping() {
+				if _, active := al.activeTurnStates.Load(sessionKey); !active {
+					al.drainPendingInbound(sessionKey)
+				}
+				if source != "" && source != sessionKey {
+					al.drainPendingInbound(source)
+				}
+			}
+		}()
+
+		defer func() {
+			if r := recover(); r != nil {
+				logger.RecoverPanicNoExit(r)
+				logger.ErrorCF("agent", "Worker goroutine panicked",
+					map[string]any{
+						"session_key": sessionKey,
+						"channel":     m.Channel,
+						"chat_id":     m.ChatID,
+						"panic":       fmt.Sprintf("%v", r),
+					})
+			}
+		}()
+		defer func() { <-workerSem }() // Release slot
+
+		if source != "" {
+			if err := al.pendingInbound.ack(source, queueID); err != nil {
+				// Keep the claim reserved until restart rather than executing
+				// without durable acknowledgement or looping on a failed disk.
+				logger.ErrorCF(
+					"agent",
+					"Failed to acknowledge queued input",
+					map[string]any{"queue_id": queueID, "error": err.Error()},
+				)
+				al.publishInboundResponse(runCtx, &m, sessionKey, bottext.T(al.botLanguage(), "unavailable"))
+				return
+			}
+		}
+
+		if ct := strings.ToLower(strings.TrimSpace(m.Context.ChatType)); ct == "group" || ct == "channel" {
+			if m.Context.Raw == nil || m.Context.Raw[metadataKeyGroupAutoReply] != "true" {
+				al.groupAutoReply.RecordExplicitReply(groupAutoReplyKey(m.Channel, m.ChatID))
+			}
+		}
+
+		if al.channelManager != nil {
+			defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)
+		}
+
+		al.markTurnStart(m, sessionKey)
+		defer al.markTurnEnd(sessionKey)
+
+		if al.takePendingStop(sessionKey) {
+			al.releaseSessionTurnState(sessionKey, ph)
+			al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
+			return
+		}
+
+		al.startMergeFeedback(runCtx, m)
+		al.runTurnWithSteering(runCtx, m, target)
+	})
+	if !started {
+		al.persistUnstartedMerge(sessionKey, msg)
+		al.releaseSessionTurnState(sessionKey, placeholder)
 	}
 }
 
@@ -469,6 +543,7 @@ func (al *AgentLoop) Close() {
 		al.cancelLifecycle()
 		al.sealTrackedWorkers()
 		drainCtx, cancel := context.WithTimeout(context.Background(), agentCloseDrainTimeout)
+		al.waitForInboundDrain(drainCtx)
 		if !al.waitForTrackedWorkers(drainCtx, false) {
 			logger.WarnCF(
 				"agent",

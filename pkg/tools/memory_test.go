@@ -12,6 +12,55 @@ import (
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
+func TestMemoryToolAmbiguousSourceBlocksDirectWrites(t *testing.T) {
+	workspace := t.TempDir()
+	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := toolshared.WithToolChatKind(toolshared.WithToolContext(context.Background(), "pico", "chat1"), "private")
+	tool := NewMemoryTool(workspace, "memory/memory.db", false).WithChannels(nil, false)
+	original, err := store.Add(
+		ctx,
+		memstore.AddInput{Text: "生日私密偏好", Layer: memstore.LayerProfile, Audience: "private"},
+	)
+	if err != nil || original.Entry == nil {
+		t.Fatalf("seed memory: %+v, %v", original, err)
+	}
+	merged := toolshared.WithAmbiguousMemorySource(ctx)
+	for _, args := range []map[string]any{
+		{"action": "add", "text": "ambiguous unique addition"},
+		{"action": "correct", "id": original.Entry.ID, "text": "ambiguous unique correction"},
+	} {
+		res := tool.Execute(merged, args)
+		if !res.IsError || !strings.Contains(res.ForLLM, "single attributable source") {
+			t.Fatalf("ambiguous %s: %+v", args["action"], res)
+		}
+	}
+	old, err := store.Get(ctx, original.Entry.ID)
+	if err != nil || old.Status != memstore.StatusActive || old.Text != "生日私密偏好" {
+		t.Fatalf("original changed: %+v, %v", old, err)
+	}
+	entries, err := store.List(ctx, memstore.SearchOptions{})
+	if err != nil || len(entries) != 1 || entries[0].ID != original.Entry.ID {
+		t.Fatalf("expected only the original after blocked writes: %+v, %v", entries, err)
+	}
+	res := tool.Execute(merged, map[string]any{"action": "search", "query": "生日"})
+	if res.IsError || !strings.Contains(res.ForLLM, original.Entry.Text) {
+		t.Fatalf("merged input cannot read existing memory: %+v", res)
+	}
+	res = tool.Execute(ctx, map[string]any{"action": "add", "text": "single source unique addition"})
+	if res.IsError {
+		t.Fatalf("single-source add failed: %s", res.ForLLM)
+	}
+	entries, err = store.List(ctx, memstore.SearchOptions{Query: "single source unique addition"})
+	if err != nil || len(entries) != 1 || entries[0].Text != "single source unique addition" ||
+		entries[0].Status != memstore.StatusActive {
+		t.Fatalf("single-source write missing: %+v, %v", entries, err)
+	}
+}
+
 func TestMemoryToolGroupChatCannotWriteOrReadPrivate(t *testing.T) {
 	workspace := t.TempDir()
 	store, err := memstore.Open(filepath.Join(workspace, "memory", "memory.db"))

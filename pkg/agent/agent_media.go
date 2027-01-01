@@ -9,6 +9,7 @@ package agent
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -56,6 +57,7 @@ func currentTurnMessages(messages []providers.Message, currentTurnStart int) []p
 // Only tool messages from the current turn may emit the synthetic user
 // follow-up; historical tool results stay as plain path-tagged history.
 // Non-image files always get path tags regardless of role.
+
 // Returns a new slice; original messages are not mutated.
 func resolveMediaRefs(
 	messages []providers.Message,
@@ -97,10 +99,20 @@ func resolveMediaRefs(
 		msg := m
 		resolved := make([]string, 0, len(m.Media))
 		var pathTags []string
+		// Numbering comes from trusted inbound metadata, not message text.
+		merged := m.Role == "user" && m.NumberedMedia
+		msg.NumberedMedia = false
+		var ordinalTags []string
 
-		for _, ref := range m.Media {
+		for mediaIndex, ref := range m.Media {
 			if !strings.HasPrefix(ref, "media://") {
 				resolved = append(resolved, ref)
+				if merged {
+					ordinalTags = append(
+						ordinalTags,
+						fmt.Sprintf("[Attachment %d: media item %d]", mediaIndex+1, len(resolved)),
+					)
+				}
 				continue
 			}
 
@@ -115,6 +127,9 @@ func resolveMediaRefs(
 				} else {
 					logger.WarnCF("agent", "Failed to resolve media ref", fields)
 				}
+				if merged {
+					ordinalTags = append(ordinalTags, fmt.Sprintf("[Attachment %d: unavailable]", mediaIndex+1))
+				}
 				continue
 			}
 
@@ -124,11 +139,19 @@ func resolveMediaRefs(
 					"path":  localPath,
 					"error": err.Error(),
 				})
+				if merged {
+					ordinalTags = append(ordinalTags, fmt.Sprintf("[Attachment %d: unavailable]", mediaIndex+1))
+				}
 				continue
 			}
 
 			mime := detectMIME(localPath, meta)
-			pathTags = append(pathTags, buildPathTag(mime, localPath))
+			pathTag := buildPathTag(mime, localPath)
+			if merged {
+				ordinalTags = append(ordinalTags, fmt.Sprintf("[Attachment %d] %s", mediaIndex+1, pathTag))
+			} else {
+				pathTags = append(pathTags, pathTag)
+			}
 
 			if m.Role == "tool" && idx >= currentTurnStart && strings.HasPrefix(mime, "image/") {
 				dataURL := encodeImageToDataURL(localPath, mime, info, maxSize, policy, budget)
@@ -139,6 +162,9 @@ func resolveMediaRefs(
 		}
 
 		msg.Media = resolved
+		if len(ordinalTags) > 0 {
+			msg.Content += "\n" + strings.Join(ordinalTags, "\n")
+		}
 		if len(pathTags) > 0 {
 			msg.Content = injectPathTags(msg.Content, pathTags)
 		}

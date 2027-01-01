@@ -19,6 +19,15 @@ import (
 // optional prompt injection. It returns "" when the archive is empty. The
 // block is quoted reference data, never instructions.
 func (s *Store) RecentContext(channel, scope, platformGroupID string, limit, maxChars int) (string, error) {
+	return s.RecentContextExcluding(channel, scope, platformGroupID, limit, maxChars, nil)
+}
+
+// RecentContextExcluding omits the supplied platform message IDs before applying the limit.
+func (s *Store) RecentContextExcluding(
+	channel, scope, platformGroupID string,
+	limit, maxChars int,
+	excluded []string,
+) (string, error) {
 	if s == nil {
 		return "", nil
 	}
@@ -31,7 +40,12 @@ func (s *Store) RecentContext(channel, scope, platformGroupID string, limit, max
 	if maxChars <= 0 {
 		maxChars = 4000
 	}
-	res, err := s.Query(channel, scope, platformGroupID, Query{Kind: "messages", Limit: limit})
+	res, err := s.Query(
+		channel,
+		scope,
+		platformGroupID,
+		Query{Kind: "messages", Limit: limit, ExcludeMessageIDs: excluded},
+	)
 	if err != nil {
 		return "", err
 	}
@@ -134,6 +148,12 @@ func (s *Store) Query(channel, scope, platformGroupID string, q Query) (Result, 
 	if cursorTime > 0 || cursorID > 0 {
 		where += " AND (m.sent_at < ? OR (m.sent_at = ? AND m.id < ?))"
 		args = append(args, cursorTime, cursorTime, cursorID)
+	}
+	// Exclude the live batch before pagination so older context still fills
+	// the requested page, even when the batch alone exceeds the page size.
+	for _, messageID := range q.ExcludeMessageIDs {
+		where += " AND m.platform_message_id <> ?"
+		args = append(args, messageID)
 	}
 	args = append(args, limit+1)
 	rows, err := s.db.Query(`SELECT m.id, m.platform_message_id, COALESCE(m.sender_id,''), COALESCE(m.sender_name,''),

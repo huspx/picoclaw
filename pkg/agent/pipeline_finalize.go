@@ -159,22 +159,57 @@ func (p *Pipeline) Finalize(
 	// Async follow-ups carry session-derived tool output without trusted
 	// domain/source provenance, so they are never auto-extracted.
 	if !ts.opts.NoHistory && shouldAutoExtractMemoryForConfig(ts, p.Cfg.Memory) {
-		nativeMessageID := strings.TrimSpace(ts.opts.Dispatch.MessageID())
-		if nativeMessageID == "" {
-			nativeMessageID = ts.turnID
-		}
-		originID := memstore.BuildOriginEventID(
-			ts.channel, ts.chatID, ts.sessionKey, nativeMessageID, "user")
-		turnAt := time.Now()
 		domainID := ts.opts.DomainID
 		if domainID == "" {
 			domainID = memstore.DomainLegacyUnassigned
 		}
-		p.al.extractMemoryAsync(ts.agent.Workspace, p.Cfg.Memory, memstore.ExtractSource{
-			EventID: originID, OriginRevision: 1, Backend: "jsonl",
-			Locator: ts.sessionKey, SessionKey: ts.sessionKey, MessageID: nativeMessageID,
-			Role: "user", EventAt: turnAt.UnixMilli(), DomainID: domainID,
-		}, ts.userMessage)
+		extract := func(messageID, content string, at time.Time, start, end int) {
+			originID := memstore.BuildOriginEventID(ts.channel, ts.chatID, ts.sessionKey, messageID, "user")
+			source := memstore.ExtractSource{
+				EventID: originID, OriginRevision: 1, Backend: "jsonl",
+				Locator: ts.sessionKey, SessionKey: ts.sessionKey, MessageID: messageID,
+				Role: "user", EventAt: at.UnixMilli(), DomainID: domainID,
+			}
+			if end > start {
+				p.al.extractMemorySourceAsync(
+					ts.agent.Workspace,
+					p.Cfg.Memory,
+					source,
+					content,
+					ts.userMessage,
+					start,
+					end,
+				)
+			} else {
+				p.al.extractMemoryAsync(ts.agent.Workspace, p.Cfg.Memory, source, content)
+			}
+		}
+		inbound := ts.opts.Dispatch.InboundContext
+		if inbound != nil && len(inbound.Segments) > 1 {
+			for _, segment := range inbound.Segments {
+				start := len(ts.userMessage) - segment.EvidenceStartFromEnd
+				end := len(ts.userMessage) - segment.EvidenceEndFromEnd
+				if start < 0 || end <= start || end > len(ts.userMessage) ||
+					strings.TrimSpace(segment.MessageID) == "" {
+					continue
+				}
+				content := ts.userMessage[start:end]
+				if strings.TrimSpace(content) == "" {
+					continue
+				}
+				at := segment.ReceivedAt
+				if at.IsZero() {
+					at = time.Now()
+				}
+				extract(segment.MessageID, content, at, start, end)
+			}
+		} else {
+			nativeMessageID := strings.TrimSpace(ts.opts.Dispatch.MessageID())
+			if nativeMessageID == "" {
+				nativeMessageID = ts.turnID
+			}
+			extract(nativeMessageID, ts.userMessage, time.Now(), 0, 0)
+		}
 	}
 
 	// Standalone turns have no outer publisher. Gateway and SendResponse turns

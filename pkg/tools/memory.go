@@ -380,6 +380,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 				"communication preference change proposed (plan %s); approve it in the dashboard memory page.",
 				plan.PlanID))
 		}
+		if toolshared.AmbiguousMemorySource(ctx) {
+			return ErrorResult("memory write requires a single attributable source")
+		}
 		res, err := svc.Add(ctx, mc, in)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("memory add failed: %v", err))
@@ -569,6 +572,9 @@ func (t *MemoryTool) Execute(ctx context.Context, args map[string]any) *ToolResu
 			return SilentResult(fmt.Sprintf(
 				"communication preference change proposed (plan %s); approve it in the dashboard memory page.",
 				plan.PlanID))
+		}
+		if toolshared.AmbiguousMemorySource(ctx) {
+			return ErrorResult("memory write requires a single attributable source")
 		}
 		res, err := svc.Correct(ctx, mc, id, in)
 		if err != nil {

@@ -178,8 +178,17 @@ func ValidateAll(cfg *Config) []string {
 		if err := ValidateDMPolicy(bc.DMPolicy); err != nil {
 			errs = append(errs, fmt.Sprintf("channel %q: %v", name, err))
 		}
-		if bc.Type == ChannelFeishu {
-			decoded, err := bc.GetDecoded()
+		if bc.Type == ChannelFeishu || (bc.Type == "" && name == ChannelFeishu) {
+			channel := bc
+			if bc.Type == "" {
+				// Match InitChannelList's map-key inference without changing the
+				// configuration being validated.
+				inferred := *bc
+				inferred.Type = name
+				inferred.extend = nil
+				channel = &inferred
+			}
+			decoded, err := channel.GetDecoded()
 			if err != nil {
 				errs = append(errs, err.Error())
 			} else if settings, ok := decoded.(*FeishuSettings); ok {

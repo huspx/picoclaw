@@ -123,38 +123,9 @@ func (c *FeishuChannel) ResolveReplyAttachment(
 		attachment.UnavailableReason = "not-found"
 		return attachment
 	}
-	req := larkim.NewGetMessageResourceReqBuilder().MessageId(targetID).FileKey(key).Type("file").Build()
-	resourceCtx := context.WithValue(ctx, replyReadLimitKey{}, maxBytes+1)
-	resp, err := c.client.Im.V1.MessageResource.Get(resourceCtx, req)
-	if err != nil {
-		attachment.UnavailableReason = replyContextReason(ctx)
-		return attachment
-	}
-	if resp == nil {
-		return attachment
-	}
-	if !resp.Success() {
-		c.invalidateTokenOnAuthError(resp.Code)
-		status := 0
-		if resp.ApiResp != nil {
-			status = resp.StatusCode
-		}
-		attachment.UnavailableReason = replyAPIReason(status, resp.Code)
-		return attachment
-	}
-	// Feishu can return a JSON error with HTTP 200 on the resource endpoint.
-	if resp.ApiResp != nil && resp.FileName == "" &&
-		strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json") {
-		var apiError struct {
-			Code int `json:"code"`
-		}
-		if json.Unmarshal(resp.RawBody, &apiError) == nil {
-			c.invalidateTokenOnAuthError(apiError.Code)
-			attachment.UnavailableReason = replyAPIReason(resp.StatusCode, apiError.Code)
-		}
-		return attachment
-	}
-	if resp.File == nil {
+	resp, reason := c.fetchBoundedMessageResource(ctx, targetID, key, "file", maxBytes)
+	if reason != "" {
+		attachment.UnavailableReason = reason
 		return attachment
 	}
 	if closer, ok := resp.File.(io.Closer); ok {
@@ -244,6 +215,44 @@ func (c *FeishuChannel) ResolveReplyAttachment(
 	attachment.Size = n
 	attachment.UnavailableReason = ""
 	return attachment
+}
+
+func (c *FeishuChannel) fetchBoundedMessageResource(
+	ctx context.Context,
+	messageID, key, kind string,
+	maxBytes int64,
+) (*larkim.GetMessageResourceResp, string) {
+	req := larkim.NewGetMessageResourceReqBuilder().MessageId(messageID).FileKey(key).Type(kind).Build()
+	resp, err := c.client.Im.V1.MessageResource.Get(context.WithValue(ctx, replyReadLimitKey{}, maxBytes+1), req)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, "timeout"
+	}
+	if err != nil || resp == nil {
+		return resp, "unavailable"
+	}
+	if !resp.Success() {
+		c.invalidateTokenOnAuthError(resp.Code)
+		status := 0
+		if resp.ApiResp != nil {
+			status = resp.StatusCode
+		}
+		return nil, replyAPIReason(status, resp.Code)
+	}
+	if resp.ApiResp != nil && resp.FileName == "" &&
+		strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json") {
+		var apiError struct {
+			Code int `json:"code"`
+		}
+		if json.Unmarshal(resp.RawBody, &apiError) == nil {
+			c.invalidateTokenOnAuthError(apiError.Code)
+			return nil, replyAPIReason(resp.StatusCode, apiError.Code)
+		}
+		return nil, "unavailable"
+	}
+	if resp.File == nil {
+		return nil, "unavailable"
+	}
+	return resp, ""
 }
 
 // The SDK buffers download responses. Limit its HTTP body before that buffering

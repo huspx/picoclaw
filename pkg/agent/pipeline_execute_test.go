@@ -4,14 +4,114 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
+
+type nestedMemoryTestTool struct {
+	registry *tools.ToolRegistry
+	memory   *tools.MemoryTool
+}
+
+func (t *nestedMemoryTestTool) Name() string               { return "nested_memory_test" }
+func (t *nestedMemoryTestTool) Description() string        { return "Execute a nested memory call" }
+func (t *nestedMemoryTestTool) Parameters() map[string]any { return t.memory.Parameters() }
+func (t *nestedMemoryTestTool) Execute(ctx context.Context, args map[string]any) *tools.ToolResult {
+	return t.registry.ExecuteWithContext(ctx, "memory", args, "pico", "chat1", nil)
+}
+
+func TestExecuteToolsMemorySourceAcrossNestedCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		tool      string
+		segments  []bus.InboundSegment
+		messageID string
+		async     bool
+		blocked   bool
+	}{
+		{name: "merged direct", tool: "memory", messageID: "ordinary-id", segments: []bus.InboundSegment{{MessageID: "one"}, {MessageID: "two"}}, blocked: true},
+		{name: "merged nested", tool: "nested_memory_test", messageID: "ordinary-id", segments: []bus.InboundSegment{{MessageID: "one"}, {MessageID: "two"}}, blocked: true},
+		{name: "merged async follow-up", tool: "memory", messageID: "ordinary-id", segments: []bus.InboundSegment{{MessageID: "one"}, {MessageID: "two"}}, async: true, blocked: true},
+		{name: "merged async nested", tool: "nested_memory_test", messageID: "ordinary-id", segments: []bus.InboundSegment{{MessageID: "one"}, {MessageID: "two"}}, async: true, blocked: true},
+		{name: "single spoofed id", tool: "memory", messageID: "merged-turn:pretend", segments: []bus.InboundSegment{{MessageID: "merged-turn:pretend"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			cfg := config.DefaultConfig()
+			msgBus := bus.NewMessageBus()
+			defer msgBus.Close()
+			registry := tools.NewToolRegistry()
+			memory := tools.NewMemoryTool(workspace, "memory/memory.db", false).WithChannels(nil, false)
+			registry.Register(memory)
+			registry.Register(&nestedMemoryTestTool{registry: registry, memory: memory})
+			inbound := &bus.InboundContext{
+				Channel:   "pico",
+				ChatID:    "chat1",
+				ChatType:  "private",
+				MessageID: tc.messageID,
+				Segments:  tc.segments,
+			}
+			if tc.async {
+				parent := &turnState{
+					channel:    "pico",
+					chatID:     "chat1",
+					sessionKey: "test-session",
+					opts:       processOptions{Dispatch: DispatchRequest{InboundContext: inbound}},
+				}
+				followUp := asyncFollowUpInboundMessage(parent, "test", "result")
+				// A second asynchronous task must retain the restriction as well.
+				parent.opts.Dispatch.InboundContext = &followUp.Context
+				followUp = asyncFollowUpInboundMessage(parent, "test", "result")
+				inbound = &followUp.Context
+			}
+			ts := &turnState{
+				workspace: workspace, channel: "pico", chatID: "chat1", sessionKey: "test-session",
+				agent: &AgentInstance{ID: "agent-main", Workspace: workspace, Tools: registry},
+				opts:  processOptions{NoHistory: true, Dispatch: DispatchRequest{InboundContext: inbound}},
+			}
+			exec := &turnExecution{normalizedToolCalls: []providers.ToolCall{
+				{
+					ID:        "call-1",
+					Name:      tc.tool,
+					Arguments: map[string]any{"action": "add", "text": "unique pipeline memory"},
+				},
+			}}
+			p := &Pipeline{al: &AgentLoop{bus: msgBus, cfg: cfg}, Cfg: cfg}
+			p.ExecuteTools(context.Background(), context.Background(), ts, exec, 1)
+			if len(exec.messages) != 1 {
+				t.Fatalf("tool messages: %+v", exec.messages)
+			}
+			if got := strings.Contains(exec.messages[0].Content, "single attributable source"); got != tc.blocked {
+				t.Fatalf("unexpected tool result: %s", exec.messages[0].Content)
+			}
+			store, err := memstore.OpenForWorkspace(
+				workspace,
+				memstore.Config{Enabled: true, DBPath: "memory/memory.db"},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := store.List(t.Context(), memstore.SearchOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.blocked {
+				if len(entries) != 0 {
+					t.Fatalf("blocked call stored %d entries", len(entries))
+				}
+			} else if len(entries) != 1 || entries[0].Text != "unique pipeline memory" || entries[0].Status != memstore.StatusActive {
+				t.Fatalf("expected one active single-source memory, got %+v", entries)
+			}
+		})
+	}
+}
 
 func TestInferSkillNamesFromToolCall_ReadFileSkillMarkdown(t *testing.T) {
 	workspace := t.TempDir()
