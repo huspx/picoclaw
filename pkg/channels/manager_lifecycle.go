@@ -52,6 +52,28 @@ func (m *Manager) buildChannelInstanceWithConfig(
 	if setter, ok := ch.(interface{ SetOwner(ch Channel) }); ok {
 		setter.SetOwner(ch)
 	}
+	if receiver, ok := ch.(interface {
+		SetBotPeerCheck(check func(chat, sender, self string) bool)
+	}); ok {
+		// Look up live peers at admission time. A replacement must not accept
+		// requests before the manager installs it or after it is retired.
+		receiver.SetBotPeerCheck(func(chat, sender, self string) bool {
+			m.mu.RLock()
+			defer m.mu.RUnlock()
+			if m.channels[channelName] != ch {
+				return false
+			}
+			for _, peer := range m.channels {
+				if bot, ok := peer.(interface {
+					AcceptsBotSource(chat, source, receiver string) bool
+				}); ok &&
+					bot.AcceptsBotSource(chat, self, sender) {
+					return false
+				}
+			}
+			return true
+		})
+	}
 	if cfg != nil {
 		if setter, ok := ch.(botLanguageSetter); ok {
 			setter.SetBotLanguage(cfg.Agents.Defaults.BotLanguage)

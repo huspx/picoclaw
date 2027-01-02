@@ -243,6 +243,7 @@ func (s *liveCotStreamer) run(ctx context.Context) {
 		return
 	}
 	s.handle = handle
+	s.channel.rememberSent(s.chatID, handle.MessageID)
 	err = s.write(ctx,
 		s.event("RUN_STARTED", map[string]any{"threadId": s.chatID, "runId": handle.CotID}),
 		s.event("REASONING_START", map[string]any{"messageId": handle.CotID}),

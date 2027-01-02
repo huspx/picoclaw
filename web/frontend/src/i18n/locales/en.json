@@ -510,6 +510,16 @@
     }
   },
   "channels": {
+    "botInbound": {
+      "title": "Receive messages from bots",
+      "hint": "Only bots in the same tenant that directly @ this bot in a group are accepted. Grant include_bot permission. Only text or post with a real sender identity and body is accepted. Requests are rate-limited; avoid configuring bots to trigger each other. Disabling or restarting clears pauses.",
+      "chatId": "Group chat ID",
+      "senderId": "Sender bot open ID",
+      "add": "Add rule",
+      "remove": "Remove rule",
+      "ruleControl": "Rule {{index}}, {{label}}",
+      "invalid": "Add at least one rule when enabled. Pairs must be unique. IDs cannot be empty, contain whitespace or wildcards, or equal [NOT_HERE]."
+    },
     "feishuStreaming": {
       "mode": "Progress display",
       "modeHint": "Choose how this Feishu instance displays a streaming response.",

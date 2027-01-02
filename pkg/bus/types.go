@@ -86,6 +86,12 @@ type InboundContext struct {
 	ReplyReference     *ReplyReference   `json:"reply_reference,omitempty"`
 	AutoReplyCandidate bool              `json:"auto_reply_candidate,omitempty"`
 
+	// BotSender survives outbound retries. The in-process reservation belongs
+	// to the receiving channel and must never be restored from a queue file.
+	BotSender  bool        `json:"bot_sender,omitempty"`
+	BotAllowed func() bool `json:"-"`
+	BotDone    func()      `json:"-"`
+
 	// Only live receipts carry a monotonic clock and defer visible feedback.
 	ReceivedAt time.Time        `json:"-"`
 	Segments   []InboundSegment `json:"segments,omitempty"`

@@ -25,6 +25,10 @@ func (in *InboundContext) CopyReplyRouteTo(out *InboundContext) {
 	out.MessageID = in.MessageID
 	out.TopicID = in.TopicID
 	out.Mentioned = in.Mentioned
+	out.BotSender = in.BotSender
+	if in.BotSender {
+		out.SenderID = in.SenderID
+	}
 	out.ReplyToMessageID = in.ReplyToMessageID
 	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
 		out.Raw = map[string]string{"thread_id": thread, "root_id": root}

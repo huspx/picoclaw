@@ -61,6 +61,8 @@ type FeishuChannel struct {
 	lastInbound  sync.Map
 	approvals    channels.ApprovalRequesterStore
 	inboundOrder feishuInboundOrder
+	botGate      botInboundGate
+	botPeerCheck func(chat, sender, self string) bool
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -194,6 +196,9 @@ func (c *FeishuChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]st
 	sendOpts, err := c.outboundSendOptions(msg)
 	if err != nil {
 		return nil, err
+	}
+	if msg.Context.BotSender {
+		return c.sendBotReply(ctx, msg, sendOpts)
 	}
 	feedbackKey := c.ToolFeedbackMessageChatID(msg.ChatID, &msg.Context)
 	isToolFeedback := outboundMessageIsToolFeedback(msg)
@@ -331,6 +336,9 @@ func (c *FeishuChannel) SendPlaceholder(ctx context.Context, chatID string) (str
 		return "", nil
 	}
 	target := bus.StreamTarget(ctx)
+	if target.BotSender {
+		return "", nil
+	}
 	// Even without streaming, defer on thread-capable instances until the
 	// turn owns a target. A chat-wide placeholder could consume another reply.
 	deferred := c.config != nil && (c.config.ReplyInThread || c.config.AutoTopicOnMention ||
@@ -539,6 +547,9 @@ func feishuDeliveryStateForError(err error) channels.DeliveryState {
 
 // SendMediaResult implements channels.MediaResultSender.
 func (c *FeishuChannel) SendMediaResult(ctx context.Context, msg bus.OutboundMediaMessage) channels.MediaSendResult {
+	if msg.Context.BotSender {
+		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrSendFailed}
+	}
 	if !c.IsRunning() {
 		return channels.MediaSendResult{State: channels.DeliveryFailed, FailedPart: -1, Err: channels.ErrNotRunning}
 	}
@@ -719,8 +730,10 @@ func (c *FeishuChannel) handleMessageReceive(ctx context.Context, event *larkim.
 
 	message := event.Event.Message
 	sender := event.Event.Sender
-	if sender != nil && sender.SenderType != nil &&
-		strings.EqualFold(strings.TrimSpace(*sender.SenderType), "bot") {
+	if sender != nil && strings.EqualFold(strings.TrimSpace(stringValue(sender.SenderType)), "bot") {
+		return c.receiveBotMessage(ctx, event)
+	}
+	if c.botInboundEnabled() && (sender == nil || stringValue(sender.SenderType) != "user") {
 		return nil
 	}
 
@@ -919,7 +932,7 @@ func (c *FeishuChannel) isBotMentioned(message *larkim.EventMessage) bool {
 	}
 
 	for _, m := range message.Mentions {
-		if m.Id == nil {
+		if m == nil || m.Id == nil {
 			continue
 		}
 		if m.Id.OpenId != nil && *m.Id.OpenId == knownID {
@@ -1324,6 +1337,7 @@ func (c *FeishuChannel) createMessage(
 		if opts.autoTopicRoot != "" {
 			storeBoundedSyncMap(&c.autoTopicRoots, topicRoot{chatID, opts.autoTopicRoot}, struct{}{}, 2048)
 		}
+		c.rememberSent(chatID, *resp.Data.MessageId)
 		return *resp.Data.MessageId, nil
 	}
 
@@ -1346,6 +1360,7 @@ func (c *FeishuChannel) createMessage(
 	if resp.Data == nil || resp.Data.MessageId == nil || strings.TrimSpace(*resp.Data.MessageId) == "" {
 		return "", &cardKitDeliveryError{unknown: true, operation: "send"}
 	}
+	c.rememberSent(chatID, *resp.Data.MessageId)
 	return *resp.Data.MessageId, nil
 }
 
@@ -1446,6 +1461,7 @@ func (c *FeishuChannel) sendImage(ctx context.Context, chatID string, file *os.F
 		return "", fmt.Errorf("feishu image send api error (code=%d msg=%s)", resp.Code, resp.Msg)
 	}
 	if resp.Data != nil && resp.Data.MessageId != nil {
+		c.rememberSent(chatID, *resp.Data.MessageId)
 		return *resp.Data.MessageId, nil
 	}
 	return "", nil
@@ -1510,6 +1526,7 @@ func (c *FeishuChannel) sendFile(
 		return "", fmt.Errorf("feishu file send api error (code=%d msg=%s)", resp.Code, resp.Msg)
 	}
 	if resp.Data != nil && resp.Data.MessageId != nil {
+		c.rememberSent(chatID, *resp.Data.MessageId)
 		return *resp.Data.MessageId, nil
 	}
 	return "", nil

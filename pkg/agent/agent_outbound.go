@@ -52,8 +52,12 @@ type turnDelivery struct {
 }
 
 func newTurnDelivery(msg bus.InboundMessage) turnDelivery {
+	outbound := bus.InboundContext{Channel: msg.Channel, ChatID: msg.ChatID, ChatType: msg.Context.ChatType}
+	if msg.Context.BotSender {
+		outbound = outboundContextFromInbound(&msg.Context, msg.Channel, msg.ChatID, "")
+	}
 	return turnDelivery{msg: bus.OutboundMessage{
-		Context:    bus.InboundContext{Channel: msg.Channel, ChatID: msg.ChatID, ChatType: msg.Context.ChatType},
+		Context:    outbound,
 		SessionKey: msg.SessionKey,
 	}}
 }

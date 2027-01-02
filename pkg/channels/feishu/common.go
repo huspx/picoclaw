@@ -139,13 +139,14 @@ func stripMentionPlaceholders(content string, mentions []*larkim.MentionEvent) s
 	if len(mentions) == 0 {
 		return content
 	}
+	// Match the entire number before any literal key can consume a prefix
+	// (for example, @_user_1 inside @_user_10).
+	content = mentionPlaceholderRegex.ReplaceAllString(content, "")
 	for _, m := range mentions {
-		if m.Key != nil && *m.Key != "" {
+		if m != nil && m.Key != nil && *m.Key != "" {
 			content = strings.ReplaceAll(content, *m.Key, "")
 		}
 	}
-	// Also clean up any remaining @_user_N patterns
-	content = mentionPlaceholderRegex.ReplaceAllString(content, "")
 	return strings.TrimSpace(content)
 }
 

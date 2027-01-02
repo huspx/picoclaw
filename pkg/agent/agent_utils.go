@@ -62,6 +62,8 @@ func outboundContextFromInbound(
 	outboundCtx.Segments = nil
 	outboundCtx.Collected = false
 	outboundCtx.ReceivedAt = time.Time{}
+	outboundCtx.BotDone = nil
+	outboundCtx.BotAllowed = nil
 	if outboundCtx.Channel == "" {
 		outboundCtx.Channel = channel
 	}

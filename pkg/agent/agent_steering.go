@@ -44,7 +44,7 @@ func (al *AgentLoop) finishTurnReply(ctx context.Context, delivery turnDelivery,
 	if response == "" {
 		return
 	}
-	if !al.isIncognitoSession(delivery.msg.SessionKey) {
+	if !delivery.msg.Context.BotSender && !al.isIncognitoSession(delivery.msg.SessionKey) {
 		al.finishProactiveTurn(delivery.msg.SessionKey, response, true)
 	}
 	al.publishTurnReply(ctx, delivery, response)

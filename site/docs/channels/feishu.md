@@ -178,6 +178,29 @@ If Feishu explicitly rejects native progress creation, `live_fallback` selects `
 - `assistant_center_card` sends the command menu card after `/new`.
 - With the channel-level `voice_enabled` switch on, transcribed voice input asks the model to answer through `send_tts`; if TTS is unavailable it falls back to text.
 
+## Accept direct mentions from another bot
+
+This setting is off by default. Subscribe to `im.message.receive_v1`, grant `im:message.group_at_msg.include_bot:readonly` and publish the receiving app. The user-only mention permission excludes other bots. Test that the sender produces `sender_type=bot`, a stable `sender_id.open_id`, a matching tenant and a structured mention of the receiving bot. A display name, a quoted mention or the receiving app ID cannot authorize a request. Verify each sender in your tenant, especially custom webhooks.
+
+Add each group and sender as one pair in the Feishu channel settings, or put this example under `channel_list.<id>.settings` with your actual IDs.
+
+```json
+{
+  "bot_inbound": {
+    "enabled": true,
+    "rules": [{ "chat_id": "oc_group", "sender_open_id": "ou_source" }]
+  }
+}
+```
+
+- The sender must also pass `allow_from`. Only the visible text of `text` or `post` messages in the same tenant is used. No attachment downloads, commands, approvals, merging or cross-chat replies. Replies use plain text without active mentions. Busy requests are dropped silently.
+- Allow one running request per pair and at least 30 seconds between starts. Each instance remembers up to 4,096 group and message ID pairs for 10 minutes. A known reply chain to the bot is ignored. Do not configure reciprocal rules. Local instances reject them when both identities can be matched.
+- Three consecutive new requests within 10 seconds of a reply to that sender pause the rule, including rate-limited attempts. Redeliveries do not count. Pause and deduplication state are in memory. Correct the source before restarting or disabling and re-enabling the rule. Disable the switch and restart the Gateway if another bot keeps starting new exchanges.
+
+Only the channel retries bot replies. Failed replies stay out of the shared outbox to avoid resending them to the wrong thread.
+
+Bot requests do not read or write user session history. They can use `group_history` for this group and `web_search` only when enabled for groups and exempt from approval. Web search may send queries to an external provider.
+
 ## Collect consecutive messages
 
 To send a question, a screenshot and a log file as one request, enable automatic collection in the bot's channel settings. This is off by default. The following object belongs under `channels.<id>.settings`.

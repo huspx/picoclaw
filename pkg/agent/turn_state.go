@@ -244,6 +244,7 @@ type turnState struct {
 	turnCancel            context.CancelFunc
 	steeringFeedbackDone  chan struct{}
 	pendingCommand        bool // Immutable while the command owns the session placeholder.
+	botSender             bool // Immutable while this turn owns the session.
 
 	restorePointHistory []providers.Message
 	restorePointSummary string
@@ -302,10 +303,11 @@ func newTurnState(agent *AgentInstance, opts processOptions, scope turnEventScop
 		media:        append([]string(nil), opts.Dispatch.Media...),
 		phase:        TurnPhaseSetup,
 		startedAt:    time.Now(),
+		botSender:    opts.Dispatch.InboundContext != nil && opts.Dispatch.InboundContext.BotSender,
 	}
 
-	// Bind session store and capture initial history length for rollback logic
-	if agent != nil && agent.Sessions != nil {
+	// Bot turns have no user history to roll back, including on hard abort.
+	if !ts.botSender && agent != nil && agent.Sessions != nil {
 		ts.session = agent.Sessions
 		history := agent.Sessions.GetHistory(opts.Dispatch.SessionKey)
 		ts.initialHistoryLength = len(history)

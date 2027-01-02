@@ -397,6 +397,10 @@ func (r *ToolRegistry) ExecuteWithContext(
 		).WithError(fmt.Errorf("tool not found"))
 	}
 
+	if toolshared.BotSender(ctx) && !toolshared.BotToolAllowed(name) {
+		return ErrorResult(fmt.Sprintf("tool %q is disabled for bot messages", name))
+	}
+
 	if !r.chatAllowed(name, ToolChatKind(ctx)) {
 		return ErrorResult(fmt.Sprintf("tool %q is disabled for this chat type", name)).
 			WithError(fmt.Errorf("tool disabled for chat type"))

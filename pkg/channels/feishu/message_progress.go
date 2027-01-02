@@ -37,7 +37,7 @@ func (c *FeishuChannel) BeginTaskProgress(ctx context.Context, started time.Time
 	}
 	in := bus.StreamTarget(ctx)
 	turnID := bus.StreamTurnID(ctx)
-	if turnID == "" || in.ChatID == "" || in.MessageID == "" || in.ChatType == "" {
+	if in.BotSender || turnID == "" || in.ChatID == "" || in.MessageID == "" || in.ChatType == "" {
 		return nil
 	}
 	opts, err := c.outboundSendOptions(bus.OutboundMessage{ChatID: in.ChatID, Context: in, TurnID: turnID})

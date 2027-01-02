@@ -81,7 +81,10 @@ func (p *Pipeline) Finalize(
 	// should stop typing as soon as the model is done; disk I/O and summary
 	// generation must not delay the last content update. Usage still includes
 	// the final assistant message because it was added above.
-	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
+	var contextUsage *bus.ContextUsage
+	if !ts.botSender {
+		contextUsage = computeContextUsage(ts.agent, ts.sessionKey)
+	}
 	exec.contextUsage = contextUsage
 	var streamErr error
 	liveTurn := exec.turnStream != nil

@@ -208,6 +208,29 @@ func TestOutboundOutboxDoesNotAutoRetryUnknownOrPartial(t *testing.T) {
 	}
 }
 
+func TestFeishuDeliveryBotFailureNeverReplaysAsUser(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbound-failed.json")
+	o := newOutboundOutbox(path)
+	msg := bus.OutboundMessage{Channel: "office", ChatID: "group", Content: "user reply"}
+	o.AddWithOutcome(msg, string(channels.DeliveryFailed))
+	msg.Context = bus.InboundContext{
+		ChatType: "group", BotSender: true, SenderID: "bot", MessageID: "request", TopicID: "topic",
+	}
+	for _, state := range []channels.DeliveryState{channels.DeliveryFailed, channels.DeliveryUnknown, channels.DeliveryPartial} {
+		msg.Content = "bot reply " + string(state)
+		o.AddWithOutcome(msg, string(state))
+	}
+	reopened := newOutboundOutbox(path)
+	if n := reopened.Drain(t.Context(), func(_ context.Context, replay bus.OutboundMessage) error {
+		if replay.Content != "user reply" {
+			t.Fatalf("unexpected replay: %q", replay.Content)
+		}
+		return nil
+	}); n != 1 || len(reopened.List()) != 0 {
+		t.Fatalf("replayed %d messages, remaining records: %d", n, len(reopened.List()))
+	}
+}
+
 func TestOutboundOutboxAddWithOutcomeReplaysOnlyFailed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "outbound-failed.json")
 	o := newOutboundOutbox(path)

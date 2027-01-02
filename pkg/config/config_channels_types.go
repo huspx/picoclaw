@@ -76,6 +76,7 @@ type FeishuSettings struct {
 	ReplyAttachments bool                      `json:"reply_attachments,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_REPLY_ATTACHMENTS"`
 	InlineImages     bool                      `json:"inline_images,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_INLINE_IMAGES"`
 	InboundMerge     *FeishuInboundMergeConfig `json:"inbound_merge,omitempty"     yaml:"-"`
+	BotInbound       *FeishuBotInboundConfig   `json:"bot_inbound,omitempty"       yaml:"-"`
 	CardMenu         bool                      `json:"card_menu,omitempty"         yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_CARD_MENU"`
 	// AutoTopicOnMention opens a thread when a group message mentions the bot
 	// and treats later messages in that thread as mentions.
@@ -89,6 +90,17 @@ type FeishuSettings struct {
 	VoiceEnabled  bool   `json:"voice_enabled,omitempty"   yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_ENABLED"`
 	VoiceModel    string `json:"voice_model,omitempty"     yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_MODEL"`
 	VoiceTTSModel string `json:"voice_tts_model,omitempty" yaml:"-" env:"PICOCLAW_CHANNELS_FEISHU_VOICE_TTS_MODEL"`
+}
+
+// FeishuBotInboundConfig controls which bot senders may address a group bot.
+type FeishuBotInboundConfig struct {
+	Enabled bool                   `json:"enabled"`
+	Rules   []FeishuBotInboundRule `json:"rules"`
+}
+
+type FeishuBotInboundRule struct {
+	ChatID       string `json:"chat_id"`
+	SenderOpenID string `json:"sender_open_id"`
 }
 
 // FeishuInboundMergeConfig controls the optional automatic input collection window.

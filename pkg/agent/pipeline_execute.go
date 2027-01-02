@@ -184,7 +184,8 @@ toolLoop:
 		toolName := tc.Name
 		toolArgs := cloneStringAnyMap(tc.Arguments)
 		denyByTurnProfile := func() bool {
-			if turnProfileToolAllowed(ts.profile, toolName) {
+			if turnProfileToolAllowed(ts.profile, toolName) && (!ts.botSender ||
+				(al.cfg != nil && botToolEnabled(&al.cfg.Tools, toolName))) {
 				return false
 			}
 			exec.allResponsesHandled = false
@@ -334,8 +335,11 @@ toolLoop:
 			}
 		}
 
+		if denyByTurnProfile() {
+			continue
+		}
 		approvalCWD := ""
-		if al.cfg != nil && al.cfg.Tools.Approval.Enabled {
+		if !ts.botSender && al.cfg != nil && al.cfg.Tools.Approval.Enabled {
 			decision, requested := al.RequestToolApproval(
 				turnCtx,
 				ts.opts.Channel,
@@ -548,6 +552,9 @@ toolLoop:
 		}
 		if approvalCWD != "" {
 			execCtx = tools.WithApprovedCWD(execCtx, approvalCWD)
+		}
+		if ts.botSender {
+			execCtx = toolshared.WithBotSender(execCtx)
 		}
 		execCtx = tools.WithToolChatKind(execCtx, chatKindFromType(ts.opts.Dispatch.InboundContext))
 		execCtx = tools.WithToolChannelType(execCtx, channelTypeForTurn(p.Cfg, ts.channel))

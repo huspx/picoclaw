@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/caarlos0/env/v11"
 	"gopkg.in/yaml.v3"
@@ -942,7 +943,46 @@ func (c *FeishuInboundMergeConfig) validate() error {
 	return nil
 }
 
+func (c *FeishuBotInboundConfig) UnmarshalJSON(data []byte) error {
+	type plain FeishuBotInboundConfig
+	var value plain
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	*c = FeishuBotInboundConfig(value)
+	return c.validate()
+}
+
+func (c *FeishuBotInboundConfig) validate() error {
+	if c.Enabled && len(c.Rules) == 0 {
+		return fmt.Errorf("bot_inbound.enabled requires at least one rule")
+	}
+	seen := make(map[FeishuBotInboundRule]struct{}, len(c.Rules))
+	for _, rule := range c.Rules {
+		for _, value := range []string{rule.ChatID, rule.SenderOpenID} {
+			if value == notHereValue {
+				return fmt.Errorf("bot_inbound IDs cannot use the reserved value %s", notHereValue)
+			}
+			if value == "" || strings.Contains(value, "*") || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("bot_inbound rules require non-empty exact IDs without whitespace or wildcards")
+			}
+		}
+		if _, ok := seen[rule]; ok {
+			return fmt.Errorf("bot_inbound rules must not contain duplicate pairs")
+		}
+		seen[rule] = struct{}{}
+	}
+	return nil
+}
+
 func validateFeishuFallback(name string, settings *FeishuSettings) error {
+	if settings.BotInbound != nil {
+		if err := settings.BotInbound.validate(); err != nil {
+			return fmt.Errorf("channel %q settings.%w", name, err)
+		}
+	}
 	if settings.InboundMerge != nil {
 		if err := settings.InboundMerge.validate(); err != nil {
 			return fmt.Errorf("channel %q settings.%w", name, err)

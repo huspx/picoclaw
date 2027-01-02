@@ -510,6 +510,16 @@
     }
   },
   "channels": {
+    "botInbound": {
+      "title": "接收机器人消息",
+      "hint": "仅接收同租户机器人在群内直接 @ 本机器人的消息，需授予 include_bot 权限。只接收有真实发送者身份和正文的 text/post。请求受限频保护，请勿让机器人互相触发；关闭或重启会清除暂停状态。",
+      "chatId": "群聊 ID",
+      "senderId": "发送机器人 open ID",
+      "add": "添加规则",
+      "remove": "删除规则",
+      "ruleControl": "第 {{index}} 条规则，{{label}}",
+      "invalid": "启用时至少添加一条规则，配对不可重复。ID 不能为空、含空白或通配符，也不能使用保留值 [NOT_HERE]。"
+    },
     "feishuStreaming": {
       "mode": "过程展示方式",
       "modeHint": "选择此飞书实例的流式回复展示方式。",

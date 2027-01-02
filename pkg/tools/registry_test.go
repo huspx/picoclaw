@@ -11,6 +11,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 // --- mock types ---
@@ -83,6 +84,35 @@ func newMockTool(name, desc string) *mockRegistryTool {
 }
 
 // --- tests ---
+
+func TestFeishuDeliveryBotToolPolicy(t *testing.T) {
+	r := NewToolRegistry()
+	allowed := &mockContextAwareTool{mockRegistryTool: *newMockTool("group_history", "read current group")}
+	blocked := &mockContextAwareTool{mockRegistryTool: *newMockTool("message", "send a message")}
+	r.Register(allowed)
+	r.Register(blocked)
+	ctx := toolshared.WithBotSender(context.Background())
+	if result := r.ExecuteWithContext(ctx, "group_history", nil, "office", "group", nil); result.IsError {
+		t.Fatalf("read-only group tool rejected: %s", result.ForLLM)
+	}
+	if allowed.lastCtx == nil || !toolshared.BotSender(allowed.lastCtx) {
+		t.Fatal("tool lost the host bot marker")
+	}
+	if result := r.ExecuteWithContext(
+		ctx,
+		"message",
+		nil,
+		"office",
+		"group",
+		nil,
+	); !result.IsError ||
+		blocked.lastCtx != nil {
+		t.Fatal("bot message reached a sending tool")
+	}
+	if result := r.ExecuteWithContext(context.Background(), "message", nil, "office", "group", nil); result.IsError {
+		t.Fatalf("ordinary user tool call rejected: %s", result.ForLLM)
+	}
+}
 
 func TestNewToolRegistry(t *testing.T) {
 	r := NewToolRegistry()

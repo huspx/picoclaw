@@ -180,7 +180,10 @@ func (o *outboundOutbox) Add(msg bus.OutboundMessage) {
 }
 
 func (o *outboundOutbox) AddWithOutcome(msg bus.OutboundMessage, outcome string) {
-	if o == nil || strings.TrimSpace(msg.Content) == "" || msg.Channel == "" || msg.ChatID == "" {
+	// The generic outbox cannot preserve bot authorization or the original
+	// thread. Leave retries and terminal failure reporting to the channel.
+	if o == nil || msg.Context.BotSender || strings.TrimSpace(msg.Content) == "" || msg.Channel == "" ||
+		msg.ChatID == "" {
 		return
 	}
 	o.mu.Lock()
