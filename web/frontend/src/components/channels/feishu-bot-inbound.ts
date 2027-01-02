@@ -30,6 +30,8 @@ export function validFeishuBotInbound(value: unknown): boolean {
       typeof rule.sender_open_id !== "string" ||
       !rule.chat_id ||
       !rule.sender_open_id ||
+      rule.chat_id === "[NOT_HERE]" ||
+      rule.sender_open_id === "[NOT_HERE]" ||
       /[\p{White_Space}*]/u.test(rule.chat_id) ||
       /[\p{White_Space}*]/u.test(rule.sender_open_id)
     )

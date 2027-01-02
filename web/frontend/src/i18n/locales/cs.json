@@ -419,7 +419,8 @@
       "senderId": "Open ID odesílajícího bota",
       "add": "Přidat pravidlo",
       "remove": "Odebrat pravidlo",
-      "invalid": "Při zapnutí přidejte alespoň jedno pravidlo. ID v každé přesné dvojici musí být neprázdná, bez bílých znaků a zástupných znaků; dvojice se nesmí opakovat."
+      "ruleControl": "Pravidlo {{index}}, {{label}}",
+      "invalid": "Při zapnutí přidejte alespoň jedno pravidlo. Dvojice se nesmí opakovat. ID nesmí být prázdná, obsahovat bílé znaky či zástupné znaky ani mít hodnotu [NOT_HERE]."
     },
     "feishuStreaming": {
       "mode": "Zobrazení průběhu",

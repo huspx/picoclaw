@@ -170,6 +170,58 @@ func TestFeishuDeliveryBotRejections(t *testing.T) {
 	}
 }
 
+func TestFeishuDeliveryBotFilteredReplyChain(t *testing.T) {
+	for _, kind := range []string{"empty", "unmentioned", "command", "file"} {
+		t.Run(kind, func(t *testing.T) {
+			ch, b := botTestChannel(t, "http://127.0.0.1:1")
+			// Only B is ours. No active cooldown can mask a missing link.
+			ch.rememberSent("chat", "B")
+			middle, next := botEvent("C"), botEvent("D")
+			m := middle.Event.Message
+			m.ParentId, m.RootId = strPtr("B"), strPtr("A")
+			switch kind {
+			case "empty":
+				m.Content = strPtr(`{"text":"@_user_1"}`)
+			case "unmentioned":
+				m.Mentions = nil
+			case "command":
+				m.Content = strPtr(`{"text":"@_user_1 /stop"}`)
+			case "file":
+				m.MessageType = strPtr("file")
+			}
+			next.Event.Message.ParentId, next.Event.Message.RootId = strPtr("C"), strPtr("A")
+			for _, event := range []*larkim.P2MessageReceiveV1{middle, next, botEvent("independent")} {
+				if err := ch.handleMessageReceive(t.Context(), event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := mergeReceive(t, b)
+			defer got.Context.BotDone()
+			if got.MessageID != "independent" || len(b.InboundChan()) != 0 {
+				t.Fatalf("unexpected request %q after filtered reply", got.MessageID)
+			}
+		})
+	}
+}
+
+func TestFeishuDeliveryBotMultiDigitMentions(t *testing.T) {
+	ch, b := botTestChannel(t, "http://127.0.0.1:1")
+	for _, text := range []string{"", "keep 10 items"} {
+		e := botEvent("mentions-" + text)
+		m := e.Event.Message
+		m.Mentions = append(m.Mentions, &larkim.MentionEvent{Key: strPtr("@_user_10")})
+		m.Content = strPtr(`{"text":"@_user_1 @_user_10 ` + text + `"}`)
+		if err := ch.handleMessageReceive(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := mergeReceive(t, b)
+	defer got.Context.BotDone()
+	if got.Content != "keep 10 items" || len(b.InboundChan()) != 0 {
+		t.Fatalf("unexpected request after stripping mentions: %q", got.Content)
+	}
+}
+
 func TestFeishuDeliveryBotCannotOverrideGroupPolicy(t *testing.T) {
 	ch, b := botTestChannel(t, "http://127.0.0.1:1")
 	ch.config.InboundMerge = nil

@@ -13,6 +13,19 @@ describe("Feishu bot inbound", () => {
     assert.equal(validFeishuBotInbound({ enabled: false, rules: [] }), true)
   })
 
+  it("rejects the reserved marker even when saving disabled rules", () => {
+    for (const enabled of [true, false]) {
+      for (const key of ["chat_id", "sender_open_id"]) {
+        const rule = {
+          chat_id: "c1",
+          sender_open_id: "s1",
+          [key]: "[NOT_HERE]",
+        }
+        assert.equal(validFeishuBotInbound({ enabled, rules: [rule] }), false)
+      }
+    }
+  })
+
   it("validates exact pairs independently", () => {
     const rules = [
       { chat_id: "c1", sender_open_id: "s1" },

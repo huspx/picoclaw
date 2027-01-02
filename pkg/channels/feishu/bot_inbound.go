@@ -85,6 +85,24 @@ func (c *FeishuChannel) rememberSent(chat, id string) {
 	g.sent.Put(botMessageKey{chat, id}, struct{}{})
 }
 
+// Even an empty or unmentioned reply can become the parent of a later @.
+// Track those links without reserving a turn or advancing the cooldown.
+func (g *botInboundGate) inheritReplyLocked(in *bus.InboundContext) bool {
+	if g.sent == nil {
+		return false
+	}
+	for _, id := range []string{in.MessageID, in.ReplyToMessageID, in.Raw["root_id"]} {
+		if id == "" {
+			continue
+		}
+		if _, ok := g.sent.Peek(botMessageKey{in.ChatID, id}); ok {
+			g.sent.Put(botMessageKey{in.ChatID, in.MessageID}, struct{}{})
+			return true
+		}
+	}
+	return false
+}
+
 func (g *botInboundGate) reserve(rule config.FeishuBotInboundRule, in *bus.InboundContext, now time.Time) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -113,13 +131,8 @@ func (g *botInboundGate) reserve(rule config.FeishuBotInboundRule, in *bus.Inbou
 	} else {
 		s.echoes = 0
 	}
-	for _, id := range []string{in.MessageID, in.ReplyToMessageID, in.Raw["root_id"]} {
-		if id != "" && g.sent != nil {
-			if _, ok := g.sent.Peek(botMessageKey{in.ChatID, id}); ok {
-				g.sent.Put(key, struct{}{})
-				return "reply_chain"
-			}
-		}
+	if g.inheritReplyLocked(in) {
+		return "reply_chain"
 	}
 	// Spacing starts by at least 30s also bounds any minute to three starts.
 	if s.active || (!s.lastStart.IsZero() && now.Sub(s.lastStart) < 30*time.Second) {
@@ -161,7 +174,7 @@ func (c *FeishuChannel) receiveBotMessage(ctx context.Context, event *larkim.P2M
 		ChatID:       stringValue(m.ChatId),
 		SenderOpenID: stringValue(sender.SenderId.OpenId),
 	}
-	if rule.ChatID == "" || rule.SenderOpenID == "" || !c.allowedBotRule(rule) || !c.isBotMentioned(m) {
+	if rule.ChatID == "" || rule.SenderOpenID == "" || !c.allowedBotRule(rule) {
 		return nil
 	}
 	from := bus.SenderInfo{
@@ -171,14 +184,22 @@ func (c *FeishuChannel) receiveBotMessage(ctx context.Context, event *larkim.P2M
 	if !c.MatchesAllowList(from) {
 		return nil
 	}
-	respond, body := c.ShouldRespondInGroup(true, botRequestText(m))
-	if !respond || body == "" || commands.HasCommandPrefix(body) {
-		return nil
-	}
 	in := bus.InboundContext{
 		Channel: c.Name(), ChatID: rule.ChatID, ChatType: "group", SpaceType: "tenant", SpaceID: tenant,
 		SenderID: rule.SenderOpenID, MessageID: stringValue(m.MessageId), Mentioned: true, BotSender: true,
 		TopicID: stringValue(m.ThreadId), ReplyToMessageID: replyTargetID(m), Raw: buildInboundMetadata(m, sender),
+	}
+	var body string
+	if c.isBotMentioned(m) {
+		if respond, text := c.ShouldRespondInGroup(true, botRequestText(m)); respond {
+			body = text
+		}
+	}
+	if body == "" || commands.HasCommandPrefix(body) {
+		c.botGate.mu.Lock()
+		c.botGate.inheritReplyLocked(&in)
+		c.botGate.mu.Unlock()
+		return nil
 	}
 	in.Raw["sender_type"] = "bot"
 	if reason := c.botGate.reserve(rule, &in, time.Now()); reason != "" {

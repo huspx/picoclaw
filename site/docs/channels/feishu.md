@@ -197,6 +197,8 @@ Add each group and sender as one pair in the Feishu channel settings, or put thi
 - Allow one running request per pair and at least 30 seconds between starts. Each instance remembers up to 4,096 group and message ID pairs for 10 minutes. A known reply chain to the bot is ignored. Do not configure reciprocal rules. Local instances reject them when both identities can be matched.
 - Three consecutive new requests within 10 seconds of a reply to that sender pause the rule, including rate-limited attempts. Redeliveries do not count. Pause and deduplication state are in memory. Correct the source before restarting or disabling and re-enabling the rule. Disable the switch and restart the Gateway if another bot keeps starting new exchanges.
 
+Only the channel retries bot replies. Failed replies stay out of the shared outbox to avoid resending them to the wrong thread.
+
 Bot requests do not read or write user session history. They can use `group_history` for this group and `web_search` only when enabled for groups and exempt from approval. Web search may send queries to an external provider.
 
 ## Collect consecutive messages

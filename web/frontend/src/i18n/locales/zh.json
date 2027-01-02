@@ -517,7 +517,8 @@
       "senderId": "发送机器人 open ID",
       "add": "添加规则",
       "remove": "删除规则",
-      "invalid": "启用时至少添加一条规则。每组精确配对的 ID 均不能为空，不能包含空白或通配符，且配对不可重复。"
+      "ruleControl": "第 {{index}} 条规则，{{label}}",
+      "invalid": "启用时至少添加一条规则，配对不可重复。ID 不能为空、含空白或通配符，也不能使用保留值 [NOT_HERE]。"
     },
     "feishuStreaming": {
       "mode": "过程展示方式",

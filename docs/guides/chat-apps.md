@@ -83,6 +83,8 @@ This option is off by default. Subscribe the receiving app to `im.message.receiv
 
 Only same-tenant `text` and `post` messages with a direct mention of this instance and a nonempty body qualify. Bot requests cannot run commands or handle approvals. They skip merging, queueing and attachment downloads. Busy, rate-limited and unidentified requests are ignored silently. Replies use plain text in the same group or thread. Keep rules one-way. Disable the switch and restart the Gateway to stop this behavior. Verify event delivery for each sender type in your own tenant.
 
+Only the channel retries bot replies. Failed replies stay out of the shared outbox to avoid resending them to the wrong thread.
+
 Bot requests do not read or write user session history. Only `group_history` for the current group and `web_search` are eligible, subject to group permissions. Tools requiring approval are denied. If web search is enabled, queries may reach an external search provider.
 
 ## Collect consecutive Feishu messages

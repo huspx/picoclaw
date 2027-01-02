@@ -517,7 +517,8 @@
       "senderId": "Sender bot open ID",
       "add": "Add rule",
       "remove": "Remove rule",
-      "invalid": "Add at least one rule when enabled. Each exact pair must have non-empty IDs without whitespace or wildcards, and pairs must be unique."
+      "ruleControl": "Rule {{index}}, {{label}}",
+      "invalid": "Add at least one rule when enabled. Pairs must be unique. IDs cannot be empty, contain whitespace or wildcards, or equal [NOT_HERE]."
     },
     "feishuStreaming": {
       "mode": "Progress display",

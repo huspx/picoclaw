@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -37,6 +38,24 @@ func TestFeishuBotInboundPatchAndRestartSignature(t *testing.T) {
 		http.StatusOK,
 	)
 	before := computeChannelSignatures(load().Channels)
+	for _, enabled := range []bool{true, false} {
+		for _, rule := range []string{
+			`{"chat_id":"[NOT_HERE]","sender_open_id":"s1"}`,
+			`{"chat_id":"c1","sender_open_id":"[NOT_HERE]"}`,
+		} {
+			patch(
+				fmt.Sprintf(
+					`{"channel_list":{"work":{"settings":{"bot_inbound":{"enabled":%t,"rules":[%s]}}}}}`,
+					enabled,
+					rule,
+				),
+				http.StatusBadRequest,
+			)
+			if !reflect.DeepEqual(before, computeChannelSignatures(load().Channels)) {
+				t.Fatal("rejected bot rule changed the saved configuration")
+			}
+		}
+	}
 	patch(`{"channel_list":{"work":{"settings":{"bot_inbound":{"rules":[]}}}}}`, http.StatusBadRequest)
 	patch(`{"channel_list":{"work":{"settings":{"bot_inbound":{"enabled":false,"rules":[]}}}}}`, http.StatusOK)
 	cfg := load()

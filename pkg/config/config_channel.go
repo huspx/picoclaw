@@ -962,6 +962,9 @@ func (c *FeishuBotInboundConfig) validate() error {
 	seen := make(map[FeishuBotInboundRule]struct{}, len(c.Rules))
 	for _, rule := range c.Rules {
 		for _, value := range []string{rule.ChatID, rule.SenderOpenID} {
+			if value == notHereValue {
+				return fmt.Errorf("bot_inbound IDs cannot use the reserved value %s", notHereValue)
+			}
 			if value == "" || strings.Contains(value, "*") || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 				return fmt.Errorf("bot_inbound rules require non-empty exact IDs without whitespace or wildcards")
 			}

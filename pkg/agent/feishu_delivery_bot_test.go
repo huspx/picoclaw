@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 func TestFeishuDeliveryBotRejectsControlsAndBusy(t *testing.T) {
@@ -48,6 +49,48 @@ func TestFeishuDeliveryBotRejectsControlsAndBusy(t *testing.T) {
 	case out := <-b.OutboundChan():
 		t.Fatalf("rejection sent a reply: %+v", out)
 	default:
+	}
+}
+
+type botHistoryProbe struct {
+	session.SessionStore
+	reads atomic.Int32
+}
+
+func (s *botHistoryProbe) GetHistory(key string) []providers.Message {
+	s.reads.Add(1)
+	return s.SessionStore.GetHistory(key)
+}
+
+func (s *botHistoryProbe) GetSummary(key string) string {
+	s.reads.Add(1)
+	return s.SessionStore.GetSummary(key)
+}
+
+func TestFeishuDeliveryBotSkipsHistoryAndUsage(t *testing.T) {
+	al, _ := newThreadTestLoop(t, `{}`, &configuredStreamingProvider{})
+	msg := feishuDeliveryMessage("office", "bot question", "topic")
+	msg.Context.BotSender = true
+	target, err := al.resolveMessageTarget(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.agent.Sessions.AddMessage(target.sessionKey, "user", "previous message")
+	probe := &botHistoryProbe{SessionStore: target.agent.Sessions}
+	target.agent.Sessions = probe
+	delivery := newTurnDelivery(msg)
+	answer, err := al.processRoutedMessage(t.Context(), msg, target, &delivery)
+	if err != nil || answer == "" {
+		t.Fatalf("expected a completed bot turn, got %q, %v", answer, err)
+	}
+	if probe.reads.Load() != 0 || delivery.msg.ContextUsage != nil {
+		t.Fatalf("read user history %d times, usage = %+v", probe.reads.Load(), delivery.msg.ContextUsage)
+	}
+	if history := probe.SessionStore.GetHistory(
+		target.sessionKey,
+	); len(history) != 1 ||
+		history[0].Content != "previous message" {
+		t.Fatal("bot turn changed user history")
 	}
 }
 

@@ -419,7 +419,8 @@
       "senderId": "Open ID do bot remetente",
       "add": "Adicionar regra",
       "remove": "Remover regra",
-      "invalid": "Ao ativar, adicione ao menos uma regra. Os IDs de cada par exato não podem estar vazios nem conter espaços ou curingas; pares não podem se repetir."
+      "ruleControl": "Regra {{index}}, {{label}}",
+      "invalid": "Ao ativar, adicione ao menos uma regra. Os pares devem ser únicos. Os IDs não podem estar vazios, conter espaços ou curingas nem ser iguais a [NOT_HERE]."
     },
     "feishuStreaming": {
       "mode": "Exibição do progresso",
