@@ -10,12 +10,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memstore"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
+
+func botToolEnabled(tools *config.ToolsConfig, name string) bool {
+	return toolshared.BotToolAllowed(name) && tools.ToolAllowsChat(name, "group") && !tools.Approval.Requires(name)
+}
+
+func filterBotToolDefs(defs []providers.ToolDefinition, tools *config.ToolsConfig) []providers.ToolDefinition {
+	filtered := make([]providers.ToolDefinition, 0, len(defs))
+	for _, def := range defs {
+		if botToolEnabled(tools, def.Function.Name) {
+			filtered = append(filtered, def)
+		}
+	}
+	return filtered
+}
 
 // CallLLM performs an LLM call with fallback support, hook invocation, and retry logic.
 // It handles PreLLM setup, the actual LLM invocation with retry, and AfterLLM processing.
@@ -45,9 +61,13 @@ func (p *Pipeline) CallLLM(
 	exec.gracefulTerminal, _ = ts.gracefulInterruptRequested()
 	exec.rawProviderToolDefs = append([]providers.ToolDefinition(nil), ts.agent.Tools.ToProviderDefs()...)
 	exec.providerToolDefs = filterToolsByTurnProfile(exec.rawProviderToolDefs, ts.profile)
+	if ts.botSender {
+		exec.providerToolDefs = filterBotToolDefs(exec.providerToolDefs, &al.cfg.Tools)
+	}
 
 	// Native web search support
-	webSearchEnabled := al.cfg.Tools.IsToolEnabled("web") && turnProfileToolAllowed(ts.profile, "web_search")
+	webSearchEnabled := al.cfg.Tools.IsToolEnabled("web") && turnProfileToolAllowed(ts.profile, "web_search") &&
+		(!ts.botSender || botToolEnabled(&al.cfg.Tools, "web_search"))
 	exec.useNativeSearch = webSearchEnabled && al.cfg.Tools.Web.PreferNative &&
 		func() bool {
 			if ns, ok := exec.activeProvider.(providers.NativeSearchCapable); ok {
@@ -107,6 +127,9 @@ func (p *Pipeline) CallLLM(
 				exec.llmModel = llmReq.Model
 				exec.callMessages = llmReq.Messages
 				exec.providerToolDefs = filterToolsByTurnProfile(llmReq.Tools, ts.profile)
+				if ts.botSender {
+					exec.providerToolDefs = filterBotToolDefs(exec.providerToolDefs, &al.cfg.Tools)
+				}
 				exec.llmOpts = llmReq.Options
 				if strings.TrimSpace(exec.llmModel) != "" && exec.llmModel != prevModel {
 					if err := p.applyBeforeLLMModelRewrite(ts, exec); err != nil {
@@ -651,7 +674,7 @@ func (p *Pipeline) CallLLM(
 		}
 	}
 
-	if exec.suppressReasoning {
+	if exec.suppressReasoning || ts.botSender {
 		exec.response.Reasoning = ""
 		exec.response.ReasoningContent = ""
 		exec.response.ReasoningDetails = nil
@@ -676,7 +699,7 @@ func (p *Pipeline) CallLLM(
 			// thought message in CI even though the LLM produced reasoning content.
 			al.publishPicoReasoning(turnCtx, reasoningContent, ts.chatID, ts.sessionKey, exec.llmModelName)
 		}
-	} else if exec.turnStream == nil {
+	} else if !ts.botSender && exec.turnStream == nil {
 		// Reasoning is best-effort, but it must not be dropped merely because
 		// the turn context is canceled as the turn returns. Keep values while
 		// detaching cancellation; handleReasoning applies its own 5s timeout.

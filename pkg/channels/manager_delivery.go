@@ -32,6 +32,11 @@ func (m *Manager) undoDeliveryReaction(chat, messageID string) {
 // preSend handles typing stop, reaction undo, and placeholder editing before sending a message.
 // Returns the delivered message IDs and true when delivery completed before a normal Send.
 func (m *Manager) preSend(ctx context.Context, name string, msg bus.OutboundMessage, ch Channel) ([]string, bool) {
+	if msg.Context.BotSender {
+		// Bot requests have no placeholders or feedback. Never edit another
+		// turn's card or send an auxiliary message on this route.
+		return nil, outboundMessageHasAuxiliaryKind(msg)
+	}
 	chatID := outboundMessageChatID(msg)
 	key := name + ":" + chatID
 	streamKey := turnStreamKey(name, chatID, msg.SessionKey, msg.TurnID)

@@ -202,7 +202,9 @@ func (al *AgentLoop) processRoutedMessage(
 
 	// Add message preview to log (show full content for error messages)
 	var logContent string
-	if len(msg.Context.Segments) > 1 {
+	if msg.Context.BotSender {
+		logContent = "[bot request]"
+	} else if len(msg.Context.Segments) > 1 {
 		logContent = "[merged input]"
 	} else if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
 		logContent = msg.Content // Full content for errors
@@ -239,7 +241,7 @@ func (al *AgentLoop) processRoutedMessage(
 		delivery.msg.SessionKey = sessionKey
 	}
 	msg.SessionKey = sessionKey
-	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+	if !msg.Context.BotSender && !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
 		msg = al.applyPendingQuestionAnswer(msg, sessionKey)
 	}
 
@@ -253,12 +255,12 @@ func (al *AgentLoop) processRoutedMessage(
 
 	// Batch input (/batch, /send, /cancel) is handled before ordinary command
 	// dispatch; /send rewrites Content and falls through as a normal turn.
-	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+	if !msg.Context.BotSender && !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
 		if handled, reply := al.handleBatchInput(&msg, sessionKey); handled {
 			return localReply(reply)
 		}
 	}
-	if !al.isIncognitoSession(sessionKey) {
+	if !msg.Context.BotSender && !al.isIncognitoSession(sessionKey) {
 		al.mirrorProactiveUser(sessionKey, msg.Channel, msg.ChatID, msg.Content)
 	}
 
@@ -292,6 +294,13 @@ func (al *AgentLoop) processRoutedMessage(
 		SendResponse:            false,
 		AllowInterimPicoPublish: true,
 	}
+	if msg.Context.BotSender {
+		// Do not let a bot prompt become user-authored history on a later turn.
+		opts.NoHistory = true
+		opts.EnableSummary = false
+		opts.AllowInterimPicoPublish = false
+		opts.SuppressToolFeedback = true
+	}
 	var err error
 	opts, err = resolveTurnProfileOptions(al.GetConfig(), opts)
 	if err != nil {
@@ -300,13 +309,18 @@ func (al *AgentLoop) processRoutedMessage(
 
 	// context-dependent commands check their own Runtime fields and report
 	// "unavailable" when the required capability is nil.
-	if !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
+	if !msg.Context.BotSender && !msg.Context.Collected && len(msg.Context.Segments) <= 1 {
 		if response, handled := al.handleCommand(ctx, msg, agent, &opts); handled {
 			return localReply(response)
 		}
 	}
 
-	if pending := al.takePendingSkills(opts.Dispatch.SessionKey); len(pending) > 0 {
+	if pending := func() []string {
+		if msg.Context.BotSender {
+			return nil
+		}
+		return al.takePendingSkills(opts.Dispatch.SessionKey)
+	}(); len(pending) > 0 {
 		opts.ForcedSkills = append(opts.ForcedSkills, pending...)
 		logger.InfoCF("agent", "Applying pending skill override",
 			map[string]any{

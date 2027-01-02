@@ -60,7 +60,28 @@ var (
 	ctxKeyIncognito             = &toolCtxKey{"incognito"}
 	ctxKeyMessageProgress       = &toolCtxKey{"messageProgress"}
 	ctxKeyAmbiguousMemorySource = &toolCtxKey{"ambiguousMemorySource"}
+	ctxKeyBotSender             = &toolCtxKey{"botSender"}
 )
+
+// WithBotSender preserves the host's inbound bot marker for nested tool calls.
+func WithBotSender(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxKeyBotSender, true)
+}
+
+func BotSender(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxKeyBotSender).(bool)
+	return v
+}
+
+// BotToolAllowed restricts bot turns to explicitly reviewed read-only tools.
+func BotToolAllowed(name string) bool {
+	switch name {
+	case "group_history", "web_search":
+		return true
+	default:
+		return false
+	}
+}
 
 // WithAmbiguousMemorySource marks a turn whose model output cannot be attributed
 // to one inbound event. The mark is inherited by nested tool executions.

@@ -412,6 +412,15 @@
     }
   },
   "channels": {
+    "botInbound": {
+      "title": "Receber mensagens de bots",
+      "hint": "Aceita apenas bots do mesmo tenant que mencionem diretamente este bot no grupo. Conceda a permissão include_bot. Aceita somente text/post com identidade real e conteúdo. Há limite de frequência; evite que bots acionem uns aos outros. Desativar ou reiniciar limpa as pausas.",
+      "chatId": "ID do grupo",
+      "senderId": "Open ID do bot remetente",
+      "add": "Adicionar regra",
+      "remove": "Remover regra",
+      "invalid": "Ao ativar, adicione ao menos uma regra. Os IDs de cada par exato não podem estar vazios nem conter espaços ou curingas; pares não podem se repetir."
+    },
     "feishuStreaming": {
       "mode": "Exibição do progresso",
       "modeHint": "Escolha como esta instância do Feishu exibe respostas em fluxo.",

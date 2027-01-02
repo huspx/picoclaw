@@ -142,11 +142,15 @@ func (al *AgentLoop) isInboundControl(in bus.InboundContext, content string) boo
 
 func (al *AgentLoop) canCollect(msg *bus.InboundMessage, target *messageTarget, settings *config.FeishuSettings) bool {
 	in := &msg.Context
-	if settings == nil || in.ReceivedAt.IsZero() || in.Collected || len(in.Segments) != 0 || in.MessageID == "" ||
+	if settings == nil || in.BotSender || in.Raw["sender_type"] == "bot" {
+		return false
+	}
+	if in.ReceivedAt.IsZero() || in.Collected || len(in.Segments) != 0 || in.MessageID == "" ||
 		in.SpaceID == "" || in.SenderID == "" || in.ChatID == "" || target.sessionKey == "" || target.agent.ID == "" ||
-		(in.ChatType != "group" && in.ChatType != "direct") || in.Raw["sender_type"] == "bot" ||
+		(in.ChatType != "group" && in.ChatType != "direct") ||
 		in.AutoReplyCandidate || in.Raw[metadataKeyGroupAutoReply] == "true" || in.Raw["queue_id"] != "" ||
-		in.Raw["queue_restored"] == "true" || commands.HasCommandPrefix(msg.Content) {
+		in.Raw["queue_restored"] == "true" ||
+		commands.HasCommandPrefix(msg.Content) {
 		return false
 	}
 	thread, _ := settings.ThreadPolicy(in.ChatType, in.Mentioned, in.TopicID, in.Raw["thread_id"])

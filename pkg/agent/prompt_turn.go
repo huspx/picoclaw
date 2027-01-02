@@ -67,7 +67,15 @@ func promptBuildRequestForTurn(
 	} else {
 		req.ReplyReference = replyReferenceFromContext(ts.opts.Dispatch.InboundContext)
 	}
-	if channelTypeForTurn(cfg, ts.channel) == config.ChannelFeishu && turnProfileToolAllowed(ts.profile, "message") &&
+	if ts.botSender {
+		req.Overlays = append(req.Overlays, PromptPart{
+			ID: "input.bot_request", Layer: PromptLayerContext, Slot: PromptSlotOutput,
+			Source: PromptSource{ID: PromptSourceOutputPolicy, Name: "feishu.bot_request"},
+			Title:  "Group bot request", Cache: PromptCacheNone,
+			Content: "This request came from another bot. Return only a plain text answer for this group. " +
+				"Do not mention anyone, send separate messages or ask for approvals.",
+		})
+	} else if channelTypeForTurn(cfg, ts.channel) == config.ChannelFeishu && turnProfileToolAllowed(ts.profile, "message") &&
 		agentHasTool(ts.agent, "message") && !turnProfileSystemPromptOff(ts.profile) {
 		req.Overlays = append(req.Overlays, PromptPart{
 			ID: "output.task_progress", Layer: PromptLayerContext, Slot: PromptSlotOutput,
@@ -78,11 +86,12 @@ func promptBuildRequestForTurn(
 				"Omit purpose for independent messages requested by the user. Return the final answer normally.",
 		})
 	}
-	if turnProfileToolAllowed(ts.profile, "send_tts") {
+	if !ts.botSender && turnProfileToolAllowed(ts.profile, "send_tts") {
 		req.Overlays = append(req.Overlays, voiceReplyOverlays(ts.agent, currentMessage)...)
 		req.Overlays = append(req.Overlays, autoVoiceReplyOverlays(ts.agent, currentMessage, cfg, ts.channel)...)
 	}
-	if turnProfileToolAllowed(ts.profile, "send_image") || turnProfileToolAllowed(ts.profile, "generate_image") {
+	if !ts.botSender &&
+		(turnProfileToolAllowed(ts.profile, "send_image") || turnProfileToolAllowed(ts.profile, "generate_image")) {
 		req.Overlays = append(req.Overlays, imageReplyOverlays(ts.agent, currentMessage)...)
 	}
 	hasCallableTools := true

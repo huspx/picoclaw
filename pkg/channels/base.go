@@ -461,15 +461,12 @@ func (c *BaseChannel) AuthorizeDMWithList(
 // It delegates to identity.MatchAllowed for each entry, providing unified matching
 // across all legacy formats and the new canonical "platform:id" format.
 func (c *BaseChannel) IsAllowedSender(sender bus.SenderInfo) bool {
-	if len(c.allowList) == 0 {
-		return true
-	}
+	return c.MatchesAllowList(sender) || c.IsApprovedByPairing(sender)
+}
 
-	if senderMatchesAllowListWithLinks(sender, c.allowList, c.identityLinks) {
-		return true
-	}
-
-	return c.IsApprovedByPairing(sender)
+// MatchesAllowList checks configured identities without granting a DM pairing.
+func (c *BaseChannel) MatchesAllowList(sender bus.SenderInfo) bool {
+	return len(c.allowList) == 0 || senderMatchesAllowListWithLinks(sender, c.allowList, c.identityLinks)
 }
 
 func (c *BaseChannel) supportsGroupHistory() bool {

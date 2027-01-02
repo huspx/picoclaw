@@ -38,6 +38,7 @@ import { TelegramForm } from "@/components/channels/channel-forms/telegram-form"
 import { WecomForm } from "@/components/channels/channel-forms/wecom-form"
 import { WeixinForm } from "@/components/channels/channel-forms/weixin-form"
 import { ChannelPairingPanel } from "@/components/channels/channel-pairing-panel"
+import { validFeishuBotInbound } from "@/components/channels/feishu-bot-inbound"
 import { validFeishuInboundMerge } from "@/components/channels/feishu-inbound-merge"
 import {
   isFeishuChannel,
@@ -683,6 +684,15 @@ export function ChannelConfigPage({ channelName }: ChannelConfigPageProps) {
       return
     }
 
+    if (
+      isFeishuChannel(channel) &&
+      preparedEditConfig.bot_inbound != null &&
+      !validFeishuBotInbound(preparedEditConfig.bot_inbound)
+    ) {
+      setFieldErrors({ bot_inbound: t("channels.botInbound.invalid") })
+      setServerError("")
+      return
+    }
     setSaving(true)
     setServerError("")
     setFieldErrors({})

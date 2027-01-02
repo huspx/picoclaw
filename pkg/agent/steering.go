@@ -412,7 +412,7 @@ func (al *AgentLoop) dequeueSteeringMessagesForScopeWithFallback(scope string) [
 }
 
 func (al *AgentLoop) dequeueSteeringForTurn(ts *turnState, fallback bool) []providers.Message {
-	if al.steering == nil {
+	if al.steering == nil || ts.botSender {
 		return nil
 	}
 	return al.steering.dequeueForTurn(ts.sessionKey, al.steeringRoute(ts.opts.Dispatch.InboundContext), fallback)

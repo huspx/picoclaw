@@ -79,6 +79,14 @@ PicoClaw 支持多种聊天平台，使您的 Agent 能够连接到任何地方�
 | 渠道管理 CLI | CLI | 可用 | `picoclaw channel list [--json]` 列出所有已配置渠道（含 `type`、`enabled`、`dm_policy`）；`picoclaw channel test [name] [--json]` 探测指定或全部已启用渠道的连通性 |
 | Pico Web 增强与原生审批卡片 | Pico Web 内建 | 开启 | 新增非图片附件上传、会话搜索/重命名/导出/分叉/截断，以及原生审批卡片（`POST /pico/approval` 与 WebSocket `approval.resolve`） |
 
+### 接收其他飞书机器人的请求
+
+默认关闭。为接收应用订阅 `im.message.receive_v1`，授予 `im:message.group_at_msg.include_bot:readonly` 并发布应用。先在测试群核对事件中的 `sender_id.open_id`、租户和结构化 `mentions`。在渠道设置中为每个允许的群 ID 和发送机器人 open ID 添加一条配对规则，再启用“接收机器人消息”（`channel_list.<id>.settings.bot_inbound`）。接收应用的 `app_id` 不能用作发送者 ID。原有 `allow_from` 仍然生效。
+
+只接收同租户、直接 @ 当前实例且有正文的 `text` 或 `post`。机器人请求不合并、不排队、不能操作命令或审批，也不会下载附件。忙碌、限频或身份不明时静默忽略。回复使用原群或原话题的纯文本。请保持单向配置，异常时关闭开关并重启 Gateway。各类机器人能否发送符合条件的事件需在对应租户验证。
+
+机器人请求不读写用户会话历史。工具仅限已允许在群内使用的 `group_history`（当前群）和 `web_search`，要求审批的工具会被拒绝。启用网络搜索时，查询可能发往搜索服务。
+
 ### 飞书连续输入
 
 在对应机器人上开启 `channel_list.<id>.settings.inbound_merge.enabled`（默认关闭），会话空闲时可以连发说明、截图和文件，助手按收到的顺序合成一次请求，回复第一条消息。群内每条消息都要单独符合触发规则。不同用户、租户和话题分开处理，中途首次引用或换成另一条引用也会分开。

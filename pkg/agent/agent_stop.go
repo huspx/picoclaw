@@ -31,7 +31,11 @@ func (al *AgentLoop) tryHandleStopCommand(
 		if ts := al.getActiveTurnState(sessionKey); ts != nil {
 			snap := ts.snapshot()
 			if strings.HasPrefix(snap.TurnID, pendingTurnPrefix) {
-				al.markPendingStop(sessionKey)
+				if ts.botSender {
+					ts.requestHardAbort()
+				} else {
+					al.markPendingStop(sessionKey)
+				}
 				result.Stopped = true
 			}
 		}

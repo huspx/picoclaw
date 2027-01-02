@@ -412,6 +412,15 @@
     }
   },
   "channels": {
+    "botInbound": {
+      "title": "Přijímat zprávy od botů",
+      "hint": "Přijímají se pouze boti ze stejného tenanta, kteří tohoto bota přímo zmíní ve skupině. Udělte oprávnění include_bot. Přijímá se pouze text/post se skutečnou identitou odesílatele a obsahem. Platí omezení frekvence; zabraňte vzájemnému spouštění botů. Vypnutí nebo restart zruší pozastavení.",
+      "chatId": "ID skupiny",
+      "senderId": "Open ID odesílajícího bota",
+      "add": "Přidat pravidlo",
+      "remove": "Odebrat pravidlo",
+      "invalid": "Při zapnutí přidejte alespoň jedno pravidlo. ID v každé přesné dvojici musí být neprázdná, bez bílých znaků a zástupných znaků; dvojice se nesmí opakovat."
+    },
     "feishuStreaming": {
       "mode": "Zobrazení průběhu",
       "modeHint": "Zvolte způsob zobrazení streamované odpovědi této instance Feishu.",

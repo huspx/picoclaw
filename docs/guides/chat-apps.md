@@ -77,6 +77,14 @@ Group history is never read automatically unless `inject_into_context` is enable
 | Channel CLI probes | CLI | Available | `picoclaw channel list [--json]` lists configured channels with `type`, `enabled` and `dm_policy`; `picoclaw channel test [name] [--json]` probes one channel (or all enabled channels) |
 | Pico Web upgrades & native approval cards | Built-in for Pico Web | On | Adds non-image file uploads, session search/rename/export/fork/truncate, and native in-chat approval cards via `POST /pico/approval` and WebSocket `approval.resolve` |
 
+## Accept requests from other Feishu bots
+
+This option is off by default. Subscribe the receiving app to `im.message.receive_v1`, grant `im:message.group_at_msg.include_bot:readonly`, and publish the app. In a test group, check the event's `sender_id.open_id`, tenant and structured `mentions`. In the channel settings, add one exact group ID and sender open ID pair per rule, then enable bot requests (`channel_list.<id>.settings.bot_inbound`). The receiving app's `app_id` cannot identify the sender. Existing `allow_from` restrictions still apply.
+
+Only same-tenant `text` and `post` messages with a direct mention of this instance and a nonempty body qualify. Bot requests cannot run commands or handle approvals. They skip merging, queueing and attachment downloads. Busy, rate-limited and unidentified requests are ignored silently. Replies use plain text in the same group or thread. Keep rules one-way. Disable the switch and restart the Gateway to stop this behavior. Verify event delivery for each sender type in your own tenant.
+
+Bot requests do not read or write user session history. Only `group_history` for the current group and `web_search` are eligible, subject to group permissions. Tools requiring approval are denied. If web search is enabled, queries may reach an external search provider.
+
 ## Collect consecutive Feishu messages
 
 Enable `channel_list.<id>.settings.inbound_merge.enabled` for a single bot to collect text, screenshots and files into one request while the session is idle. The default is off. The first eligible message anchors the reply. Each group message must pass the bot's trigger rules on its own. Messages from different senders, tenants or topics stay separate. Quoting a new target starts a separate request.

@@ -183,6 +183,12 @@ const (
 	metadataKeyGroupAutoReply  = "group_auto_reply"
 )
 
+func releaseBotRequest(in *bus.InboundContext) {
+	if in.BotDone != nil {
+		in.BotDone()
+	}
+}
+
 // registerSharedTools registers tools that are shared across all agents (web, message, spawn).
 
 func (al *AgentLoop) Run(ctx context.Context) error {
@@ -270,6 +276,23 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 func (c *inboundCollector) receive(msg bus.InboundMessage) {
 	al, runCtx := c.loop, c.ctx
+	if msg.Context.BotSender {
+		fields := strings.Fields(msg.Content)
+		_, approval := approvalTextDecision(msg.Content)
+		if msg.Context.ChatType != "group" || len(fields) == 0 || commands.HasCommandPrefix(msg.Content) ||
+			approval || strings.EqualFold(fields[0], "approval") {
+			releaseBotRequest(&msg.Context)
+			return
+		}
+		target, err := al.resolveMessageTarget(msg)
+		if err != nil || c.windows[target.sessionKey] != nil || al.awaitingAnswer(target.sessionKey, &msg.Context) ||
+			al.collectingManual(target.sessionKey) {
+			releaseBotRequest(&msg.Context)
+			return
+		}
+		al.dispatchInbound(runCtx, msg, target)
+		return
+	}
 	if len(msg.Context.Segments) > 1 && !validInboundSegmentMedia(msg) {
 		logger.ErrorCF(
 			"agent",
@@ -317,6 +340,11 @@ func (c *inboundCollector) receive(msg bus.InboundMessage) {
 
 func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMessage, target *messageTarget) {
 	sessionKey, agentID := target.sessionKey, target.agent.ID
+	if msg.Context.BotSender && (al.pendingInbound.hasPending(sessionKey) ||
+		al.pendingSteeringCountForScope(sessionKey) > 0 || al.pendingSteeringCountForScope(manualSteeringScope) > 0) {
+		releaseBotRequest(&msg.Context)
+		return
+	}
 	queueID := msg.Context.Raw["queue_id"]
 	source := al.pendingInbound.claimedSession(queueID)
 	// During the handoff between workers the session may briefly be idle.
@@ -346,8 +374,13 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		turnID:         makePendingTurnID(sessionKey, al.turnSeq.Add(1)),
 		phase:          TurnPhaseSetup,
 		pendingCommand: feishu && command,
+		botSender:      msg.Context.BotSender,
 	}
 	if current, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+		if msg.Context.BotSender {
+			releaseBotRequest(&msg.Context)
+			return
+		}
 		if source != "" {
 			al.pendingInbound.deferClaim(queueID, sessionKey)
 			al.wakePendingInbound(sessionKey)
@@ -366,6 +399,11 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			al.dispatchBusyCommand(runCtx, msg, target)
 			return
 		}
+		if current.(*turnState).botSender {
+			al.queueBusyInput(runCtx, msg, sessionKey)
+			return
+		}
+
 		// A reserved local command can change the binding before the worker
 		// starts. Replay subsequent inputs with a freshly resolved target.
 		if feishu && current.(*turnState).pendingCommand {
@@ -422,35 +460,9 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 		m := msg
 		ph := placeholder
 		workerSem := sem
-		// Acquire semaphore slot (blocks if at capacity)
-		select {
-		case workerSem <- struct{}{}:
-			// Got slot, start worker. If shutdown already began while
-			// this worker was queued on the semaphore, leave pending
-			// messages durable and skip starting a new turn.
-			if al.isWorkerStopping() {
-				<-workerSem
-				al.persistUnstartedMerge(sessionKey, m)
-				al.releaseSessionTurnState(sessionKey, ph)
-				return
-			}
-		case <-runCtx.Done():
-			// Context canceled while waiting for a slot — clean up the
-			// placeholder to prevent session-level deadlock.
-			al.persistUnstartedMerge(sessionKey, m)
-			al.releaseSessionTurnState(sessionKey, ph)
-			return
-		}
-
-		// Safety-net cleanup: if the placeholder was never replaced by a real
-		// turnState (e.g., error before runTurn), delete it here. When runTurn
-		// completes normally, clearActiveTurn deletes the real turnState and
-		// this becomes a no-op (the key is already gone).
-		defer func() {
+		cleanup := func() {
 			al.releaseSessionTurnState(sessionKey, ph)
 			al.wakeIdleSteering(runCtx, m, target)
-			// Drain only when no newer turn owns this session. The active
-			// turn already cleared its state before this defer runs.
 			if !al.isWorkerStopping() {
 				if _, active := al.activeTurnStates.Load(sessionKey); !active {
 					al.drainPendingInbound(sessionKey)
@@ -459,7 +471,44 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 					al.drainPendingInbound(source)
 				}
 			}
-		}()
+		}
+		// Bot turns never wait behind another worker.
+		if m.Context.BotSender {
+			defer releaseBotRequest(&m.Context)
+			defer cleanup()
+			select {
+			case workerSem <- struct{}{}:
+				if runCtx.Err() != nil || al.isWorkerStopping() || m.Context.BotAllowed == nil ||
+					!m.Context.BotAllowed() {
+					<-workerSem
+					return
+				}
+			default:
+				return
+			}
+		} else {
+			// Acquire semaphore slot (blocks if at capacity)
+			select {
+			case workerSem <- struct{}{}:
+				// Got slot, start worker. If shutdown already began while
+				// this worker was queued on the semaphore, leave pending
+				// messages durable and skip starting a new turn.
+				if al.isWorkerStopping() {
+					<-workerSem
+					al.persistUnstartedMerge(sessionKey, m)
+					al.releaseSessionTurnState(sessionKey, ph)
+					return
+				}
+			case <-runCtx.Done():
+				// Context canceled while waiting for a slot — clean up the
+				// placeholder to prevent session-level deadlock.
+				al.persistUnstartedMerge(sessionKey, m)
+				al.releaseSessionTurnState(sessionKey, ph)
+				return
+			}
+
+			defer cleanup()
+		}
 
 		defer func() {
 			if r := recover(); r != nil {
@@ -499,6 +548,29 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)
 		}
 
+		if m.Context.BotSender {
+			// Keep a stop on this reservation local even if it arrives before
+			// runTurn registers the model call. Never notify on restart.
+			botCtx, cancel := context.WithCancel(runCtx)
+			defer cancel()
+			ph.setTurnCancel(cancel)
+			if ph.hardAbortRequested() {
+				return
+			}
+			delivery := newTurnDelivery(m)
+			response, err := al.processRoutedMessage(botCtx, m, target, &delivery)
+			if err != nil {
+				logger.WarnCF(
+					"agent",
+					"Bot request failed",
+					map[string]any{"channel": m.Channel, "message_id": m.MessageID},
+				)
+			} else if botCtx.Err() == nil {
+				al.finishTurnReply(runCtx, delivery, response)
+			}
+			return
+		}
+
 		al.markTurnStart(m, sessionKey)
 		defer al.markTurnEnd(sessionKey)
 
@@ -507,12 +579,15 @@ func (al *AgentLoop) dispatchInbound(runCtx context.Context, msg bus.InboundMess
 			al.drainQueuedSteeringContinuations(runCtx, target, m, nil, "")
 			return
 		}
-
 		al.startMergeFeedback(runCtx, m)
 		al.runTurnWithSteering(runCtx, m, target)
 	})
 	if !started {
-		al.persistUnstartedMerge(sessionKey, msg)
+		if msg.Context.BotSender {
+			releaseBotRequest(&msg.Context)
+		} else {
+			al.persistUnstartedMerge(sessionKey, msg)
+		}
 		al.releaseSessionTurnState(sessionKey, placeholder)
 	}
 }
@@ -833,20 +908,29 @@ func (al *AgentLoop) runAgentLoop(
 		return "", err
 	}
 	// Host-owned memory domain routing & actor binding: the model cannot choose either.
+	botSender := opts.Dispatch.InboundContext != nil && opts.Dispatch.InboundContext.BotSender
 	var turnMemStore *memstore.Store
-	if cfg := al.GetConfig(); cfg != nil && cfg.Memory.Enabled && agent != nil && agent.Workspace != "" {
+	if cfg := al.GetConfig(); !botSender && cfg != nil && cfg.Memory.Enabled && agent != nil && agent.Workspace != "" {
 		if st, openErr := memstore.OpenForWorkspace(agent.Workspace, memstoreConfigFrom(cfg.Memory)); openErr == nil {
 			turnMemStore = st
 		}
 	}
-	opts.DomainID, opts.ActorID, opts.OwnerPrincipalID = resolveTurnMemoryIdentity(
-		ctx,
-		al.GetConfig(),
-		turnMemStore,
-		opts.Dispatch.Channel(),
-		opts.Dispatch.ChatID(),
-		opts.Dispatch.SenderID(),
-	)
+	if botSender {
+		opts.DomainID = resolveDomainRoute(
+			al.GetConfig().Memory.DomainRoutes,
+			opts.Dispatch.Channel(),
+			opts.Dispatch.ChatID(),
+		)
+	} else {
+		opts.DomainID, opts.ActorID, opts.OwnerPrincipalID = resolveTurnMemoryIdentity(
+			ctx,
+			al.GetConfig(),
+			turnMemStore,
+			opts.Dispatch.Channel(),
+			opts.Dispatch.ChatID(),
+			opts.Dispatch.SenderID(),
+		)
+	}
 
 	// Capture the previous inbound time before RecordLastChannel refreshes the
 	// state timestamp, then let the opt-in companion state follow this turn.
@@ -856,7 +940,7 @@ func (al *AgentLoop) runAgentLoop(
 	}
 
 	previousSeen := al.LastSeenAt()
-	if !isIncognito {
+	if !isIncognito && !botSender {
 		al.recordCompanionInbound(opts, previousSeen)
 	}
 
@@ -864,6 +948,7 @@ func (al *AgentLoop) runAgentLoop(
 	// cli, synthetic heartbeat turns, and incognito sessions).
 	isHeartbeatTurn := strings.EqualFold(strings.TrimSpace(opts.Dispatch.SessionKey), "heartbeat")
 	if !isIncognito &&
+		!botSender &&
 		!isHeartbeatTurn &&
 		opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&
@@ -890,7 +975,7 @@ func (al *AgentLoop) runAgentLoop(
 		}
 	}
 
-	if !isIncognito {
+	if !isIncognito && !botSender {
 		ensureSessionMetadata(
 			agent.Sessions,
 			opts.Dispatch.SessionKey,
@@ -942,7 +1027,7 @@ func (al *AgentLoop) runAgentLoop(
 		}
 	}
 
-	if result.finalContent != "" {
+	if !botSender && result.finalContent != "" {
 		responsePreview := utils.Truncate(result.finalContent, 120)
 		logger.InfoCF("agent", fmt.Sprintf("Response: %s", responsePreview),
 			map[string]any{

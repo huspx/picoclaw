@@ -140,7 +140,7 @@ func stripMentionPlaceholders(content string, mentions []*larkim.MentionEvent) s
 		return content
 	}
 	for _, m := range mentions {
-		if m.Key != nil && *m.Key != "" {
+		if m != nil && m.Key != nil && *m.Key != "" {
 			content = strings.ReplaceAll(content, *m.Key, "")
 		}
 	}

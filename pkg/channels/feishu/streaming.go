@@ -37,6 +37,9 @@ func (c *FeishuChannel) BeginStream(ctx context.Context, chatID string) (channel
 		return nil, fmt.Errorf("feishu streaming unavailable: empty chat id")
 	}
 	target := bus.StreamTarget(ctx)
+	if target.BotSender {
+		return nil, fmt.Errorf("feishu: bot requests use a plain text reply")
+	}
 	turnID := bus.StreamTurnID(ctx)
 	opts, err := c.outboundSendOptions(bus.OutboundMessage{ChatID: chatID, Context: target, TurnID: turnID})
 	if err != nil {
