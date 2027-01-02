@@ -141,33 +141,18 @@ func (s *liveCotStreamer) Stage(ctx context.Context, stage bus.StreamStage) {
 		go s.run(context.WithoutCancel(ctx))
 	}
 	p := &s.snapshot
-	p.rounds = max(stage.Round, p.rounds)
-	changed := false
-	if stage.Progress != "" {
-		if summary := progressText(stage.Progress); summary != p.progress {
-			p.progress = summary
-			if summary != "" {
-				s.pendingProgress = "进度：" + summary
-			} else {
-				s.pendingProgress = ""
-			}
-			changed = true
+	// Native COT accepts activity and a summary in the same event.
+	p.recordStep(stage)
+	changed := p.updateSummary(stage.Progress)
+	if changed {
+		s.pendingProgress = ""
+		if p.progress != "" {
+			s.pendingProgress = "进度：" + p.progress
 		}
 	}
 	if stage.Tool != "" {
-		p.recordStep(stage)
 		if n := len(p.steps); n > 0 {
-			step := p.steps[n-1]
-			status := "正在"
-			if step.failed {
-				status = "未完成："
-			} else if step.done {
-				status = "已"
-			}
-			text := status + step.label
-			if step.count > 1 {
-				text += fmt.Sprintf(" × %d", step.count)
-			}
+			text := p.steps[n-1].text()
 			if text != s.pendingTool {
 				s.pendingTool = text
 				changed = true
@@ -386,7 +371,7 @@ func (s *liveCotStreamer) finish(ctx context.Context, reason, content string) er
 		cleanup := ctx
 		if finishing {
 			var cancel context.CancelFunc
-			cleanup, cancel = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			cleanup, cancel = streamCleanupContext(ctx)
 			defer cancel()
 		}
 		if s.fallback != nil {
@@ -414,7 +399,7 @@ func (s *liveCotStreamer) CloseTurn(ctx context.Context, reason string) error {
 }
 
 func (s *liveCotStreamer) Cancel(ctx context.Context) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	cleanup, cancel := streamCleanupContext(ctx)
 	defer cancel()
 	// The platform receipt is logged by closeProgress or the fallback card.
 	_ = s.CloseTurn(cleanup, "stopped")

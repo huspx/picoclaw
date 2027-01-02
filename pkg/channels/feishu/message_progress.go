@@ -68,9 +68,9 @@ type messageProgress struct {
 	once                      sync.Once
 	result                    error
 
-	mu              sync.Mutex
-	round, tools    int
-	label, summary  string
+	mu sync.Mutex
+	progressState
+	label           string
 	failureRejected bool
 }
 
@@ -78,29 +78,15 @@ func (s *messageProgress) Stage(_ context.Context, stage bus.StreamStage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stage.Progress != "" {
-		s.summary = progressText(stage.Progress)
+		s.updateSummary(stage.Progress)
 		return
 	}
-	s.round = max(s.round, stage.Round)
+	s.recordActivity(stage)
 	if stage.Tool == "" {
 		s.label = "正在整理回答"
 		return
 	}
-	if !stage.Done {
-		s.tools++
-	}
-	action := "处理任务"
-	if stage.ShowTools {
-		action = cardKitTool(stage.Tool)
-	}
-	switch {
-	case stage.Failed:
-		s.label = "未完成：" + action
-	case stage.Done:
-		s.label = "已" + action
-	default:
-		s.label = "正在" + action
-	}
+	s.label = progressStep{label: progressToolLabel(stage), done: stage.Done, failed: stage.Failed}.text()
 }
 
 func (s *messageProgress) status() string {
@@ -110,10 +96,10 @@ func (s *messageProgress) status() string {
 	if label == "" {
 		label = "正在处理任务"
 	}
-	if s.summary != "" {
-		label = s.summary + "\n\n" + label
+	if s.progress != "" {
+		label = s.progress + "\n\n" + label
 	}
-	return fmt.Sprintf("%s · %d 轮 · %d 次操作 · %d 秒", label, s.round, s.tools, int(time.Since(s.started).Seconds()))
+	return fmt.Sprintf("%s · %d 轮 · %d 次操作 · %d 秒", label, s.rounds, s.tools, int(time.Since(s.started).Seconds()))
 }
 
 func (s *messageProgress) run(ctx context.Context, placeholder string) {

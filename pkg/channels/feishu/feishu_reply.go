@@ -3,6 +3,7 @@
 package feishu
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -267,20 +268,14 @@ func replyTargetID(message *larkim.EventMessage) string {
 	if message == nil {
 		return ""
 	}
-	if parentID := stringValue(message.ParentId); parentID != "" {
-		return parentID
-	}
-	return stringValue(message.RootId)
+	return cmp.Or(stringValue(message.ParentId), stringValue(message.RootId))
 }
 
 func replyTargetIDFromMessage(message *larkim.Message) string {
 	if message == nil {
 		return ""
 	}
-	if parentID := stringValue(message.ParentId); parentID != "" {
-		return parentID
-	}
-	return stringValue(message.RootId)
+	return cmp.Or(stringValue(message.ParentId), stringValue(message.RootId))
 }
 
 func buildInboundMetadata(message *larkim.EventMessage, sender *larkim.EventSender) map[string]string {

@@ -146,17 +146,11 @@ func TestLiveCotMixedProgressAndFailedToolsAtFinish(t *testing.T) {
 				stream.Stage(ctx, bus.StreamStage{Progress: "旧摘要"})
 				stream.Stage(ctx, bus.StreamStage{Progress: "最新摘要"})
 			}
-			tools := func() {
-				for i := range 7 {
-					stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true})
-					stream.Stage(ctx, bus.StreamStage{Tool: "read_file", ShowTools: true, Done: true, Failed: i == 1})
-				}
-			}
 			if progressFirst {
 				progress()
-				tools()
+				stageRepeatedReads(ctx, stream)
 			} else {
-				tools()
+				stageRepeatedReads(ctx, stream)
 				progress()
 			}
 			close(release)
@@ -180,6 +174,33 @@ func TestLiveCotMixedProgressAndFailedToolsAtFinish(t *testing.T) {
 	}
 }
 
+// Replay the same failure followed by a successful read on all three surfaces.
+func stageRepeatedReads(ctx context.Context, stream bus.TurnProgress) {
+	for i := range 7 {
+		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true})
+		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true, Done: true, Failed: i == 2})
+	}
+}
+
+func TestProgressFailureAfterRepeatedReads(t *testing.T) {
+	card := &cardKitStream{signal: make(chan struct{}, 1)}
+	ordinary := &messageProgress{started: time.Now()}
+	for _, stream := range []bus.TurnProgress{card, ordinary} {
+		stageRepeatedReads(t.Context(), stream)
+		stream.Stage(t.Context(), bus.StreamStage{Progress: "旧摘要"})
+		stream.Stage(t.Context(), bus.StreamStage{Progress: "最新摘要", Round: 8})
+	}
+	data := encodeCardKit(card.snapshot, false)
+	for _, want := range []string{"3 轮推理", "7 次工具", "未完成：读取资料 × 7", "最新摘要"} {
+		if !strings.Contains(data, want) {
+			t.Fatalf("missing %q in card: %s", want, data)
+		}
+	}
+	if got := ordinary.status(); !strings.HasPrefix(got, "最新摘要\n\n已读取资料 · 3 轮 · 7 次操作 · ") {
+		t.Fatalf("ordinary progress did not show the latest operation: %s", got)
+	}
+}
+
 func TestLiveCotRejectedCreatePreservesAggregatedStages(t *testing.T) {
 	srv := newFeishuTestServer(t)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -200,10 +221,7 @@ func TestLiveCotRejectedCreatePreservesAggregatedStages(t *testing.T) {
 		close(release)
 		t.Fatal("native progress creation did not start")
 	}
-	for i := range 7 {
-		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true})
-		stream.Stage(ctx, bus.StreamStage{Round: 3, Tool: "read_file", ShowTools: true, Done: true, Failed: i == 2})
-	}
+	stageRepeatedReads(ctx, stream)
 	stream.Stage(ctx, bus.StreamStage{Round: 4, Tool: "write_file", ShowTools: true})
 	stream.Stage(ctx, bus.StreamStage{Round: 4, Tool: "write_file", ShowTools: true, Done: true})
 	stream.Stage(ctx, bus.StreamStage{Progress: "旧摘要"})

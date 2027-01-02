@@ -324,16 +324,7 @@ func (ts *turnState) routeToolMessage(out *bus.InboundContext) {
 		(out.ReplyToMessageID != "" && out.ReplyToMessageID != in.ReplyToMessageID) {
 		return
 	}
-	if in.ChatType != "" {
-		out.ChatType = in.ChatType
-	}
-	out.MessageID = in.MessageID
-	out.TopicID = in.TopicID
-	out.Mentioned = in.Mentioned
-	out.ReplyToMessageID = in.ReplyToMessageID
-	if thread, root := in.Raw["thread_id"], in.Raw["root_id"]; thread != "" || root != "" {
-		out.Raw = map[string]string{"thread_id": thread, "root_id": root}
-	}
+	in.CopyReplyRouteTo(out)
 }
 
 // Only a synchronous channel receipt can suppress the same text in this turn.

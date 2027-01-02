@@ -693,9 +693,7 @@ func (c *FeishuChannel) sendMediaPartID(
 			"type":  part.Type,
 			"error": err.Error(),
 		})
-		if errors.Is(err, context.DeadlineExceeded) ||
-			errors.Is(err, context.Canceled) ||
-			errors.Is(err, channels.ErrOutcomeUnknown) {
+		if feishuDeliveryStateForError(err) == channels.DeliveryUnknown {
 			return "", fmt.Errorf("feishu send media: %w", err)
 		}
 		return "", fmt.Errorf("feishu send media: %w: %v", channels.ErrTemporary, err)
@@ -1287,19 +1285,12 @@ func storeBoundedSyncMap[K comparable](m *sync.Map, key K, val any, maxEntries i
 }
 
 func (c *FeishuChannel) messageReceipt(apiResp *larkcore.ApiResp, msg, operation string) error {
-	code, known := feishuAPIReceipt(apiResp)
-	if !known {
-		return &cardKitDeliveryError{unknown: true, operation: operation}
+	err := c.checkReceipt(operation, apiResp)
+	if refusal, ok := err.(*cardKitDeliveryError); ok &&
+		(refusal.code == 11310 || (refusal.code == 230099 && feishuTableLimitDetail.MatchString(msg))) {
+		return fmt.Errorf("%w: %w", errFeishuCardTableLimit, err)
 	}
-	if code == 0 {
-		return nil
-	}
-	c.invalidateTokenOnAuthError(code)
-	deliveryErr := &cardKitDeliveryError{code: code, operation: operation}
-	if code == 11310 || (code == 230099 && feishuTableLimitDetail.MatchString(msg)) {
-		return fmt.Errorf("%w: %w", errFeishuCardTableLimit, deliveryErr)
-	}
-	return deliveryErr
+	return err
 }
 
 // createMessage sends a message with the given msg_type, either as a normal
